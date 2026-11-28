@@ -25,24 +25,231 @@ pub fn test_lyrics_for(track: &Track) -> Option<String> {
 /// .lrc sidecar next to the file, then nothing. The fallback means
 /// ripped collections with sidecar lyrics work without retagging.
 pub(crate) fn lyrics_for(track: &Track) -> Option<String> {
+    if let Some(lyrics) = embedded_lyrics(track) {
+        return Some(lyrics);
+    }
+    lrc_sidecar(track)
+}
+
+/// Embedded lyrics from all the common tag homes: ID3v2 USLT (surfaces as
+/// the Lyrics item key), Vorbis `LYRICS`, MP4 `©lyr` — and ID3v2 SYLT,
+/// which lofty 0.21 parses into a Binary frame rather than an item, so we
+/// decode the binary ourselves into LRC-format lines.
+fn embedded_lyrics(track: &Track) -> Option<String> {
     use lofty::file::TaggedFileExt;
     use lofty::tag::ItemKey;
     let path = track.path.as_ref()?;
-
-    // 1) Embedded tags.
+    // Lofty handles the well-mapped tag homes; a failed probe must not
+    // stop the raw SYLT scan below, so we run it softly.
     if let Ok(tagged) = lofty::probe::Probe::open(path).and_then(|p| p.read()) {
         for tag in tagged.tags() {
             for item in tag.items() {
                 if *item.key() == ItemKey::Lyrics {
                     if let Some(text) = item.value().text() {
-                        return Some(text.to_string());
+                        if !text.trim().is_empty() {
+                            return Some(text.to_string());
+                        }
                     }
                 }
             }
         }
     }
+    // ID3v2 SYLT does not surface through lofty's generic tag items; we
+    // scan the raw ID3v2 block for a SYLT frame and decode it ourselves
+    // into LRC lines so synced highlighting still works.
+    if let Some(lrc) = direct_sylt(path) {
+        return Some(lrc);
+    }
+    None
+}
 
-    // 2) .lrc sidecar: "song.mp3" -> "song.lrc" next to it.
+/// Raw ID3v2 scan: find the tag block, iterate frames, decode SYLT only.
+fn direct_sylt(path: &std::path::Path) -> Option<String> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut header = [0u8; 10];
+    file.read_exact(&mut header).ok()?;
+    if &header[0..4] != b"ID3\x04" && &header[0..3] != b"ID3" {
+        return None;
+    }
+    let size = ((header[6] as usize & 0x7F) << 21)
+        | ((header[7] as usize & 0x7F) << 14)
+        | ((header[8] as usize & 0x7F) << 7)
+        | (header[9] as usize & 0x7F);
+    let mut tag = vec![0u8; size];
+    file.read_exact(&mut tag).ok()?;
+    let unsync = header[5] & 0x80 != 0;
+    if unsync {
+        // Strip the 0xFF 0x00 unsynchronization pairs.
+        let mut clean = Vec::with_capacity(tag.len());
+        let mut i = 0;
+        while i < tag.len() {
+            clean.push(tag[i]);
+            if tag[i] == 0xFF && i + 1 < tag.len() && tag[i + 1] == 0x00 {
+                i += 2;
+            } else {
+                i += 1;
+            }
+        }
+        tag = clean;
+    }
+    let mut pos = 0usize;
+    while pos + 10 <= tag.len() {
+        let fid = &tag[pos..pos + 4];
+        if fid[0] == 0 {
+            break; // padding
+        }
+        let fsize = ((tag[pos + 4] as usize) << 24)
+            | ((tag[pos + 5] as usize) << 16)
+            | ((tag[pos + 6] as usize) << 8)
+            | tag[pos + 7] as usize;
+        let flags = tag[pos + 9];
+        pos += 10;
+        let data_start = pos;
+        let data_end = (pos + fsize).min(tag.len());
+        if fid == b"SYLT" && flags & 0x40 == 0 && flags & 0x20 == 0 && flags & 0x80 == 0 {
+            if let Some(lrc) = parse_sylt_binary(&tag[data_start..data_end]) {
+                return Some(lrc);
+            }
+        }
+        if fid == b"USLT" && flags & 0x40 == 0 && flags & 0x20 == 0 && flags & 0x80 == 0 {
+            if let Some(text) = parse_uslt_body(&tag[data_start..data_end]) {
+                return Some(text);
+            }
+        }
+        pos = data_end;
+    }
+    None
+}
+
+/// Decode a USLT body: encoding(1) lang(3) description..00 text.
+fn parse_uslt_body(data: &[u8]) -> Option<String> {
+    if data.len() < 5 {
+        return None;
+    }
+    let enc = data[0];
+    let mut pos = 4usize;
+    // Skip the description terminator.
+    if matches!(enc, 1 | 2) {
+        while pos + 1 < data.len() && !(data[pos] == 0 && data[pos + 1] == 0) {
+            pos += 2;
+        }
+        pos += 2;
+    } else {
+        while pos < data.len() && data[pos] != 0 {
+            pos += 1;
+        }
+        pos += 1;
+    }
+    if pos >= data.len() {
+        return None;
+    }
+    let text = &data[pos..];
+    let s = if matches!(enc, 1 | 2) {
+        String::from_utf16(
+            &text
+                .chunks_exact(2)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .collect::<Vec<u16>>(),
+        )
+        .unwrap_or_default()
+    } else {
+        String::from_utf8_lossy(text).to_string()
+    };
+    if s.trim().is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+/// Decode an ID3v2 SYLT payload into `[mm:ss.xx] line` LRC text.
+/// Layout: encoding(1) lang(3) format(1) type(1) description..00 then
+/// repeated [text..00, u32-be timestamp] pairs.
+fn parse_sylt_binary(data: &[u8]) -> Option<String> {
+    if data.len() < 8 {
+        return None;
+    }
+    let enc = data[0];
+    let time_format = data[4];
+    let mut pos = 6usize;
+    // Skip the description string (either null-terminated single-byte
+    // or UTF-16 with double-null terminator).
+    if enc == 1 || enc == 2 {
+        while pos + 1 < data.len() && !(data[pos] == 0 && data[pos + 1] == 0) {
+            pos += 2;
+        }
+        pos += 2;
+    } else {
+        while pos < data.len() && data[pos] != 0 {
+            pos += 1;
+        }
+        pos += 1;
+    }
+    let utf16 = matches!(enc, 1 | 2);
+    let mut lines = Vec::new();
+    while pos < data.len() {
+        // One string, then a u32-be timestamp.
+        let text_bytes: Vec<u8> = if utf16 {
+            let start = pos;
+            while pos + 1 < data.len() && !(data[pos] == 0 && data[pos + 1] == 0) {
+                pos += 2;
+            }
+            let slice = &data[start..pos];
+            pos += 2;
+            slice.to_vec()
+        } else {
+            let start = pos;
+            while pos < data.len() && data[pos] != 0 {
+                pos += 1;
+            }
+            let slice = &data[start..pos];
+            pos += 1;
+            slice.to_vec()
+        };
+        if pos + 4 > data.len() {
+            break;
+        }
+        let stamp = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
+        pos += 4;
+        if text_bytes.is_empty() && lines.is_empty() {
+            continue;
+        }
+        let text = if utf16 {
+            String::from_utf16(
+                &text_bytes
+                    .chunks_exact(2)
+                    .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                    .collect::<Vec<u16>>(),
+            )
+            .unwrap_or_default()
+        } else {
+            String::from_utf8_lossy(&text_bytes).to_string()
+        };
+        let millis = if time_format == 1 {
+            stamp
+        } else {
+            stamp / 1000
+        };
+        // MPEG timestamps (2) are already milliseconds; format 1 stores
+        // samples at the audio rate — the common case is 1.
+        let stamp_ms = if time_format == 2 {
+            stamp
+        } else {
+            millis.max(1)
+        };
+        let secs = stamp_ms as f64 / 1000.0;
+        lines.push(format!("[{secs:.2}]{text}"));
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("\n"))
+    }
+}
+
+fn lrc_sidecar(track: &Track) -> Option<String> {
+    let path = track.path.as_ref()?;
     let stem = path.file_stem()?.to_string_lossy().to_string();
     let dir = path.parent()?;
     for ext in ["lrc", "LRC"] {
