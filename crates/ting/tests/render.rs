@@ -180,7 +180,10 @@ fn player_queue_tab_hints_and_pill_mode_render() {
         .iter()
         .map(|c| c.symbol().to_string())
         .collect();
-    assert!(text2.contains("corner"), "pill hints visible in pill mode");
+    assert!(
+        text2.contains("done for now"),
+        "pill hints visible in pill mode"
+    );
 }
 
 #[test]
