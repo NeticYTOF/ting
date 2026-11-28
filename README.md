@@ -6,7 +6,41 @@ An ultra-fast terminal music player with a native Rust backend. Dark, glyph-driv
 design, human-first controls, instant startup, cached library, and a mini pill mode
 that shrinks the whole app to a single line.
 
+## The visualizer screen (text screenshot)
+
+The `VISUALIZERS` entry on the splash screen opens a full-screen view. At 140×40
+it looks roughly like this (colors omitted):
+
+```text
+t i n g                                          Now Playing · Lyrics · Queue
+┌────────────────────────┐  ▓▓▓▓▓▓▓▓▓▓▓▓
+│ Library ‹ playlist ›   │  ▓░░░░░░░░░░▓
+│  Recently Played       │  ▓░░░░░░░░░░▓
+│ ▎Midnight Station ...  │  ▓▓▓▓▓▓▓▓▓▓▓▓
+│  Your Top Tracks       │     Midnight Station
+│  Paper Boats ...       │        some artist
+│  Your Top Artists      │          the album
+└────────────────────────┘  █████████▀▄▄▄▂▂▂▁▁▁▁▁▁
+                            ████████████████████████
+                            ████████████████████████  ▮▮▮▯▯▯
+                                                       100%
+ 0:14 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3:05
+←→ view  / search  space play  n/b skip  ...  q quit
+```
+
+The sidebar hides below 90 columns so the spectrum always has room. Themes:
+seven presets plus **album**, which derives accent, background tint, and
+visualizer colors from the current cover art, eases over ~500 ms, and enforces
+a 4.5:1 contrast floor. `T` cycles; settings (`o`) has Theme, Visualizer style,
+and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
+
 ## Features
+
+- **Full-screen visualizer** — wordmark, tabs, grouped sidebar, centered cover art,
+  a big filled spectrum with a brighter top edge and a separate volume wedge,
+  thin progress line, and accent-colored key hints.
+- **Album theme** — colors from the cover art, smooth transitions, contrast floor,
+  graceful fallback when there is no art.
 
 - **Splash home** — disc-glyph branding in block letters, the catchline, menu pills
   (`PLAYER`, `VISUALIZERS`, `STREAMING`), and a dotted waveform progress line.
@@ -61,7 +95,7 @@ that shrinks the whole app to a single line.
 | `,` / `.` | park the pill in another corner |
 | `F` | fetch music from a link |
 | `R` | rescan the library |
-| `T` | cycle theme (six presets, saved) |
+| `T` | cycle theme (seven presets, then album colors; saved) |
 | `t` | sleep timer: off → 15 → 30 → 60 → 90 min |
 | `d` | switch the output device |
 | `E` | cycle EQ preset (flat / bass boost / vocal / treble / late night) |
@@ -70,7 +104,21 @@ that shrinks the whole app to a single line.
 | `q` | leave the screen / quit |
 | mouse | click the dotted wave to seek; wheel changes volume |
 
-## Build
+## Build & install
+
+**Windows** — install the MSVC Rust toolchain, then:
+
+```powershell
+git clone https://github.com/NeticYTOF/ting.git
+cd ting
+cargo build --release
+.\target\release\ting.exe
+```
+
+Put `ting.exe` and `ting-art.exe` on your `PATH` (or set the art CLI path in
+`settings.json`). Global media keys register automatically.
+
+**Anywhere else** (including WSL):
 
 ```sh
 cargo build --release
@@ -144,7 +192,9 @@ Stored in your platform's app data folder — `~/.local/share/ting` on Linux,
 - `pill.start_collapsed` — open the app already in pill mode
 - `crossfade_secs` — gapless crossfade length between tracks (0 = off)
 - `quality` — fetch quality from the palette: `auto` / `hi` / `balanced`
-- `theme` — color preset name; `T` cycles it live
+- `theme` — color preset name (`album` derives colors from cover art); `T` cycles it live
+- `visualizer` — `spectrum` / `waveform` / `oscilloscope`
+- `show_art` — show the album art panel (default true)
 - `eq` — equalizer preset name; `E` cycles it live
 - `presence_url` — optional URL that receives track changes as JSON POST
 
