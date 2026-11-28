@@ -261,7 +261,8 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
 }
 
 fn draw_help(f: &mut ratatui::Frame, app: &App) {
-    let area = center_rect(f.area(), 64.min(f.area().width), 20);
+    let hh = 23.min(f.area().height.saturating_sub(2)).max(8);
+    let area = center_rect(f.area(), 64.min(f.area().width), hh);
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -271,27 +272,19 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
     let mut lines = vec![section(" everywhere ")];
     lines.extend(
         [
-            ("SPACE", "play / pause"),
-            ("n / p", "next / previous track"),
-            ("← / →", "seek 5 seconds"),
-            ("+ / -", "volume up / down"),
+            ("SPACE n p", "play / pause / next / prev"),
+            ("← →   + -", "seek · volume"),
             ("0", "mute / unmute"),
             ("/", "search music, playlists, commands"),
-            ("j", "jump straight to any song"),
-            ("; i Ctrl-P", "command palette"),
-            ("m", "mini pill · M desktop pill"),
-            (", .", "park the pill in a corner"),
-            ("s", "smart shuffle — unheard first"),
-            ("e", "repeat off / one / all"),
-            ("t", "sleep timer"),
-            ("d", "switch sound device"),
-            ("F", "fetch music from a link"),
-            ("R", "rescan your music folders"),
-            ("o", "settings screen"),
-            ("S", "listening stats"),
-            ("T", "change theme"),
-            ("E", "change equalizer"),
-            ("N / P", "new playlist / add playing track"),
+            ("j  ; i ^P", "jump · command palette"),
+            ("m M  , .", "mini / desktop pill · park"),
+            ("s  e", "smart shuffle · repeat"),
+            ("t  z  [ ]", "sleep · sleep-at-end · speed"),
+            ("V", "cycle visualizer style"),
+            ("d  F  R", "device · fetch link · rescan"),
+            ("o  S", "settings · stats"),
+            ("T  E", "theme · equalizer"),
+            ("N  P  U", "new playlist · add · undo"),
             ("q", "back / quit"),
         ]
         .iter()

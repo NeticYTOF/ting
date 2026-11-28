@@ -27,6 +27,8 @@
   art via a weighted quantized histogram, 500 ms smoothstep transition, WCAG
   4.5:1 contrast floor, fallback palette without art. Settings screen rows for
   theme, visualizer style, cover art on/off; all persisted in `settings.json`.
+- Help: every key compacted into one readable overlay that fits 80x24,
+  including new sleep/speed/style/undo bindings, guarded by render tests.
 - Progress: elapsed / remaining / total on one thin line in the visualizer,
   kept within 80 columns and guarded by render tests.
 - Search: live fuzzy matching across title, artist and album text plus

@@ -260,3 +260,20 @@ async fn settings_screen_shows_theme_visualizer_and_art_rows() {
         assert!(joined.contains(label), "settings shows {label}");
     }
 }
+
+#[tokio::test]
+async fn help_lists_every_new_key_and_fits() {
+    for (w, h) in [(80u16, 24u16), (120, 30), (140, 40), (200, 50)] {
+        let mut app = test_app();
+        app.show_help = true;
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("
+");
+        for key in ["sleep", "speed", "V", "undo"] {
+            assert!(joined.contains(key), "help at {w}x{h} mentions {key}");
+        }
+        for row in &rows {
+            assert!(row.trim_end().chars().count() <= w as usize, "help overflow at {w}x{h}");
+        }
+    }
+}
