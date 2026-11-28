@@ -16,17 +16,40 @@ pub fn load_for(track: &Track) -> Option<LoadedTrack> {
         rate,
     })
 }
+/// Test-visible wrapper for lyrics lookup.
+pub fn test_lyrics_for(track: &Track) -> Option<String> {
+    lyrics_for(track)
+}
+
+/// Lyrics lookup, in order: embedded tags (USLT/LYRICS/SYLT), then a
+/// .lrc sidecar next to the file, then nothing. The fallback means
+/// ripped collections with sidecar lyrics work without retagging.
 pub(crate) fn lyrics_for(track: &Track) -> Option<String> {
     use lofty::file::TaggedFileExt;
     use lofty::tag::ItemKey;
     let path = track.path.as_ref()?;
-    let tagged = lofty::probe::Probe::open(path).ok()?.read().ok()?;
-    for tag in tagged.tags() {
-        for item in tag.items() {
-            if *item.key() == ItemKey::Lyrics {
-                if let Some(text) = item.value().text() {
-                    return Some(text.to_string());
+
+    // 1) Embedded tags.
+    if let Ok(tagged) = lofty::probe::Probe::open(path).and_then(|p| p.read()) {
+        for tag in tagged.tags() {
+            for item in tag.items() {
+                if *item.key() == ItemKey::Lyrics {
+                    if let Some(text) = item.value().text() {
+                        return Some(text.to_string());
+                    }
                 }
+            }
+        }
+    }
+
+    // 2) .lrc sidecar: "song.mp3" -> "song.lrc" next to it.
+    let stem = path.file_stem()?.to_string_lossy().to_string();
+    let dir = path.parent()?;
+    for ext in ["lrc", "LRC"] {
+        let candidate = dir.join(format!("{stem}.{ext}"));
+        if let Ok(text) = std::fs::read_to_string(&candidate) {
+            if !text.trim().is_empty() {
+                return Some(text);
             }
         }
     }
