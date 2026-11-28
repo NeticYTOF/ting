@@ -93,7 +93,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         draw_fetch_prompt(f, app);
     }
     if app.show_help {
-        draw_help(f);
+        draw_help(f, app);
     }
 }
 
@@ -134,47 +134,133 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-fn draw_help(f: &mut ratatui::Frame) {
-    let area = center_rect(f.area(), 62.min(f.area().width), 18);
+fn draw_help(f: &mut ratatui::Frame, app: &App) {
+    let area = center_rect(f.area(), 64.min(f.area().width), 20);
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(ACCENT))
-        .title(" Keys — press any key to close ")
-        .style(Style::new().bg(Color::Rgb(28, 30, 44)));
-    let lines = vec![
-        Line::from(""),
-        hint("SPACE  ", "play / pause"),
-        hint("n / p  ", "next / previous track"),
-        hint("← / →  ", "seek 5 seconds"),
-        hint("↑ / ↓  ", "move through the library"),
-        hint("ENTER  ", "play the selected track"),
-        hint("a      ", "add the selected track to the queue"),
-        hint("s      ", "shuffle the queue"),
-        hint("TAB    ", "switch Now Playing / Lyrics / Queue"),
-        hint("+ / -  ", "volume up / down"),
-        hint("0      ", "mute / unmute"),
-        hint("c      ", "cycle visualizer kind"),
-        hint("e      ", "repeat: off / one / all"),
-        hint("/      ", "instant search"),
-        hint("Ctrl P ", "command palette"),
-        hint("m      ", "mini pill · M desktop pill"),
-        hint("F      ", "fetch music from a link"),
-        hint("R      ", "rescan your library"),
-        hint("?      ", "show this help"),
-        hint("q      ", "quit"),
-    ];
+        .title(" Keys — any key closes ")
+        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
+    let mut lines = vec![section(" everywhere ")];
+    lines.extend(
+        [
+            ("SPACE", "play / pause"),
+            ("n / p", "next / previous track"),
+            ("← / →", "seek 5 seconds"),
+            ("+ / -", "volume up / down"),
+            ("0", "mute / unmute"),
+            ("/", "instant search"),
+            ("; i Ctrl-P", "command palette"),
+            ("m", "mini pill · M desktop pill"),
+            ("F", "fetch music from a link"),
+            ("R", "rescan your library"),
+            ("o", "settings"),
+            ("N / P", "create / add-to playlist"),
+            ("q", "back / quit"),
+        ]
+        .iter()
+        .map(|(k, w)| hint(k, w)),
+    );
+    match app.view {
+        View::Splash => {
+            lines.push(section(" splash "));
+            lines.extend(
+                [("← →", "choose pill"), ("ENTER", "open that view")]
+                    .iter()
+                    .map(|(k, w)| hint(k, w)),
+            );
+        }
+        View::Player => {
+            lines.push(section(match app.tab {
+                Tab::NowPlaying => " player · now playing ",
+                Tab::Lyrics => " player · lyrics ",
+                Tab::Queue => " player · queue ",
+            }));
+            let rows: &[(&str, &str)] = match app.tab {
+                Tab::NowPlaying => &[
+                    ("↑ ↓", "browse the sidebar list"),
+                    ("← →", "switch Recent / Tracks / Artists"),
+                    ("ENTER", "play the selected track"),
+                    ("a", "queue the selected track"),
+                    ("TAB", "Now Playing / Lyrics / Queue"),
+                    ("c", "cycle visualizer kind"),
+                    ("e", "repeat off / one / all"),
+                    ("s", "shuffle the queue"),
+                    ("v", "toggle the visualizer strip"),
+                ],
+                Tab::Lyrics => &[
+                    ("TAB", "Now Playing / Lyrics / Queue"),
+                    ("(any)", "lyrics highlight follows playback"),
+                ],
+                Tab::Queue => &[
+                    ("↑ ↓", "choose a queue row"),
+                    ("J / K", "move the chosen row"),
+                    ("x", "remove the chosen row"),
+                    ("s", "shuffle the queue"),
+                    ("e", "repeat off / one / all"),
+                ],
+            };
+            lines.extend(rows.iter().map(|(k, w)| hint(k, w)));
+        }
+        View::Visualizers => {
+            lines.push(section(" visualizers "));
+            lines.extend(
+                [
+                    ("c", "spectrum / waveform / oscilloscope"),
+                    ("v", "show or hide the strip"),
+                ]
+                .iter()
+                .map(|(k, w)| hint(k, w)),
+            );
+        }
+        View::Streaming => {
+            lines.push(section(" streaming "));
+            lines.extend(
+                [
+                    ("F", "paste a link to fetch"),
+                    ("ENTER", "play the fetched pick"),
+                ]
+                .iter()
+                .map(|(k, w)| hint(k, w)),
+            );
+        }
+        View::Settings => {
+            lines.push(section(" settings "));
+            lines.extend(
+                [
+                    ("↑ ↓", "choose a row"),
+                    ("← →", "change the value"),
+                    ("A", "add a folder or art CLI path"),
+                    ("D", "remove the last music folder"),
+                    ("Esc", "back to splash"),
+                ]
+                .iter()
+                .map(|(k, w)| hint(k, w)),
+            );
+        }
+    }
     f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
+}
+fn section(label: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(" ▛▀ ", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            label.to_string(),
+            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(" ▀▜", Style::new().fg(DIM)),
+    ])
 }
 
 fn hint(key: &str, what: &str) -> Line<'static> {
     Line::from(vec![
         Span::styled(
-            format!("  {key}"),
+            format!("  {key:<9}"),
             Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
         ),
-        Span::styled(format!("  {what}"), Style::new().fg(Color::Gray)),
+        Span::styled(what.to_string(), Style::new().fg(Color::Gray)),
     ])
 }
 
