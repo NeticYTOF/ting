@@ -1,0 +1,27 @@
+# ting brief (from Aarav)
+
+ting - Some "ting" to listen to music.
+
+Ultra-fast terminal music player, native Rust backend. Music fetching relies on ratata (https://github.com/NeticYTOF/ratata) as the source/download engine. Album art is shown by a separate dedicated CLI: design a clean interface where art rendering is its own small pluggable tool that ting calls.
+
+## Product
+- Name: ting. Catchline: Some "ting" to listen to music.
+- HUMAN FRIENDLY UI FIRST. Very human friendly: anyone opens it and plays music without reading docs. Friendly labels, forgiving input, helpful empty states, clear errors, simple obvious controls. Made for humans, not for agents.
+- Ultra fast: instant startup, async everything, never block the UI, cached library, smooth rendering, gapless playback with the next track preloaded.
+
+## Look (build toward these two layouts)
+A. Splash/home: dark background. Big ASCII-art branding on the right: a circular record/disc drawn in small glyphs next to the app name in large block letters with the catchline under it. Small info lines top-left (now playing: name, artist, type). Menu pills bottom-left, e.g. [PLAYER] [VISUALIZERS] [STREAMING]. A dotted/braille waveform progress bar across the bottom with elapsed time and total time, minimal key hints bottom-right.
+B. Main player: dark theme with one strong accent color. Left sidebar with library lists (Recently Played, Top Tracks, Top Artists) as selectable lists. Right side Now Playing: album art panel top-right (via the art CLI), under it track title, artist, album. A spectrum visualizer strip along the bottom of the now-playing area, seekbar with elapsed/total, volume indicator, footer of vim-style key hints (play, pause, skip, seek, sort, vol, shuffle, actions, quit). Tabs switch views: Now Playing / Lyrics / Queue.
+
+## Standing rules
+- Commit every 30 minutes at minimum (commit early and often) and push to the GitHub repo each time.
+- Never idle. There is no stopping point. Keep adding big features, polish and speed work until Aarav says stop. Big tasks, not tiny tests.
+- Full access is on: never ask for permission, just do it.
+- Keep PROGRESS.md updated with what is done, what is left, what is blocked.
+- Never mention or credit any reference apps or inspiration sources in code, comments, docs, commits or the repo. The design must read as original.
+- The refs/ folder is local-only: never commit it (keep it in .gitignore), never mention it.
+- All git commits must be authored by Aarav's GitHub account NeticYTOF: set git config user.name NeticYTOF and user.email to his GitHub email in this repo (check gh api user), and push using the gh login already on NeticYTOF.
+
+
+## Commits rule (from Aarav)
+- All commits must be authored by NeticYTOF (name: Netic, email: 179470117+NeticYTOF@users.noreply.github.com). Never change the git author config away from this identity.
