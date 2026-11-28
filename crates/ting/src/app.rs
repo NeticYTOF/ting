@@ -12,8 +12,9 @@ pub enum View {
     Visualizers,
     Streaming,
     Settings,
-    ArtistDetail,
     AlbumDetail,
+    ArtistDetail,
+    Stats,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

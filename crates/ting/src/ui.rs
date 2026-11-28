@@ -10,6 +10,7 @@ mod player;
 mod playlists_ui;
 pub mod settings_ui;
 pub mod splash;
+mod stats_ui;
 
 use crate::app::{App, FocusList, Tab, View};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -99,6 +100,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         View::Settings => settings_ui::draw(f, app),
         View::ArtistDetail => detail::draw(f, app),
         View::AlbumDetail => detail::draw(f, app),
+        View::Stats => stats_ui::draw(f, app),
     }
     if app.palette_open {
         overlays::draw_palette(f, app);
@@ -266,6 +268,14 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                 ]
                 .iter()
                 .map(|(k, w)| hint(k, w)),
+            );
+        }
+        View::Stats => {
+            lines.push(section(" stats "));
+            lines.extend(
+                [("S", "back to the player"), ("q", "home")]
+                    .iter()
+                    .map(|(k, w)| hint(k, w)),
             );
         }
         View::Settings => {
@@ -519,6 +529,13 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.palette_open = true;
             app.palette_query.clear();
             app.palette_sel = 0;
+        }
+        KeyCode::Char('S') => {
+            app.view = if app.view == View::Stats {
+                View::Player
+            } else {
+                View::Stats
+            };
         }
         KeyCode::Char('N') => {
             app.playlist_prompt = Some(crate::app::PlaylistPrompt::Name(
