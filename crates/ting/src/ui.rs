@@ -557,7 +557,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             KeyCode::Char('a') => {
                 if let Some(t) = app.detail_tracks.get(app.detail_sel).cloned() {
                     crate::audio::queue_track(app, t).await;
-                    app.toast = Some(("Queued — it will play in a bit".into(), std::time::Instant::now()));
+                    app.toast = Some((
+                        "Queued — it will play in a bit".into(),
+                        std::time::Instant::now(),
+                    ));
                 }
             }
             _ => {}
@@ -674,7 +677,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             KeyCode::Char('a') if key.modifiers.is_empty() => {
                 if let Some(t) = app.search_results.get(app.search_sel).cloned() {
                     crate::audio::queue_track(app, t).await;
-                    app.toast = Some(("Queued — it will play in a bit".into(), std::time::Instant::now()));
+                    app.toast = Some((
+                        "Queued — it will play in a bit".into(),
+                        std::time::Instant::now(),
+                    ));
                 }
             }
             KeyCode::Up => app.search_sel = app.search_sel.saturating_sub(1),
@@ -853,7 +859,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             let _ = app
                 .audio_cmd
                 .send(crate::audio::AudioCommand::SetEq(next.name.to_string()));
-            app.toast = Some((format!("Sound shape: {}", next.name), std::time::Instant::now()));
+            app.toast = Some((
+                format!("Sound shape: {}", next.name),
+                std::time::Instant::now(),
+            ));
         }
         KeyCode::Char('0') => {
             let status = app.audio_status.borrow().clone();
@@ -1207,7 +1216,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             let track = app.visible_tracks.get(app.selected_index).cloned();
             if let Some(t) = track {
                 crate::audio::queue_track(app, t).await;
-                app.toast = Some(("Queued — it will play in a bit".into(), std::time::Instant::now()));
+                app.toast = Some((
+                    "Queued — it will play in a bit".into(),
+                    std::time::Instant::now(),
+                ));
             }
         }
         KeyCode::Char('g') => {
@@ -1729,22 +1741,36 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
 
 /// Mouse support: click the dotted wave to seek, roll the wheel for volume.
 /// Every path is fire-and-forget — nothing here can block or panic.
+fn is_inside(rect: Option<ratatui::layout::Rect>, x: u16, y: u16) -> bool {
+    rect.is_some_and(|r| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+}
+
 pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
     use crossterm::event::{MouseButton, MouseEventKind};
     match me.kind {
         MouseEventKind::ScrollUp => {
+            if is_inside(app.list_rect, me.column, me.row) && app.view == View::Player {
+                app.selected_index = app.selected_index.saturating_sub(1);
+                return;
+            }
             let v = (app.audio_status.borrow().volume + 0.05).clamp(0.0, 1.0);
             let _ = app.audio_cmd.send(crate::audio::AudioCommand::SetVolume(v));
             app.toast = Some((
-                format!("volume {}%", (v * 100.0) as u32),
+                format!("Volume {}%", (v * 100.0) as u32),
                 std::time::Instant::now(),
             ));
         }
         MouseEventKind::ScrollDown => {
+            if is_inside(app.list_rect, me.column, me.row) && app.view == View::Player {
+                if app.selected_index + 1 < app.visible_tracks.len() {
+                    app.selected_index += 1;
+                }
+                return;
+            }
             let v = (app.audio_status.borrow().volume - 0.05).clamp(0.0, 1.0);
             let _ = app.audio_cmd.send(crate::audio::AudioCommand::SetVolume(v));
             app.toast = Some((
-                format!("volume {}%", (v * 100.0) as u32),
+                format!("Volume {}%", (v * 100.0) as u32),
                 std::time::Instant::now(),
             ));
         }
@@ -1754,6 +1780,53 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
                 app.pill_drag_dx = me.column as i16;
                 app.pill_drag_dy = me.row as i16;
                 return;
+            }
+            // Tabs: click to switch Now Playing / Lyrics / Queue.
+            if app.view == View::Player {
+                for (i, rect) in app.tab_rects.iter().enumerate() {
+                    if is_inside(Some(*rect), me.column, me.row) {
+                        app.tab = match i {
+                            1 => Tab::Lyrics,
+                            2 => Tab::Queue,
+                            _ => Tab::NowPlaying,
+                        };
+                        return;
+                    }
+                }
+                // Clicking a list row selects and plays it.
+                if let Some(rect) = app.list_rect {
+                    if is_inside(Some(rect), me.column, me.row) {
+                        let idx = (me.row - rect.y) as usize;
+                        if idx < app.visible_tracks.len() {
+                            app.selected_index = idx;
+                            if let Some(track) = app.visible_tracks.get(idx).cloned() {
+                                let _ = app
+                                    .audio_cmd
+                                    .send(crate::audio::AudioCommand::Play(track));
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+            // Clicking the right edge of the visualizer cycles its style.
+            if let Some(rect) = app.viz_rect {
+                if is_inside(Some(rect), me.column, me.row)
+                    && me.column >= rect.right().saturating_sub(4)
+                {
+                    let styles = ["filled", "bars", "mirrored", "wave"];
+                    let cur = styles
+                        .iter()
+                        .position(|s| *s == app.settings.viz_style.as_str())
+                        .unwrap_or(0);
+                    app.settings.viz_style = styles[(cur + 1) % styles.len()].to_string();
+                    let _ = app.settings.save();
+                    app.toast = Some((
+                        format!("Visuals: {}", app.settings.viz_style),
+                        std::time::Instant::now(),
+                    ));
+                    return;
+                }
             }
             // Clicking the dotted progress line seeks to that point.
             if let Some(rect) = app.wave_rect {

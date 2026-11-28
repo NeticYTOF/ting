@@ -67,6 +67,11 @@ pub struct App {
     pub art_cols: u16,
     pub art_rows: u16,
     pub wave_rect: Option<ratatui::layout::Rect>,
+    /// Clickable rectangles recorded during draw: tab row, list area, and
+    /// the visualizer strip with its style-cycle corner.
+    pub tab_rects: Vec<ratatui::layout::Rect>,
+    pub list_rect: Option<ratatui::layout::Rect>,
+    pub viz_rect: Option<ratatui::layout::Rect>,
     pub muted: bool,
     pub sort_mode: ting_core::SortMode,
     /// When set, the library list shows only this artist's tracks.
@@ -209,6 +214,9 @@ pub async fn run() -> Result<(), String> {
             art_cols: 0,
             art_rows: 0,
             wave_rect: None,
+            tab_rects: Vec::new(),
+            list_rect: None,
+            viz_rect: None,
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             focused_list: FocusList::Sidebar,

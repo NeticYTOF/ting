@@ -345,6 +345,15 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         Paragraph::new(Line::from(spans)).style(Style::new().bg(crate::ui::BG())),
         rows[0],
     );
+    // Remember tab/list positions so mouse clicks and wheel scrolling act
+    // on the same regions the user sees.
+    app.tab_rects = (0..3)
+        .map(|i| {
+            let width = rows[0].width / 3;
+            Rect::new(rows[0].x + i * width, rows[0].y, width, rows[0].height)
+        })
+        .collect();
+    app.list_rect = Some(rows[1]);
 
     let body = match app.tab {
         Tab::NowPlaying => {

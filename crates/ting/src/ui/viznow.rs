@@ -250,7 +250,8 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     }
 }
 
-fn draw_big_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
+fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
+    app.viz_rect = Some(area);
     let status = app.audio_status.borrow().clone();
     let n_bars = area.width as usize;
     let rows_out = area.height as usize;

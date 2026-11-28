@@ -6,6 +6,7 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 ## Unreleased
 
 - First-run 20-second tour, skippable and remembered.
+- Mouse: click tabs, list rows and visualizer style; wheel scrolls lists.
 - Warmer toast copy across queue, EQ and visualizer changes.
 
 ## 0.2.0

@@ -77,6 +77,7 @@
   scrobble lookups, and indexed spectrum/queue rendering.
 
 - First-run tour with skippable, remembered 20-second overlay.
+- Mouse: tabs, list rows, list scrolling, visualizer style click and wave seek.
 
 ## Next
 - Real waveform visualizer from ring-buffer samples (currently band-derived).

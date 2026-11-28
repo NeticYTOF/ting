@@ -111,7 +111,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `S` | listening stats |
 | `o` | settings screen |
 | `q` | leave the screen / quit |
-| mouse | click the dotted wave to seek; wheel changes volume |
+| mouse | click tabs, rows, or the visualizer edge; wheel scrolls lists; click the wave to seek; wheel elsewhere changes volume |
 
 ## Build & install
 

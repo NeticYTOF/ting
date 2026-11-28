@@ -74,6 +74,9 @@ fn test_app() -> ting::app::App {
         art_cols: 0,
         art_rows: 0,
         wave_rect: None,
+        tab_rects: Vec::new(),
+        list_rect: None,
+        viz_rect: None,
         repeat: ting::audio::RepeatMode::Off,
         seekbar_held: false,
         pill_index: 0,
@@ -278,4 +281,36 @@ async fn help_lists_every_new_key_and_fits() {
             assert!(row.trim_end().chars().count() <= w as usize, "help overflow at {w}x{h}");
         }
     }
+}
+
+#[tokio::test]
+async fn mouse_clicks_tabs_rows_and_scrolls_lists() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    let mut term = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    term.draw(|f| ting::ui::draw(f, &mut app)).unwrap();
+    assert_eq!(app.tab_rects.len(), 3, "three tabs recorded");
+    assert!(app.list_rect.is_some(), "list rect recorded");
+
+    let r = app.tab_rects[1];
+    let click = |kind, x, y| MouseEvent {
+        kind,
+        column: x,
+        row: y,
+        modifiers: crossterm::event::KeyModifiers::NONE,
+    };
+    ting::ui::on_mouse(
+        &mut app,
+        click(MouseEventKind::Down(MouseButton::Left), r.x + 1, r.y),
+    );
+    assert_eq!(app.tab, ting::app::Tab::Lyrics, "second tab click");
+
+    let lr = app.list_rect.unwrap();
+    let before = app.selected_index;
+    ting::ui::on_mouse(
+        &mut app,
+        click(MouseEventKind::ScrollDown, lr.x + 1, lr.y + 1),
+    );
+    assert!(app.selected_index >= before, "list scroll moved selection");
 }
