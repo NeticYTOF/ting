@@ -234,6 +234,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         t.title.clone(),
                         Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                     )),
+                    flourish_line(t.id.as_str(), w),
                     Line::from(""),
                     Line::from(vec![
                         Span::styled("   artist ", Style::new().fg(DIM())),
@@ -491,39 +492,60 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let kind = app.visualizer;
     let live = status.now_playing.is_some() && status.playing;
     let mut line = String::with_capacity(area.width as usize * 2);
+    // A gentle breathing idle drives all three kinds when nothing plays,
+    // so the strip feels alive the instant you glance at it.
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f32())
+        .unwrap_or(0.0);
+    let breath = ((t * std::f32::consts::TAU / 6.0).sin() + 1.0) * 0.5; // 6s sway
     match kind {
         crate::ui::VisualizerKind::Spectrum => {
             let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-            for b in status.spectrum.iter() {
-                let level = (*b * 7.0).round() as usize;
-                line.push(if live { blocks[level.min(7)] } else { '▁' });
+            for (i, b) in status.spectrum.iter().enumerate() {
+                let level = if live {
+                    (*b * 7.0).round() as usize
+                } else {
+                    // Idle: low rolling hills one or two glyphs tall.
+                    let hill = ((i as f32 * 0.7).sin() + ((i as f32 * 0.31) + t).cos()) * 0.5;
+                    ((hill * 0.5 + 0.5) * (1.0 + breath)).round() as usize
+                };
+                line.push(blocks[level.min(7)]);
                 line.push(' ');
             }
         }
         crate::ui::VisualizerKind::Waveform => {
-            // Dotted/braille strip driven by band energy falloff.
+            let dots = ['⠄', '⠆', '⠶', '⠾', '⠿', '⡿', '⣿'];
             for (i, b) in status.spectrum.iter().enumerate() {
-                let amp = if live { *b } else { 0.0 };
-                let dots = ['⠄', '⠆', '⠶', '⠾', '⠿', '⡿', '⣿'];
-                let level = (amp * 6.0).round() as usize;
-                let ch = dots[level.min(6)];
-                line.push(if i % 2 == 0 { ch } else { ' ' });
+                let (amp, even) = if live {
+                    (*b, i % 2 == 0)
+                } else {
+                    let sway = ((i as f32 * 0.5) + t * 2.0).sin();
+                    (((sway * 0.5 + 0.5) * (0.4 + breath * 0.6)), true)
+                };
+                let level = if live {
+                    (amp * 6.0).round() as usize
+                } else {
+                    (amp * 2.5).round() as usize
+                };
+                line.push(if even { dots[level.min(6)] } else { ' ' });
             }
         }
         crate::ui::VisualizerKind::Oscilloscope => {
-            // Trace the mono waveform tail from the band profile.
-            let mid = area.height.saturating_sub(2).max(2) / 2;
-            let _ = mid;
             let w = area.width.min(120) as usize;
             for x in 0..w {
-                let t = x as f32 / w.max(1) as f32;
-                let phase = t * std::f32::consts::TAU;
-                let amp = if live {
-                    status.spectrum.iter().sum::<f32>() / status.spectrum.len() as f32
+                let ft = x as f32 / w.max(1) as f32;
+                let phase = ft * std::f32::consts::TAU;
+                let (amp, freq) = if live {
+                    (
+                        status.spectrum.iter().sum::<f32>() / status.spectrum.len() as f32,
+                        3.0,
+                    )
                 } else {
-                    0.0
+                    // Idle: one slow, breathing sine trace.
+                    (0.18 + breath * 0.22, 1.0)
                 };
-                let v = (amp * (phase * 3.0).sin() * 4.0).round() as i32;
+                let v = (amp * (phase * freq + t).sin() * 4.0).round() as i32;
                 line.push(match v {
                     3.. => '▄',
                     2 => '▂',
@@ -584,4 +606,39 @@ fn spawn_lyrics_fetch(app: &mut App, title: &str, artist: &str, id: &str) {
         }
         crate::lyrics_net::save_cache(&cache);
     });
+}
+
+/// Track-change flourish: for the first seconds of a track, an accent
+/// underline sweeps out from the left under the title, then fades away so
+/// the screen settles into its calm resting rhythm.
+fn flourish_line(track_id: &str, width: usize) -> Line<'static> {
+    static LAST_ID: std::sync::LazyLock<parking_lot::Mutex<(String, u64)>> =
+        std::sync::LazyLock::new(|| parking_lot::Mutex::new((String::new(), 0)));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let mut state = LAST_ID.lock();
+    let started = if state.0 != track_id {
+        *state = (track_id.to_string(), now);
+        now
+    } else {
+        state.1
+    };
+    drop(state);
+    let age_ms = now.saturating_sub(started);
+    let total_ms = 2400u64;
+    if age_ms >= total_ms || width < 6 {
+        return Line::from("");
+    }
+    // Sweep across for the first half, fade for the second.
+    let p = age_ms as f64 / total_ms as f64;
+    let sweep = ((p * 2.0).min(1.0) * (width as f64 - 2.0)) as usize;
+    let alpha = ((2.0 - p * 2.0).clamp(0.0, 1.0) * 0.7 + 0.3) as f32;
+    let _ = alpha; // density conveyed by glyph choice below
+    let strong = if age_ms < total_ms / 2 { '▁' } else { '▂' };
+    let mut s = String::new();
+    s.extend(std::iter::repeat(' ').take(3));
+    s.extend(std::iter::repeat(strong).take(sweep.max(1)));
+    Line::from(Span::styled(s, Style::new().fg(ACCENT())))
 }
