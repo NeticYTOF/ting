@@ -57,8 +57,8 @@ that shrinks the whole app to a single line.
 | `T` | cycle theme (midnight / amoled / magma / moss / orchid) |
 | `t` | sleep timer: off → 15 → 30 → 60 → 90 min |
 | `d` | switch the output device |
+| `E` | cycle EQ preset (flat / bass boost / vocal / treble / late night) |
 | `o` | settings screen |
-| `?` | help (+ per-view key list) |
 | `q` | leave the screen / quit |
 
 ## Build
@@ -82,6 +82,8 @@ Stored in the app data folder (e.g. `AppData/Local/ting/settings.json`):
 - `crossfade_secs` — gapless crossfade length between tracks (0 = off)
 - `quality` — fetch quality from the palette: `auto` / `hi` / `balanced`
 - `theme` — color preset name; `T` cycles it live
+- `eq` — equalizer preset name; `E` cycles it live
+- `presence_url` — optional URL that receives track changes as JSON POST
 
 ## Art CLI protocol
 

@@ -21,6 +21,11 @@
   AMOLED-leaning presets, colors live).
 - Daily-listening features: scrobble-style persisted play history with relative
   times in Recent; sleep timer header countdown; device chooser (`d`).
+- Surface and sound: equalizer presets (`E` cycles flat / bass boost / vocal /
+  treble / late night, one-pole three-band split in the output callback, persisted,
+  applied at startup); now-playing presence web-hook (settings row `o` → Presence,
+  fire-and-forget POST on every track change); first-run welcome steps on the
+  splash empty state (F / o guidance).
 - Mini pill mode: in-TUI collapsed pill (`m`) with persisted corner parking;
   desktop always-on-top pill (`M`) with artwork glyphs, title, live spectrum.
 - Fetch integration: ratata CLI with quality flags, fetch log, play-after-fetch.
@@ -28,9 +33,9 @@
 - Play stats persisted (`play-stats.json`) powering Top Tracks/Artists across restarts.
 
 ## Next
-- Equalizer presets (bass boost / vocal / flat) applied in the output callback.
-- Now-playing presence web-hook: POST track changes to a user-configured URL.
-- First-run onboarding polish: detect empty settings and guide to `o` + `F`.
+- Live release-run pass exercising the newest surfaces (settings rows, EQ, themes).
+- Media-key support on Windows (play/pause/next via raw input) if feasible.
+- Per-track art in the desktop pill (feed art rows through the panel state).
 
 ## Blocked
 - Nothing.
