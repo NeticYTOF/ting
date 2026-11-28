@@ -62,6 +62,8 @@ pub enum AudioCommand {
     SetSleep(u64),
     /// Switch output device by name; rebuild the stream on next tick.
     SetDevice(Option<String>),
+    /// Equalizer preset name.
+    SetEq(String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -105,6 +107,8 @@ struct Shared {
     sleep_at_ms: AtomicU64,
     device_name: Mutex<Option<String>>,
     rebuild: AtomicBool,
+    /// EQ band gains (bass, mid, treble), linear.
+    eq_bands: Mutex<(f32, f32, f32)>,
     ring: Mutex<Vec<f32>>,
 }
 
@@ -145,6 +149,7 @@ pub async fn engine_loop(
         sleep_at_ms: AtomicU64::new(0),
         device_name: Mutex::new(None),
         rebuild: AtomicBool::new(false),
+        eq_bands: Mutex::new((1.0, 1.0, 1.0)),
         ring: Mutex::new(Vec::with_capacity(RING_FRAMES * 2)),
     });
 
@@ -399,6 +404,11 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
                 shared.rebuild.store(true, Ordering::Relaxed);
             }
         }
+        AudioCommand::SetEq(name) => {
+            if let Some(p) = ting_core::eq_by_name(&name) {
+                *shared.eq_bands.lock() = p.bands();
+            }
+        }
     }
 }
 
@@ -540,10 +550,20 @@ fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
     } else {
         None
     };
+    let (g_bass, g_mid, g_treble) = *shared.eq_bands.lock();
+    // One-pole split coefficients at ~250 Hz / ~4 kHz (48 kHz assumed).
+    let a_low = 1.0 - (-2.0 * std::f32::consts::PI * 250.0 / 48000.0).exp();
+    let a_high = 1.0 - (-2.0 * std::f32::consts::PI * 4000.0 / 48000.0).exp();
+    let mut lp1 = 0.0f32;
+    let mut lp2 = 0.0f32;
+    let mut hp1 = 0.0f32;
+    let mut hp2 = 0.0f32;
     let mut pos = shared.pos.load(Ordering::Relaxed);
     let mut ring = shared.ring.lock();
     ring.clear();
     let mut wrote = 0usize;
+    let eq_on =
+        (g_bass - 1.0).abs() > 1e-3 || (g_mid - 1.0).abs() > 1e-3 || (g_treble - 1.0).abs() > 1e-3;
     if let (true, Some(s)) = (playing, samples) {
         let frames_total = s.len() / 2;
         let out_frames = data.len() / channels.max(1);
@@ -576,6 +596,17 @@ fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
                         r += ns[off * 2 + 1] * volume * t;
                     }
                 }
+            }
+            if eq_on {
+                // Split, gain, recombine. lp = bass, hp = treble, rest = mid.
+                lp1 += a_low * (l - lp1);
+                lp2 += a_low * (r - lp2);
+                hp1 = l - lp1 - (hp1 * a_high);
+                hp2 = r - lp2 - (hp2 * a_high);
+                let mid_l = l - lp1 - hp1;
+                let mid_r = r - lp2 - hp2;
+                l = lp1 * g_bass + mid_l * g_mid + hp1 * g_treble;
+                r = lp2 * g_bass + mid_r * g_mid + hp2 * g_treble;
             }
             ring.extend_from_slice(&[l, r]);
             match channels {

@@ -23,10 +23,16 @@ pub struct Settings {
     /// Theme preset name.
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// Equalizer preset name.
+    #[serde(default = "default_eq")]
+    pub eq: String,
 }
 
 fn default_theme() -> String {
     "midnight".into()
+}
+fn default_eq() -> String {
+    "flat".into()
 }
 fn default_quality() -> String {
     "auto".into()
@@ -77,6 +83,7 @@ impl Default for Settings {
             crossfade_secs: 0,
             quality: "auto".into(),
             theme: "midnight".into(),
+            eq: "flat".into(),
         }
     }
 }

@@ -530,6 +530,16 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 std::time::Instant::now(),
             ));
         }
+        KeyCode::Char('E') => {
+            let cur = ting_core::eq_by_name(&app.settings.eq).unwrap_or(ting_core::EQ_PRESETS[0]);
+            let next = cur.next();
+            app.settings.eq = next.name.to_string();
+            let _ = app.settings.save();
+            let _ = app
+                .audio_cmd
+                .send(crate::audio::AudioCommand::SetEq(next.name.to_string()));
+            app.toast = Some((format!("EQ: {}", next.name), std::time::Instant::now()));
+        }
         KeyCode::Char('0') => {
             let status = app.audio_status.borrow().clone();
             app.muted = !status.muted;

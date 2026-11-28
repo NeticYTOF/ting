@@ -133,6 +133,9 @@ pub async fn run() -> Result<(), String> {
         status_tx,
         settings.volume,
     ));
+    if !settings.eq.is_empty() && settings.eq != "flat" {
+        let _ = audio_cmd_tx.send(crate::audio::AudioCommand::SetEq(settings.eq.clone()));
+    }
     tokio::spawn(crate::fetch::fetch_loop(
         fetch_cmd_rx,
         fetch_event_tx.clone(),
