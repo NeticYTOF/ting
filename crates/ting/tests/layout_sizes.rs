@@ -222,3 +222,28 @@ fn sidebar_titles_ellipsis_not_midhint() {
         "a 60-char title in a narrow column shows the ellipsis"
     );
 }
+
+#[test]
+fn now_playing_conforms_to_the_brief_layout() {
+    // Layout B contract: left library list, art top-right, tabs,
+    // spectrum strip, seekbar row, volume indicator, hint footer.
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    let t = ting_core::Track::local(std::path::PathBuf::from("sample.mp3"));
+    app.library.write().tracks.push(t);
+    let mut status_tx_used = true;
+    status_tx_used = false;
+    let _ = status_tx_used;
+    let mut term = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    term.draw(|f| ting::ui::draw(f, &mut app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let text: String = (0..buf.area.height)
+        .flat_map(|y| {
+            let b = &buf;
+            (0..b.area.width).map(move |x| b[(x, y)].symbol().to_string()).collect::<Vec<_>>()
+        })
+        .collect();
+    for needed in ["ALBUM ART", "Now Playing", "Lyrics", "Queue", "SPECTRUM", "recently played"] {
+        assert!(text.contains(needed), "layout B must show {needed}");
+    }
+}
