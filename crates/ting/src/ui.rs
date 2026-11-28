@@ -572,6 +572,18 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char(' ') => crate::audio::toggle(app).await,
         KeyCode::Char('n') => crate::audio::skip(app).await,
         KeyCode::Char('p') => crate::audio::prev(app).await,
+        KeyCode::Char('s') => {
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::SmartShuffle);
+            let queued = app.audio_status.borrow().queue.len();
+            app.toast = Some((
+                if queued > 1 {
+                    format!("smart shuffle — {queued} songs lined up, fresh first")
+                } else {
+                    "smart shuffle on — add more songs with A for the full mix".into()
+                },
+                std::time::Instant::now(),
+            ));
+        }
         KeyCode::Char('+') | KeyCode::Char('=') => adjust_volume(app, 0.1).await,
         KeyCode::Char('-') => adjust_volume(app, -0.1).await,
         KeyCode::Tab => app.tab = next_tab(&app.tab),
@@ -889,7 +901,11 @@ async fn run_action(app: &mut App, action: &str) {
         "Next track" => crate::audio::skip(app).await,
         "Previous track" => crate::audio::prev(app).await,
         "Shuffle queue" => {
-            let _ = app.audio_cmd.send(crate::audio::AudioCommand::Shuffle);
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::SmartShuffle);
+            app.toast = Some((
+                "smart shuffle — songs you haven't heard lately play first".into(),
+                std::time::Instant::now(),
+            ));
         }
         "Repeat: cycle off / one / all" => {
             let next = app.audio_status.borrow().repeat.next();

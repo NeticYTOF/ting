@@ -64,6 +64,9 @@ pub enum AudioCommand {
     SetDevice(Option<String>),
     /// Equalizer preset name.
     SetEq(String),
+    /// Smart shuffle: least-recently-played first with a light shake.
+    /// The map is track_id -> unix-ms when it was last queued.
+    SmartShuffle,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -420,6 +423,37 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
             if let Some(p) = ting_core::eq_by_name(&name) {
                 *shared.eq_bands.lock() = p.bands();
             }
+        }
+        AudioCommand::SmartShuffle => {
+            // Least recently played first: history is oldest-first, so an
+            // early index = long ago; never-played tracks lead the pack.
+            // A small jitter keeps it from feeling mechanically sorted.
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let hist = shared.history.lock().clone();
+            let mut keyed: Vec<(u64, f32, usize)> = shared
+                .queue
+                .lock()
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    let last = match hist.iter().position(|h| h.id == t.id) {
+                        Some(idx) => now_ms - (hist.len() - idx) as u64 * 60_000,
+                        None => 0,
+                    };
+                    let jitter = fastrand::f32() * 900.0;
+                    (last.saturating_sub(jitter as u64), jitter, i)
+                })
+                .collect();
+            keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.partial_cmp(&b.1).unwrap()));
+            let mut q = shared.queue.lock();
+            let old = q.clone();
+            for (slot, k) in keyed.iter().enumerate() {
+                q[slot] = old[k.2].clone();
+            }
+            shared.shuffle.store(true, Ordering::Relaxed);
         }
     }
 }
