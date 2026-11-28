@@ -12,7 +12,9 @@ path = "src/main.rs"
 [dependencies]
 ting-core = { path = "../ting-core" }
 fastrand = "2"
+ureq = { version = "2", features = ["json", "tls"] }
 lofty = "0.21"
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
 ratatui = "0.29"
 crossterm = { version = "0.28", features = ["event-stream"] }

@@ -210,10 +210,31 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 let elapsed = status.elapsed_secs;
                 match crate::audio::decode::lyrics_for(t) {
                     Some(raw) => synced_lyrics(&raw, elapsed),
-                    None => vec![Line::from(Span::styled(
-                        format!("No lyrics found for \"{}\".", t.title),
-                        Style::new().fg(DIM),
-                    ))],
+                    None => {
+                        let cached = app.lyrics_shared.read().get(&t.id).cloned();
+                        match cached {
+                            Some(hit) => {
+                                let raw =
+                                    hit.synced.as_deref().or(hit.plain.as_deref()).unwrap_or("");
+                                synced_lyrics(raw, elapsed)
+                            }
+                            None => {
+                                if !app.lyrics_pending.contains(&t.id) {
+                                    spawn_lyrics_fetch(app, &t.title, &t.artist, &t.id);
+                                }
+                                vec![
+                                    Line::from(Span::styled(
+                                        format!("Searching lyrics for \"{}\"...", t.title),
+                                        Style::new().fg(DIM),
+                                    )),
+                                    Line::from(Span::styled(
+                                        "Loved this track? Check back in a moment.",
+                                        Style::new().fg(DIM),
+                                    )),
+                                ]
+                            }
+                        }
+                    }
                 }
             } else {
                 vec![Line::from(Span::styled(
@@ -446,4 +467,32 @@ fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
             .style(Style::new().bg(BG)),
         area,
     );
+}
+
+/// Kick a background lyrics search; the shared cache is updated from the
+/// worker thread, and the next frame picks it up. Never blocks the UI.
+fn spawn_lyrics_fetch(app: &mut App, title: &str, artist: &str, id: &str) {
+    app.lyrics_pending.insert(id.to_string());
+    let shared = app.lyrics_shared.clone();
+    let (title, artist, id) = (title.to_string(), artist.to_string(), id.to_string());
+    std::thread::spawn(move || {
+        let hit = crate::lyrics_net::fetch_from_network(&title, &artist)
+            .map(|(synced, plain)| crate::lyrics_net::LyricsHit { synced, plain });
+        let mut cache = shared.write();
+        match hit {
+            Some(h) => {
+                cache.insert(id.clone(), h);
+            }
+            None => {
+                // Remember a miss so we don't hammer the service on redraws.
+                cache
+                    .entry(id.clone())
+                    .or_insert_with(|| crate::lyrics_net::LyricsHit {
+                        plain: None,
+                        synced: None,
+                    });
+            }
+        }
+        crate::lyrics_net::save_cache(&cache);
+    });
 }

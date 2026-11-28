@@ -68,6 +68,10 @@ fn test_app() -> ting::app::App {
         playlists: parking_lot::RwLock::new(ting_core::Playlists::default()),
         playlist_prompt: None,
         play_counts: std::collections::HashMap::new(),
+        lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
+            ting::lyrics_net::LyricsCache::new(),
+        )),
+        lyrics_pending: std::collections::HashSet::new(),
     }
 }
 

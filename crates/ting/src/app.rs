@@ -66,6 +66,8 @@ pub struct App {
     pub playlists: parking_lot::RwLock<ting_core::Playlists>,
     pub playlist_prompt: Option<PlaylistPrompt>,
     pub play_counts: std::collections::HashMap<String, u32>,
+    pub lyrics_shared: std::sync::Arc<parking_lot::RwLock<crate::lyrics_net::LyricsCache>>,
+    pub lyrics_pending: std::collections::HashSet<String>,
 }
 
 /// Tiny state machine for the "add to playlist" chooser.
@@ -184,6 +186,10 @@ pub async fn run() -> Result<(), String> {
             playlists: parking_lot::RwLock::new(ting_core::Playlists::load()),
             playlist_prompt: None,
             play_counts: ting_core::PlayStats::load().counts,
+            lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
+                crate::lyrics_net::load_cache(),
+            )),
+            lyrics_pending: std::collections::HashSet::new(),
         },
     )
     .await;
