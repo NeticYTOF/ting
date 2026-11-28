@@ -780,7 +780,8 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     }
                     None => {
                         app.toast = Some((
-                            "Nothing picked yet — press F to fetch a link, or R to look again".into(),
+                            "Nothing picked yet — press F to fetch a link, or R to look again"
+                                .into(),
                             std::time::Instant::now(),
                         ));
                     }
@@ -794,7 +795,8 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     }
                     None => {
                         app.toast = Some((
-                            "Nothing picked yet — press F to fetch a link, or R to look again".into(),
+                            "Nothing picked yet — press F to fetch a link, or R to look again"
+                                .into(),
                             std::time::Instant::now(),
                         ));
                     }
@@ -969,8 +971,9 @@ fn rescan_library(app: &mut App) {
     let lib = app.library.clone();
     let dirs = app.settings.music_dirs.clone();
     app.toast = Some(("Rescanning library...".into(), std::time::Instant::now()));
+    let note_tx = app.scan_note_tx.clone();
     tokio::task::spawn_blocking(move || {
-        let scanned = crate::library::scan(&dirs);
+        let (scanned, report) = crate::library::scan_with_report(&dirs);
         let mut guard = lib.write();
         let keep = std::mem::take(&mut *guard);
         *guard = scanned;
@@ -979,6 +982,7 @@ fn rescan_library(app: &mut App) {
             .extend(keep.tracks.into_iter().filter(|t| !t.is_local()));
         guard.bump();
         crate::library::save_cache(&guard);
+        let _ = note_tx.send(report);
     });
 }
 

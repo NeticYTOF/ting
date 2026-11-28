@@ -79,6 +79,17 @@ fn test_app() -> ting::app::App {
         detail_focus: None,
         detail_tracks: Vec::new(),
         detail_sel: 0,
+        scan_warnings: Vec::new(),
+        scan_reports: {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            drop(tx);
+            rx
+        },
+        scan_note_tx: {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            drop(rx);
+            tx
+        },
         lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
             ting::lyrics_net::LyricsCache::new(),
         )),

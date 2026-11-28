@@ -11,24 +11,90 @@ const AUDIO_EXTS: &[&str] = &[
 ];
 const CACHE_FILE: &str = "library-cache.json";
 
-pub fn scan(music_dirs: &[PathBuf]) -> Library {
+/// Problems found while scanning, in user-facing words. Empty means clean.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScanReport {
+    /// e.g. "your Music folder is missing — press o to point ting at the right place"
+    pub warnings: Vec<String>,
+    /// How many audio files were added.
+    pub found: usize,
+}
+
+/// Friendly scan: returns the library plus anything worth telling the user.
+pub fn scan_with_report(music_dirs: &[PathBuf]) -> (Library, ScanReport) {
     let mut tracks = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut unreadable = 0usize;
+    let mut any_dir = false;
+    let mut missing: Vec<&PathBuf> = Vec::new();
     for root in music_dirs {
-        if !root.as_os_str().is_empty() && root.is_dir() {
-            walk(root, &mut tracks, &mut seen);
+        if root.as_os_str().is_empty() {
+            continue;
         }
+        if !root.is_dir() {
+            missing.push(root);
+            continue;
+        }
+        any_dir = true;
+        walk(root, &mut tracks, &mut seen, &mut unreadable);
     }
     tracks.sort_by_key(|t| t.title.to_lowercase());
-    Library {
+    let lib = Library {
         tracks,
         root: music_dirs.first().cloned().unwrap_or_default(),
         version: 1,
+    };
+
+    let mut warnings = Vec::new();
+    let found = lib.tracks.len();
+    for gone in &missing {
+        warnings.push(format!(
+            "couldn't open {} — it may have moved; press o to point ting at the right place",
+            friendly_dir(gone)
+        ));
     }
+    if any_dir && lib.tracks.is_empty() {
+        warnings.push(
+            "your folders are there but hold no music — press F to fetch a link, or add songs and press R".into(),
+        );
+    }
+    if !any_dir && !missing.is_empty() {
+        warnings.push(
+            "no music found anywhere — press F to fetch a link, or o to add your folders".into(),
+        );
+    }
+    if unreadable > 0 && !lib.tracks.is_empty() {
+        warnings.push(format!(
+            "skipped {} folder{} it couldn't read — permissions may need a look",
+            unreadable,
+            if unreadable == 1 { "" } else { "s" }
+        ));
+    }
+    (lib, ScanReport { warnings, found })
 }
 
-fn walk(dir: &Path, out: &mut Vec<Track>, seen: &mut std::collections::HashSet<PathBuf>) {
+/// Old signature kept for cache paths that only need the library.
+pub fn scan(music_dirs: &[PathBuf]) -> Library {
+    scan_with_report(music_dirs).0
+}
+
+fn friendly_dir(p: &Path) -> String {
+    let shown = p
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| p.to_string_lossy().to_string());
+    format!(" {shown} ")
+}
+
+fn walk(
+    dir: &Path,
+    out: &mut Vec<Track>,
+    seen: &mut std::collections::HashSet<PathBuf>,
+    unreadable: &mut usize,
+) {
     let Ok(entries) = std::fs::read_dir(dir) else {
+        *unreadable += 1;
         return;
     };
     for entry in entries.flatten() {
@@ -37,7 +103,7 @@ fn walk(dir: &Path, out: &mut Vec<Track>, seen: &mut std::collections::HashSet<P
             continue;
         }
         if path.is_dir() {
-            walk(&path, out, seen);
+            walk(&path, out, seen, unreadable);
         } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             if AUDIO_EXTS.contains(&ext.to_lowercase().as_str()) {
                 seen.insert(path.clone());

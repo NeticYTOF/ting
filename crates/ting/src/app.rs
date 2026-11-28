@@ -33,6 +33,8 @@ pub struct App {
     pub audio_cmd: tokio::sync::mpsc::UnboundedSender<AudioCommand>,
     pub audio_status: tokio::sync::watch::Receiver<AudioStatus>,
     pub fetch_events: tokio::sync::mpsc::UnboundedReceiver<FetchEvent>,
+    pub scan_reports: tokio::sync::mpsc::UnboundedReceiver<crate::library::ScanReport>,
+    pub scan_note_tx: tokio::sync::mpsc::UnboundedSender<crate::library::ScanReport>,
     pub fetch_cmds: tokio::sync::mpsc::UnboundedSender<crate::fetch::FetchCommand>,
     pub toast: Option<(String, std::time::Instant)>,
     pub focused_list: FocusList,
@@ -83,6 +85,7 @@ pub struct App {
     pub detail_focus: Option<String>,
     pub detail_tracks: Vec<Track>,
     pub detail_sel: usize,
+    pub scan_warnings: Vec<String>,
 }
 
 /// Tiny state machine for the "add to playlist" chooser.
@@ -118,12 +121,15 @@ pub async fn run() -> Result<(), String> {
     let (fetch_cmd_tx, fetch_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     let (fetch_event_tx, fetch_event_rx) = tokio::sync::mpsc::unbounded_channel();
     let library = Arc::new(parking_lot::RwLock::new(initial_lib));
+    let (scan_note_tx, scan_note_rx) =
+        tokio::sync::mpsc::unbounded_channel::<crate::library::ScanReport>();
 
-    // Background library scan
+    // Background library scan — sends back friendly notes if anything's off.
     let lib_for_scan = library.clone();
     let dirs = settings.music_dirs.clone();
+    let scan_sender = scan_note_tx.clone();
     tokio::task::spawn_blocking(move || {
-        let scanned = crate::library::scan(&dirs);
+        let (scanned, report) = crate::library::scan_with_report(&dirs);
         let mut guard = lib_for_scan.write();
         let keep = std::mem::take(&mut *guard);
         *guard = scanned;
@@ -132,6 +138,7 @@ pub async fn run() -> Result<(), String> {
             .extend(keep.tracks.into_iter().filter(|t| !t.is_local()));
         guard.bump();
         crate::library::save_cache(&guard);
+        let _ = scan_sender.send(report);
     });
 
     tokio::spawn(crate::audio::engine_loop(
@@ -159,6 +166,8 @@ pub async fn run() -> Result<(), String> {
             audio_cmd: audio_cmd_tx,
             audio_status: status_rx,
             fetch_events: fetch_event_rx,
+            scan_reports: scan_note_rx,
+            scan_note_tx: scan_note_tx,
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             focused_list: FocusList::Sidebar,
@@ -220,6 +229,7 @@ pub async fn run() -> Result<(), String> {
             detail_focus: None,
             detail_tracks: Vec::new(),
             detail_sel: 0,
+            scan_warnings: Vec::new(),
         },
     )
     .await;
@@ -243,6 +253,9 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
         }
         while let Ok(ev) = app.fetch_events.try_recv() {
             crate::fetch::on_fetch_event(&mut app, ev);
+        }
+        while let Ok(report) = app.scan_reports.try_recv() {
+            app.scan_warnings = report.warnings;
         }
 
         terminal

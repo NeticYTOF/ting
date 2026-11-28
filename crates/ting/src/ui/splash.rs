@@ -75,6 +75,23 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
         ],
     };
     drop(lib);
+    let lines = if app.scan_warnings.is_empty() {
+        lines
+    } else {
+        let mut l = lines;
+        l.push(Line::from(""));
+        for w in &app.scan_warnings {
+            l.push(Line::from(Span::styled(
+                format!(" {w} "),
+                Style::new().fg(ACCENT()),
+            )));
+        }
+        l.push(Line::from(Span::styled(
+            " · these are gentle nudges, not errors — music that's there still plays",
+            Style::new().fg(DIM()),
+        )));
+        l
+    };
     f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
 }
 
