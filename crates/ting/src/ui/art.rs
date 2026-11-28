@@ -57,10 +57,17 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         return;
     };
 
-    // Kick a refresh when the track changed and not already in-flight.
-    if app.art_track_id.as_deref() != Some(track.id.as_str()) {
+    let want_cols = inner.width.saturating_sub(2).min(60);
+    let want_rows = inner.height.min(28);
+    // Kick a refresh when the track or the panel size changed.
+    let needs_refresh = app.art_track_id.as_deref() != Some(track.id.as_str())
+        || app.art_cols != want_cols
+        || app.art_rows != want_rows;
+    if needs_refresh {
         app.art_track_id = Some(track.id.clone());
-        spawn_refresh(app, &track);
+        app.art_cols = want_cols;
+        app.art_rows = want_rows;
+        spawn_refresh(app, &track, want_cols, want_rows);
     }
 
     let lines = app.art_state.lines.read().clone();
@@ -164,7 +171,7 @@ fn make_span(
     Span::styled(content, style)
 }
 
-fn spawn_refresh(app: &App, track: &ting_core::Track) {
+fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows: u16) {
     let state = app.art_state.clone();
     let id = track.id.clone();
     let art_path = track
@@ -176,7 +183,6 @@ fn spawn_refresh(app: &App, track: &ting_core::Track) {
         .art_cli
         .clone()
         .unwrap_or_else(|| std::path::PathBuf::from("ting-art"));
-    let (cols, rows) = ArtDims::for_area(18, 10);
     tokio::spawn(async move {
         let Some(path) = art_path else {
             state.lines.write().clear();
@@ -204,11 +210,4 @@ fn spawn_refresh(app: &App, track: &ting_core::Track) {
             _ => lines.clear(),
         }
     });
-}
-
-struct ArtDims;
-impl ArtDims {
-    fn for_area(cols: u16, rows: u16) -> (u16, u16) {
-        (cols, rows)
-    }
 }

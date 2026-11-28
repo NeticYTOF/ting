@@ -79,6 +79,8 @@ fn test_app() -> ting::app::App {
         detail_focus: None,
         detail_tracks: Vec::new(),
         detail_sel: 0,
+        art_cols: 0,
+        art_rows: 0,
         scan_warnings: Vec::new(),
         scan_reports: {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
