@@ -161,6 +161,9 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
         if app.audio_status.has_changed().unwrap_or(false) {
             let status = app.audio_status.borrow().clone();
             crate::audio::on_status(&mut app, status);
+            if app.desktop_pill_on {
+                crate::ui::sync_desktop_pill(&app);
+            }
         }
         while let Ok(ev) = app.fetch_events.try_recv() {
             crate::fetch::on_fetch_event(&mut app, ev);

@@ -30,3 +30,21 @@ B. Main player: dark theme with one strong accent color. Left sidebar with libra
 
 ## Mini pill mode
 A floating mini-player "pill" mode: a slim, frameless, always-on-top desktop pill with a true-black (AMOLED) background, a small live visualizer strip in the middle, and a small album cover at one end. Toggle it with a key/command; it can be parked in any screen corner and remembers the spot. Keep the matching collapsed one-line pill view inside the TUI too, same look. The pill shows now-playing state at a glance (playing/paused) and stays beautiful and minimal.
+
+## TUI depth - top priority
+
+Put serious work into the TUI; it is the heart of the app. Match and then go well past the feature set of a certain beloved terminal music player (never name it, per the standing rule):
+
+- Synced lyrics view: fetch and highlight the current line, plain fallback when no sync data
+- Multiple visualizers: dotted waveform, spectrum bars, oscilloscope; cycle with a key
+- Instant fuzzy search across library (tracks, albums, artists) with live results as you type
+- Online streaming sources as first-class tabs alongside the local library
+- Always-visible progress bar with elapsed/remaining, seek by keys or click
+- Volume control with a visible level meter, mute toggle
+- Menu pills / tab pills for every mode switch, glyph-art section headers
+- Queue panel: reorder, remove, shuffle, repeat-one/all
+- Playlists: create, rename, add current track from anywhere
+- Then go beyond: gapless crossfade settings, per-source quality picker, mini pill mode (already briefed), command palette
+
+Keep everything keyboard-first, fast, and beautiful. Small polish details matter.
+

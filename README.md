@@ -1,0 +1,87 @@
+# ting
+
+Some "ting" to listen to music.
+
+An ultra-fast terminal music player with a native Rust backend. Dark, glyph-driven
+design, human-first controls, instant startup, cached library, and a mini pill mode
+that shrinks the whole app to a single line.
+
+## Features
+
+- **Splash home** — disc-glyph branding in block letters, the catchline, menu pills
+  (`PLAYER`, `VISUALIZERS`, `STREAMING`), and a dotted waveform progress line.
+- **Player** — library lists (Recently Played / Top Tracks / Top Artists), album art
+  panel, Now Playing / Lyrics / Queue tabs, spectrum strip, and vim-style hints.
+- **Playback** — play, pause, next, previous, seek, volume, shuffle, queue, and
+  preloaded next track for gapless transitions; keeps working even with no audio
+  device (silent clock) so the UI never blocks.
+- **Mini pill mode** — press `m` to collapse the whole app into a one-line black pill
+  with a mini spectrum and cover glyph; park it in any corner with `,` / `.` (it
+  remembers). Press `M` for a separate always-on-top desktop pill window with the
+  same look.
+- **Fetching** — press `F` and paste a link; `ratata` downloads it into your library.
+- **Album art** — rendered by the separate `ting-art` CLI: a small pluggable tool
+  that turns covers into half-block glyphs. Swap it for anything that speaks the
+  same protocol.
+- **Library cache** — scans in the background, starts instantly from disk cache,
+  rescan any time with `R`.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| `SPACE` | play / pause |
+| `n` / `p` | next / previous |
+| `←` / `→` | seek 5 seconds |
+| `↑` / `↓` | move through the list |
+| `ENTER` | play the selected track |
+| `a` | add the selected track to the queue |
+| `s` | shuffle the queue |
+| `TAB` | switch Now Playing / Lyrics / Queue |
+| `+` / `-` | volume up / down |
+| `v` | toggle the spectrum strip |
+| `m` | mini pill mode (in-app) |
+| `M` | floating desktop pill window |
+| `,` / `.` | park the pill in another corner |
+| `F` | fetch music from a link |
+| `R` | rescan the library |
+| `?` | help |
+| `q` | leave the screen / quit |
+
+## Build
+
+```sh
+cargo build --release
+cargo run --release --bin ting
+```
+
+`ting-art` ships in the same workspace; the player looks for it on `PATH` (or set a
+custom art CLI path in `settings.json`).
+
+## Settings
+
+Stored in the app data folder (e.g. `AppData/Local/ting/settings.json`):
+
+- `music_dirs` — folders scanned for music
+- `volume` — 0.0–1.0, restored on start
+- `art_cli` — optional path to a custom art renderer
+- `pill.corner` — remembered pill corner (`top-left`, `top-right`, …)
+- `pill.start_collapsed` — open the app already in pill mode
+
+## Art CLI protocol
+
+The player invokes the configured art tool as:
+
+```
+<art-cli> --path <media-or-image-file> --cols <w> --rows <h>
+```
+
+and renders the stdout lines. Each line is a row of half-block glyphs with an
+SGR truecolor pair per cell:
+
+```
+ESC[38;2;<r>;<g>;<b>;48;2;<r>;<g>;<b>m▀ESC[0m ...
+```
+
+`ting-art` is the reference implementation: it loads an image directly or pulls the
+embedded cover out of a media file's tags, then renders it.
