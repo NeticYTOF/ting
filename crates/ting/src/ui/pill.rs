@@ -27,25 +27,25 @@ pub fn pill_rect(screen: Rect, corner: &str) -> Rect {
     Rect::new(x, y, w, h)
 }
 
-
 pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let screen = f.area();
     let rect = pill_rect(screen, &app.settings.pill.corner);
     f.render_widget(Clear, rect);
     let status = app.audio_status.borrow().clone();
 
-    // Row 0: cover glyph + title + controls.
-    let title = status
-        .now_playing
-        .as_ref()
-        .map(|t| t.title.clone())
-        .unwrap_or_else(|| "Nothing playing".into());
-    let artist = status
-        .now_playing
-        .as_ref()
-        .map(|t| t.artist.clone())
-        .unwrap_or_default();
-    let controls = if status.playing { "⏸" } else { "▶" };
+    // Row 0: cover glyph + title + state.
+    let (title, artist) = match &status.now_playing {
+        Some(t) => (t.title.clone(), t.artist.clone()),
+        None => (
+            "nothing playing yet".to_string(),
+            "pick a track and it shows up here".into(),
+        ),
+    };
+    let controls = if status.playing {
+        "⏸ pause"
+    } else {
+        "▶ play"
+    };
     let row0 = Line::from(vec![
         Span::styled(" ▟▙ ", Style::new().fg(ACCENT())),
         Span::styled(
@@ -53,7 +53,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
             Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
         ),
         Span::styled(format!(" — {artist}"), Style::new().fg(DIM())),
-        Span::styled(format!("   {controls}  ⏭  ⏹",), Style::new().fg(ACCENT())),
+        Span::styled(format!("  {controls} · ⏭ next"), Style::new().fg(ACCENT())),
     ]);
 
     // Row 1: live spectrum strip between dotted rails.
@@ -70,7 +70,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
 
     // Row 2: hints.
     let row2 = Line::from(Span::styled(
-        " m expand · , . corner · q quit",
+        " m bring it all back · , . move to another corner · q done for now",
         Style::new().fg(DIM()),
     ));
 
@@ -83,10 +83,16 @@ fn spectrum_strip(status: &crate::audio::AudioStatus, width: usize, playing: boo
     let chars = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     let mut out = String::with_capacity(width);
     if status.spectrum.iter().all(|b| *b == 0.0) || !playing {
-        // Idle pattern keeps the pill alive without audio.
+        // Idle: a gentle breathing wave, not a flat dead line.
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f32())
+            .unwrap_or(0.0);
+        let breath = ((t * std::f32::consts::TAU / 6.0).sin() + 1.0) * 0.5; // 6s cycle
         for i in 0..width {
-            let lvl = ((i * 7) / width.max(1)) % 2;
-            out.push(chars[lvl]);
+            let wave = ((i as f32 / width.max(1) as f32) * std::f32::consts::TAU).sin();
+            let lvl = ((wave * 0.5 + 0.5) * (2.0 + breath * 3.0)).round() as usize;
+            out.push(chars[lvl.min(7)]);
         }
         return out;
     }
