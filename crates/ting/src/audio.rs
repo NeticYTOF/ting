@@ -220,6 +220,11 @@ fn snapshot(shared: &Shared) -> AudioStatus {
 }
 
 /// 32 log-spaced bands from the tail of the ring buffer (mono mix).
+/// Exposed for tests that need to verify band placement directly.
+pub fn test_spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
+    spectrum_from_ring(ring)
+}
+
 fn spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
     let mut out = [0f32; 32];
     let n = ring.len() / 2;
@@ -234,11 +239,15 @@ fn spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
     let sample_rate = 48_000.0f32;
     let f_min = 40.0f32;
     let f_max = (sample_rate / 2.0).min(16_000.0);
+    // Bin resolution of the analysis window: bins per Hz. The old code used
+    // the frequency in Hz directly as a bin index, which pushed the first
+    // band up to ~900 Hz and made bass invisible. Convert properly.
+    let bins_per_hz = m as f32 / sample_rate;
     for (b, band) in out.iter_mut().enumerate() {
         let f0 = f_min * (f_max / f_min).powf(b as f32 / 32.0);
         let f1 = f_min * (f_max / f_min).powf((b + 1) as f32 / 32.0);
-        let k = f0.max(1.0) as usize;
-        let k_end = f1.max(k as f32 + 1.0) as usize;
+        let k = (f0 * bins_per_hz).floor() as usize;
+        let k_end = ((f1 * bins_per_hz).ceil() as usize).max(k + 1);
         let mut mag = 0f32;
         for kk in k..k_end.min(m / 2) {
             let (mut re, mut im) = (0f32, 0f32);
