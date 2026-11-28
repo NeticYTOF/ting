@@ -56,6 +56,8 @@ pub enum AudioCommand {
     },
     /// Remove the queue row at `index` (next slot stays untouched).
     QueueRemove(usize),
+    /// Crossfade length between tracks, seconds (0 = off).
+    SetCrossfade(u32),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -93,6 +95,7 @@ struct Shared {
     repeat: Mutex<RepeatMode>,
     ended: AtomicBool,
     clock: AtomicBool,
+    crossfade_secs: AtomicU32,
     ring: Mutex<Vec<f32>>,
 }
 
@@ -129,6 +132,7 @@ pub async fn engine_loop(
         repeat: Mutex::new(RepeatMode::Off),
         ended: AtomicBool::new(false),
         clock: AtomicBool::new(false),
+        crossfade_secs: AtomicU32::new(0),
         ring: Mutex::new(Vec::with_capacity(RING_FRAMES * 2)),
     });
 
@@ -345,6 +349,9 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
                 q.remove(index);
             }
         }
+        AudioCommand::SetCrossfade(secs) => {
+            shared.crossfade_secs.store(secs, Ordering::Relaxed);
+        }
     }
 }
 
@@ -468,7 +475,16 @@ fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
     let cur = shared.cur.lock();
     let playing = shared.playing.load(Ordering::Relaxed);
     let samples = cur.as_ref().map(|l| l.samples.clone());
+    let cur_frames = cur.as_ref().map(|l| l.samples.len() / 2).unwrap_or(0);
+    let cur_rate = cur.as_ref().map(|l| l.rate).unwrap_or(48_000);
     drop(cur);
+    // Crossfade source: the preloaded next track, when enabled.
+    let fade_secs = shared.crossfade_secs.load(Ordering::Relaxed);
+    let next_samples = if fade_secs > 0 {
+        shared.next.lock().as_ref().map(|l| l.samples.clone())
+    } else {
+        None
+    };
     let mut pos = shared.pos.load(Ordering::Relaxed);
     let mut ring = shared.ring.lock();
     ring.clear();
@@ -476,14 +492,36 @@ fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
     if let (true, Some(s)) = (playing, samples) {
         let frames_total = s.len() / 2;
         let out_frames = data.len() / channels.max(1);
+        let fade_frames = if next_samples.is_some() {
+            (fade_secs as usize).saturating_mul(cur_rate as usize)
+        } else {
+            0
+        };
+        let fade_start = frames_total.saturating_sub(fade_frames);
         let mut i = 0usize;
         while i < out_frames {
             if pos as usize >= frames_total {
                 shared.ended.store(true, Ordering::SeqCst);
                 break;
             }
-            let l = s[pos as usize * 2] * volume;
-            let r = s[pos as usize * 2 + 1] * volume;
+            let in_fade = fade_frames > 0 && pos as usize >= fade_start;
+            // Fade-out ramp for the current tail, fade-in for the next head.
+            let (mut l, mut r) = (
+                s[pos as usize * 2] * volume,
+                s[pos as usize * 2 + 1] * volume,
+            );
+            if in_fade {
+                let t = (pos as usize - fade_start) as f32 / fade_frames as f32;
+                l *= 1.0 - t;
+                r *= 1.0 - t;
+                if let Some(ns) = &next_samples {
+                    let off = pos as usize - fade_start;
+                    if (off + 1) * 2 <= ns.len() {
+                        l += ns[off * 2] * volume * t;
+                        r += ns[off * 2 + 1] * volume * t;
+                    }
+                }
+            }
             ring.extend_from_slice(&[l, r]);
             match channels {
                 1 => data[i] = (l + r) * 0.5,

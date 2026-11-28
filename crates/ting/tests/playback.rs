@@ -139,3 +139,37 @@ async fn seek_updates_position() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn crossfade_command_sets_state() {
+    let dir = std::env::temp_dir().join("ting-crossfade");
+    std::fs::create_dir_all(&dir).unwrap();
+    let a = dir.join("c.wav");
+    write_wav(&a, 48_000, 800);
+
+    let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (status_tx, mut status_rx) =
+        tokio::sync::watch::channel(ting::audio::AudioStatus::default());
+    tokio::spawn(ting::audio::engine_loop(cmd_rx, status_tx, 0.8));
+
+    cmd_tx
+        .send(ting::audio::AudioCommand::Play(track_for(&a)))
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while status_rx.borrow().now_playing.is_none() {
+        assert!(std::time::Instant::now() < deadline);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    // Engine accepts crossfade; no crash, playback continues.
+    cmd_tx
+        .send(ting::audio::AudioCommand::SetCrossfade(4))
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    let s = status_rx.borrow().clone();
+    assert!(
+        s.now_playing.is_some(),
+        "playback survived crossfade command"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -38,12 +38,19 @@ async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEven
         .unwrap_or_else(|_| std::path::PathBuf::from("ting-downloads"));
     let _ = std::fs::create_dir_all(&dir);
 
-    let use_plain = true; // ratata --no-tui for clean parsing
-    let _ = use_plain;
-
+    let quality = ting_core::Settings::load().quality;
     let mut cmd = tokio::process::Command::new("ratata");
-    cmd.arg("--mp3").arg("--no-tui").arg(&url).current_dir(&dir);
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.arg("--mp3").arg("--no-tui");
+    match quality.as_str() {
+        "hi" => {
+            cmd.arg("--quality").arg("hi");
+        }
+        "balanced" => {
+            cmd.arg("--quality").arg("balanced");
+        }
+        _ => {}
+    }
+    cmd.arg(&url).current_dir(&dir);
 
     match cmd.output().await {
         Ok(out) if out.status.success() => {

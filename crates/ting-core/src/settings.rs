@@ -14,6 +14,16 @@ pub struct Settings {
     pub art_cli: Option<PathBuf>,
     #[serde(default)]
     pub pill: PillPrefs,
+    /// Gapless crossfade length between tracks, seconds (0 = off).
+    #[serde(default)]
+    pub crossfade_secs: u32,
+    /// Fetch quality: "auto" | "hi" | "balanced".
+    #[serde(default = "default_quality")]
+    pub quality: String,
+}
+
+fn default_quality() -> String {
+    "auto".into()
 }
 
 /// Mini pill mode: collapsed one-line player and desktop pill window.
@@ -58,6 +68,8 @@ impl Default for Settings {
             },
             art_cli: None,
             pill: PillPrefs::default(),
+            crossfade_secs: 0,
+            quality: "auto".into(),
         }
     }
 }

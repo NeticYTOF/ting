@@ -624,6 +624,33 @@ async fn run_action(app: &mut App, action: &str) {
             app.view = View::Player;
             app.tab = Tab::NowPlaying;
         }
+        "Crossfade: off" | "Crossfade: 2s" | "Crossfade: 4s" | "Crossfade: 8s" => {
+            let secs = match action {
+                "Crossfade: 2s" => 2,
+                "Crossfade: 4s" => 4,
+                "Crossfade: 8s" => 8,
+                _ => 0,
+            };
+            let _ = app
+                .audio_cmd
+                .send(crate::audio::AudioCommand::SetCrossfade(secs));
+            app.settings.crossfade_secs = secs;
+            let _ = app.settings.save();
+            app.toast = Some((
+                if secs == 0 {
+                    "Crossfade off".into()
+                } else {
+                    format!("Crossfade {secs}s")
+                },
+                std::time::Instant::now(),
+            ));
+        }
+        "Quality: auto" | "Quality: hi" | "Quality: balanced" => {
+            let q = action.strip_prefix("Quality: ").unwrap_or("auto");
+            app.settings.quality = q.to_string();
+            let _ = app.settings.save();
+            app.toast = Some((format!("Fetch quality: {q}"), std::time::Instant::now()));
+        }
         "Help" => app.show_help = true,
         "Back to home" => app.view = View::Splash,
         "Quit" => app.should_quit = true,

@@ -246,12 +246,13 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
 pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
     let rows = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(2),
-        Constraint::Length(4),
-        Constraint::Min(8),
-        Constraint::Length(4),
-        Constraint::Length(4),
+        Constraint::Length(2), // header
+        Constraint::Length(2), // pill row
+        Constraint::Length(2), // source chips
+        Constraint::Length(4), // fetch callout
+        Constraint::Min(8),    // log
+        Constraint::Length(4), // wave
+        Constraint::Length(4), // hints
     ])
     .split(area);
 
@@ -259,20 +260,41 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     motif::header_right(f, rows[0], "F new link · ENTER play · q back");
     f.render_widget(motif::pills(app.pill_index), rows[1]);
 
+    // Source chips: every service the fetch engine understands, one pill row.
+    let sources = [
+        "YouTube",
+        "Music",
+        "Spotify links",
+        "SoundCloud",
+        "Bandcamp pages",
+        "Mixes",
+        "Podcasts",
+        "Direct files",
+        "Any link",
+    ];
+    let mut chips = vec![Span::styled("  sources: ", Style::new().fg(DIM))];
+    for (i, s) in sources.iter().enumerate() {
+        if i > 0 {
+            chips.push(Span::styled(" · ", Style::new().fg(DIM)));
+        }
+        chips.push(Span::styled(*s, Style::new().fg(ACCENT)));
+    }
+    f.render_widget(Paragraph::new(Line::from(chips)), rows[2]);
+
     let lines = vec![
         Line::from(Span::styled(
             "Fetch music from a link",
             Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
-            "Press F, paste a URL, then press ENTER. Music arrives in your library automatically.",
+            "Press F, paste a URL, then press ENTER. Music arrives in your library and plays.",
             Style::new().fg(DIM),
         )),
     ];
-    f.render_widget(Paragraph::new(lines), rows[2]);
+    f.render_widget(Paragraph::new(lines), rows[3]);
     f.render_widget(
-        motif::dotted_rule(rows[3].width as usize, "RECENT FETCHES"),
-        rows[3],
+        motif::dotted_rule(rows[4].width as usize, "RECENT FETCHES"),
+        rows[4],
     );
 
     let mut log_lines = Vec::new();
@@ -280,7 +302,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         .fetch_log
         .iter()
         .rev()
-        .take(rows[3].height.saturating_sub(2) as usize)
+        .take(rows[4].height.saturating_sub(2) as usize)
     {
         let label = match ev {
             crate::fetch::FetchEvent::Started { url } => format!("… {url}"),
@@ -296,7 +318,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
             Style::new().fg(DIM),
         )));
     }
-    f.render_widget(Paragraph::new(log_lines), rows[3]);
+    f.render_widget(Paragraph::new(log_lines), rows[4]);
 
     let status = app.audio_status.borrow().clone();
     let pct = if status.total_secs > 0.0 {
@@ -307,19 +329,19 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     let wave = motif::wave(
         pct,
         status.playing,
-        rows[4].width as usize,
+        rows[5].width as usize,
         status.total_secs,
         status.elapsed_secs,
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT)))),
-        rows[4],
+        rows[5],
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
             "F fetch a link  ·  v visualizers  ·  q quit",
             Style::new().fg(DIM),
         ))),
-        rows[5],
+        rows[6],
     );
 }
