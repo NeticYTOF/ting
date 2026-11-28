@@ -84,6 +84,7 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         app.art_cols = want_cols;
         app.art_rows = want_rows;
         spawn_refresh(app, &track, want_cols, want_rows);
+        spawn_album_palette(app, &track);
     }
 
     let lines = app.art_state.lines.read().clone();
@@ -235,6 +236,67 @@ fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows: u16) {
                     .collect();
             }
             _ => lines.clear(),
+        }
+    });
+}
+
+/// Ask the art CLI for the album theme's palette and ease toward it when
+/// the album theme is active. No-op for every other theme.
+fn spawn_album_palette(_app: &App, track: &ting_core::Track) {
+    if !crate::ui::album_theme_on() {
+        return;
+    }
+    let Some(path) = track
+        .art_path
+        .clone()
+        .or_else(|| track.path.as_ref().map(|p| p.to_string_lossy().to_string()))
+    else {
+        return;
+    };
+    tokio::spawn(async move {
+        let cli = std::path::PathBuf::from("ting-art");
+        let out = tokio::process::Command::new(cli)
+            .arg("--palette")
+            .arg("--path")
+            .arg(&path)
+            .output()
+            .await;
+        if let Ok(o) = out {
+            if o.status.success() {
+                let text = String::from_utf8_lossy(&o.stdout);
+                let mut accent = None;
+                let mut bg = None;
+                for line in text.lines() {
+                    let mut parts = line.split_whitespace();
+                    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                        (Some("accent"), Some(r), Some(g), Some(b)) => {
+                            accent = Some((
+                                r.parse::<u8>().unwrap_or(122),
+                                g.parse::<u8>().unwrap_or(162),
+                                b.parse::<u8>().unwrap_or(247),
+                            ));
+                        }
+                        (Some("bg"), Some(r), Some(g), Some(b)) => {
+                            bg = Some((
+                                r.parse::<u8>().unwrap_or(18),
+                                g.parse::<u8>().unwrap_or(20),
+                                b.parse::<u8>().unwrap_or(28),
+                            ));
+                        }
+                        _ => {}
+                    }
+                }
+                if let (Some(accent), Some(bg)) = (accent, bg) {
+                    let lum = (accent.0 as u16 + accent.1 as u16 + accent.2 as u16) / 3;
+                    let gray = (lum * 40 / 100).min(255) as u8;
+                    crate::ui::set_album_palette(ting_core::Theme {
+                        name: "album",
+                        accent,
+                        dim: (gray, gray, gray),
+                        bg,
+                    });
+                }
+            }
         }
     });
 }

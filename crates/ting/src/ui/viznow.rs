@@ -270,7 +270,37 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
     }
     let lines: Vec<Line> = out
         .iter()
-        .map(|s| Line::from(Span::styled(s.clone(), Style::new().fg(ACCENT()))))
+        .map(|s| {
+            let mut spans = Vec::new();
+            let mut run = String::new();
+            let mut run_bright = s.starts_with('▀');
+            for ch in s.chars() {
+                let bright = ch == '▀';
+                if bright != run_bright && !run.is_empty() {
+                    spans.push(Span::styled(
+                        std::mem::take(&mut run),
+                        Style::new().fg(if run_bright {
+                            crate::ui::ACCENT_BRIGHT()
+                        } else {
+                            crate::ui::ACCENT_DEEP()
+                        }),
+                    ));
+                    run_bright = bright;
+                }
+                run.push(ch);
+            }
+            if !run.is_empty() {
+                spans.push(Span::styled(
+                    run,
+                    Style::new().fg(if run_bright {
+                        crate::ui::ACCENT_BRIGHT()
+                    } else {
+                        crate::ui::ACCENT_DEEP()
+                    }),
+                ));
+            }
+            Line::from(spans)
+        })
         .collect();
     f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
 }

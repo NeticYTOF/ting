@@ -132,7 +132,13 @@ pub enum SidebarSection {
 
 pub async fn run() -> Result<(), String> {
     let settings = Settings::load();
-    crate::ui::apply_theme(&settings.theme);
+    if settings.theme == "album" {
+        // Saved album theme: enable the runtime with the fallback palette;
+        // real colors arrive with the first track's art.
+        crate::ui::start_album_theme_fallback();
+    } else {
+        crate::ui::apply_theme(&settings.theme);
+    }
     let lib_cache = crate::library::load_cached();
     let initial_lib = lib_cache.unwrap_or_default();
 
@@ -296,6 +302,12 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
             app.scan_warnings = report.warnings;
         }
 
+        // Album theme: ease the lerp toward the freshly derived palette.
+        if let Some(state) = *crate::ui::ALBUM_THEME.read() {
+            if state.enabled {
+                state.tick();
+            }
+        }
         terminal
             .draw(|f| crate::ui::draw(f, &mut app))
             .map_err(|e| e.to_string())?;

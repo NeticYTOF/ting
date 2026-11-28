@@ -30,15 +30,108 @@ pub static THEME: std::sync::LazyLock<parking_lot::RwLock<ting_core::Theme>> =
         parking_lot::RwLock::new(ting_core::theme_by_name("midnight").unwrap())
     });
 
+/// Album-theme runtime: when set, the effective theme is derived from the
+/// current cover art and eased toward the target on track change.
+pub static ALBUM_THEME: std::sync::LazyLock<parking_lot::RwLock<Option<AlbumThemeState>>> =
+    std::sync::LazyLock::new(|| parking_lot::RwLock::new(None));
+
+#[derive(Clone, Copy)]
+pub struct AlbumThemeState {
+    pub enabled: bool,
+    pub from: ting_core::Theme,
+    pub pub_target: ting_core::Theme,
+    pub started: std::time::Instant,
+}
+
+impl AlbumThemeState {
+    /// Blend from → target by eased t (0..1).
+    pub fn blend(&self, t: f32) -> ting_core::Theme {
+        let lerp = |a: (u8, u8, u8), b: (u8, u8, u8)| -> (u8, u8, u8) {
+            let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+            (f(a.0, b.0), f(a.1, b.1), f(a.2, b.2))
+        };
+        ting_core::Theme {
+            name: self.pub_target.name,
+            accent: lerp(self.from.accent, self.pub_target.accent),
+            dim: lerp(self.from.dim, self.pub_target.dim),
+            bg: lerp(self.from.bg, self.pub_target.bg),
+        }
+    }
+
+    /// Advance the ease and write the blended theme; no-op when settled.
+    pub fn tick(&self) {
+        let dur = self.started.elapsed().as_millis();
+        let t = (dur as f32 / 500.0).clamp(0.0, 1.0);
+        let eased = t * t * (3.0 - 2.0 * t); // smoothstep
+        *THEME.write() = self.blend(eased);
+    }
+}
+
+/// Is the album (art-derived) theme the active one?
+pub fn album_theme_on() -> bool {
+    ALBUM_THEME.read().as_ref().is_some_and(|s| s.enabled)
+}
+
 pub fn apply_theme(name: &str) {
     if let Some(t) = ting_core::theme_by_name(name) {
         *THEME.write() = t;
     }
 }
 
+/// Point the album theme at a freshly derived palette and start the ease.
+pub fn set_album_palette(target: ting_core::Theme) {
+    let from = THEME.read();
+    let state = AlbumThemeState {
+        enabled: true,
+        from: *from,
+        pub_target: target,
+        started: std::time::Instant::now(),
+    };
+    drop(from);
+    *ALBUM_THEME.write() = Some(state);
+}
+
+/// Leave album mode; returns the theme name to restore.
+pub fn disable_album_theme() -> &'static str {
+    *ALBUM_THEME.write() = None;
+    "midnight"
+}
+
+/// Enable album mode with the fallback palette until real art colors
+/// arrive. Used at startup and when the cycle first enters album.
+pub fn start_album_theme_fallback() {
+    let fallback = ting_core::Theme {
+        name: "album",
+        accent: (122, 162, 247),
+        dim: (96, 104, 128),
+        bg: (18, 20, 28),
+    };
+    *THEME.write() = fallback;
+    *ALBUM_THEME.write() = Some(AlbumThemeState {
+        enabled: true,
+        from: fallback,
+        pub_target: fallback,
+        started: std::time::Instant::now(),
+    });
+}
+
 pub fn ACCENT() -> Color {
     let (r, g, b) = THEME.read().accent;
     Color::Rgb(r, g, b)
+}
+
+/// Brighter edge of the accent: the top cell of a spectrum column.
+pub fn ACCENT_BRIGHT() -> Color {
+    let (r, g, b) = THEME.read().accent;
+    let lift = |v: u8| (v as u16 * 65 / 100 + 255 * 35 / 100).min(255) as u8;
+    Color::Rgb(lift(r), lift(g), lift(b))
+}
+
+/// Deeper accent for filled areas: derives from the same album color.
+pub fn ACCENT_DEEP() -> Color {
+    let (r, g, b) = THEME.read().accent;
+    let dark = |v: u8| (v as u16 * 72 / 100).min(255) as u8;
+    Color::Rgb(dark(r), dark(g), dark(b))
 }
 
 pub fn DIM() -> Color {
@@ -789,11 +882,29 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char('T') => {
-            let next = crate::ui::THEME.read().next();
-            crate::ui::apply_theme(next.name);
-            app.settings.theme = next.name.to_string();
-            let _ = app.settings.save();
-            app.toast = Some((format!("theme: {}", next.name), std::time::Instant::now()));
+            // Static presets first in the cycle; album colors cap it.
+            let cur = crate::ui::THEME.read();
+            let cur_name = cur.name.to_string();
+            drop(cur);
+            if album_theme_on() {
+                let back = disable_album_theme();
+                apply_theme(back);
+                app.settings.theme = back.to_string();
+                let _ = app.settings.save();
+                app.toast = Some((format!("theme: {back}"), std::time::Instant::now()));
+            } else if cur_name == "tide" {
+                // tide is the last preset: next stop is album mode.
+                crate::ui::start_album_theme_fallback();
+                app.settings.theme = "album".to_string();
+                let _ = app.settings.save();
+                app.toast = Some(("theme: album".into(), std::time::Instant::now()));
+            } else {
+                let next = crate::ui::THEME.read().next();
+                crate::ui::apply_theme(next.name);
+                app.settings.theme = next.name.to_string();
+                let _ = app.settings.save();
+                app.toast = Some((format!("theme: {}", next.name), std::time::Instant::now()));
+            }
         }
         KeyCode::Char('d') => {
             app.device_list = crate::audio::output_devices();

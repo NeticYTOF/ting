@@ -48,6 +48,94 @@ fn contrast(v: u8) -> u8 {
     (f * 255.0).round() as u8
 }
 
+/// Dominant-color palette for the album theme: the most vibrant color
+/// from a quantized histogram becomes the accent; the background is a
+/// darkened, desaturated cousin of it. Contrast between the two is
+/// enforced via WCAG relative luminance.
+type Palette = ((u8, u8, u8), (u8, u8, u8));
+
+pub fn palette_path(path: &str) -> Result<Palette, String> {
+    let img = load_image(path)?;
+    // Downsample hard: color statistics don't need many pixels.
+    let small = img.resize_exact(48, 48, FilterType::Nearest);
+    let rgba = small.to_rgba8();
+
+    // 6-bit-per-channel quantized histogram, weighted by saturation so
+    // vibrant art colors beat muddy grays even when grays dominate.
+    let mut buckets = std::collections::HashMap::<u32, (f32, f32, f32, f32)>::new();
+    for (_, _, px) in rgba.enumerate_pixels() {
+        let [r, g, b, a] = px.0;
+        if a < 32 {
+            continue; // transparent pixels carry no color
+        }
+        let key: u32 = (u32::from(r >> 2) << 12) | (u32::from(g >> 2) << 6) | u32::from(b >> 2);
+        let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+        let sat = (mx.saturating_sub(mn)) as f32 / 255.0;
+        let weight = 0.3 + sat * 2.7; // vibrancy bias
+        let e = buckets.entry(key).or_insert((0.0, 0.0, 0.0, 0.0));
+        e.0 += weight;
+        e.1 += r as f32 * weight;
+        e.2 += g as f32 * weight;
+        e.3 += b as f32 * weight;
+    }
+
+    // Score = weight × saturation²; keep the best bucket's mean color.
+    let mut best: (f32, u8, u8, u8) = (0.0, 0, 0, 0);
+    for (count, rs, gs, bs) in buckets.values() {
+        let r = (rs / count) as u8;
+        let g = (gs / count) as u8;
+        let b = (bs / count) as u8;
+        let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+        let sat = (mx.saturating_sub(mn)) as f32 / 255.0;
+        let score = count * sat * sat;
+        if score > best.0 {
+            best = (score, r, g, b);
+        }
+    }
+    let (cr, cg, cb) = (best.1, best.2, best.3);
+
+    // Background: the accent hue, squashed dark and low-saturation.
+    let tinge = 0.24;
+    let base = 10.0;
+    let bgr = (base + cr as f32 * tinge) as u8;
+    let bgg = (base + cg as f32 * tinge) as u8;
+    let bgb = (base + cb as f32 * tinge) as u8;
+
+    // Enforce contrast: scale the accent's channels proportionally so its
+    // hue and saturation survive; only the luminance rises.
+    let mut ar = cr;
+    let mut ag = cg;
+    let mut ab = cb;
+    for step in 0..24 {
+        if contrast_ratio((ar, ag, ab), (bgr, bgg, bgb)) >= 4.5 {
+            break;
+        }
+        let gain = 1.0 + 0.12 + step as f32 * 0.02;
+        ar = (cr as f32 * gain).min(255.0) as u8;
+        ag = (cg as f32 * gain).min(255.0) as u8;
+        ab = (cb as f32 * gain).min(255.0) as u8;
+    }
+    Ok(((ar, ag, ab), (bgr, bgg, bgb)))
+}
+
+/// WCAG relative luminance + contrast ratio.
+fn contrast_ratio(a: (u8, u8, u8), b: (u8, u8, u8)) -> f32 {
+    let lum = |c: (u8, u8, u8)| -> f32 {
+        let f = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.0) + 0.7152 * f(c.1) + 0.0722 * f(c.2)
+    };
+    let (la, lb) = (lum(a), lum(b));
+    let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
 fn load_image(path: &str) -> Result<image::DynamicImage, String> {
     let p = Path::new(path);
     if !p.exists() {

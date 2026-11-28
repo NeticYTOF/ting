@@ -22,10 +22,26 @@ struct Args {
     /// Target height in terminal cells.
     #[arg(long, default_value_t = 12)]
     rows: u16,
+    /// Print the dominant cover colors instead of glyph art:
+    /// "accent r g b" then "bg r g b" — consumed by the album theme.
+    #[arg(long)]
+    palette: bool,
 }
-
 fn main() {
     let args = Args::parse();
+    if args.palette {
+        match art::palette_path(&args.path) {
+            Ok((accent, bg)) => {
+                println!("accent {} {} {}", accent.0, accent.1, accent.2);
+                println!("bg {} {} {}", bg.0, bg.1, bg.2);
+            }
+            Err(err) => {
+                eprintln!("ting-art: {err}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     match art::render_path(&args.path, args.cols, args.rows) {
         Ok(lines) => {
             for line in lines {
