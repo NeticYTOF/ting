@@ -1233,3 +1233,49 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
         _ => {}
     }
 }
+
+/// Mouse support: click the dotted wave to seek, roll the wheel for volume.
+/// Every path is fire-and-forget — nothing here can block or panic.
+pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    match me.kind {
+        MouseEventKind::ScrollUp => {
+            let v = (app.audio_status.borrow().volume + 0.05).clamp(0.0, 1.0);
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::SetVolume(v));
+            app.toast = Some((
+                format!("volume {}%", (v * 100.0) as u32),
+                std::time::Instant::now(),
+            ));
+        }
+        MouseEventKind::ScrollDown => {
+            let v = (app.audio_status.borrow().volume - 0.05).clamp(0.0, 1.0);
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::SetVolume(v));
+            app.toast = Some((
+                format!("volume {}%", (v * 100.0) as u32),
+                std::time::Instant::now(),
+            ));
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            // Clicking the dotted progress line seeks to that point.
+            if let Some(rect) = app.wave_rect {
+                if me.row == rect.y && me.column >= rect.x && me.column < rect.x + rect.width {
+                    let status = app.audio_status.borrow().clone();
+                    if status.total_secs > 0.0 {
+                        // The wave starts 6 columns in (time label) and ends
+                        // width-6 (end label); map inside that band only.
+                        let inner = rect.width.saturating_sub(12) as f64;
+                        let into = (me.column - rect.x).saturating_sub(6) as f64;
+                        let pct = (into / inner.max(1.0)).clamp(0.0, 1.0);
+                        let target = pct * status.total_secs;
+                        let _ = app.audio_cmd.send(crate::audio::AudioCommand::Seek(target));
+                        app.toast = Some((
+                            format!("seeking to {}", ting_core::format_mmss(target)),
+                            std::time::Instant::now(),
+                        ));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}

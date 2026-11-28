@@ -414,6 +414,10 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         .borders(Borders::NONE)
         .style(Style::new().bg(BG()));
     f.render_widget(Paragraph::new(body).block(block), rows[1]);
+    // Remember where the seek line landed so mouse clicks can seek.
+    if app.tab == Tab::NowPlaying && status.now_playing.is_some() {
+        app.wave_rect = Some(rows[1]);
+    }
 }
 
 /// Render lyrics with time tags: the current line is highlighted; before the

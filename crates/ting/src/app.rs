@@ -62,6 +62,7 @@ pub struct App {
     pub search_results: Vec<Track>,
     pub art_cols: u16,
     pub art_rows: u16,
+    pub wave_rect: Option<ratatui::layout::Rect>,
     pub muted: bool,
     pub repeat: crate::audio::RepeatMode,
     pub seekbar_held: bool,
@@ -156,6 +157,7 @@ pub async fn run() -> Result<(), String> {
         fetch_event_tx.clone(),
     ));
 
+    let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture);
     let mut terminal = ratatui::init();
     let result = ui_loop(
         &mut terminal,
@@ -172,6 +174,7 @@ pub async fn run() -> Result<(), String> {
             scan_note_tx: scan_note_tx,
             art_cols: 0,
             art_rows: 0,
+            wave_rect: None,
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             focused_list: FocusList::Sidebar,
@@ -237,6 +240,7 @@ pub async fn run() -> Result<(), String> {
         },
     )
     .await;
+    let _ = crossterm::execute!(std::io::stdout(), crossterm::event::DisableMouseCapture);
     ratatui::restore();
     result
 }
@@ -268,10 +272,14 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
 
         tokio::select! {
             Some(Ok(ev)) = events.next() => {
-                if let Event::Key(key) = ev {
-                    if key.kind == KeyEventKind::Press {
-                        crate::ui::on_key(&mut app, key).await;
+                match ev {
+                    Event::Key(key) => {
+                        if key.kind == KeyEventKind::Press {
+                            crate::ui::on_key(&mut app, key).await;
+                        }
                     }
+                    Event::Mouse(me) => crate::ui::on_mouse(&mut app, me),
+                    _ => {}
                 }
             }
             Ok(()) = app.audio_status.changed() => {
