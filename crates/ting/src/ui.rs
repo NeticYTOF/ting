@@ -1395,16 +1395,15 @@ async fn handle_playlist_key(app: &mut App, key: KeyEvent) {
                         match std::fs::write(&path, &text) {
                             Ok(_) => {
                                 app.toast = Some((
-                                    format!("Exported to {}", path.display()),
+                                    format!("“{name}” exported as an m3u file in your ting folder"),
                                     std::time::Instant::now(),
                                 ))
                             }
-                            Err(e) => {
-                                app.toast = Some((
-                                    format!("Could not export: {e}"),
-                                    std::time::Instant::now(),
-                                ))
-                            }
+                            Err(_) => app.toast = Some((
+                                "Could not write the m3u — check that your ting folder is writable"
+                                    .into(),
+                                std::time::Instant::now(),
+                            )),
                         }
                     }
                     None => {
