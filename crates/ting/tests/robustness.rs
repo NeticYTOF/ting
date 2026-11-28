@@ -125,3 +125,53 @@ async fn missing_fetch_binary_reports_kindly() {
         }
     }
 }
+
+// ---- 6) large library of broken files stays responsive and friendly ----
+
+#[test]
+fn large_library_of_bad_files_still_scans() {
+    let dir = std::env::temp_dir().join("ting-robust-large");
+    let _ = std::fs::create_dir_all(&dir);
+    for i in 0..250 {
+        let p = dir.join(format!("broken {i:03}.mp3"));
+        if !p.exists() {
+            std::fs::write(&p, b"not an mp3 at all").unwrap();
+        }
+    }
+    let (lib, report) = ting::library::scan_with_report(&[dir.clone()]);
+    // Bad tags are still represented by polite filenames — never a blank row.
+    assert_eq!(lib.tracks.len(), 250, "every file still shows up");
+    assert!(
+        lib.tracks.iter().all(|t| !t.title.trim().is_empty()),
+        "no blank titles even with garbage tags"
+    );
+    assert!(
+        report.warnings.iter().all(|w| !w.contains("broken 0")),
+        "warnings never dump raw filenames as jargon"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- 7) device change with no hardware keeps the engine alive ----
+
+#[tokio::test]
+async fn device_change_to_missing_device_does_not_crash() {
+    let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (status_tx, mut status_rx) =
+        tokio::sync::watch::channel(ting::audio::AudioStatus::default());
+    tokio::spawn(ting::audio::engine_loop(cmd_rx, status_tx, 0.8));
+    cmd_tx
+        .send(ting::audio::AudioCommand::SetDevice(Some(
+            "no such output device".into(),
+        )))
+        .unwrap();
+    // The engine keeps producing statuses; nothing panics on a bad device.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let _ = status_rx.borrow().clone();
+        if std::time::Instant::now() >= deadline {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}

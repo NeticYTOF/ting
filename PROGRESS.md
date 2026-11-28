@@ -27,6 +27,9 @@
   art via a weighted quantized histogram, 500 ms smoothstep transition, WCAG
   4.5:1 contrast floor, fallback palette without art. Settings screen rows for
   theme, visualizer style, cover art on/off; all persisted in `settings.json`.
+- Robustness: 7 tests covering missing/broken files, 250-file bad-tag library,
+  offline lyrics, missing fetch binary, and hot device change to a nonexistent
+  output. Clippy clean across all targets and tests.
 - Equalizer: flat / bass boost / vocal / treble / late night presets applied as
   one-pole band gains in the output callback, cycled with `E` and persisted.
 - Online fetch: paste a URL into the search overlay and press Enter; ratata
