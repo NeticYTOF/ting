@@ -225,3 +225,14 @@ fn speed_interpolation_moves_smoothly_between_frames() {
     assert_eq!(ting::audio::interp_frame(10.0, 20.0, -1.0), 10.0);
     assert_eq!(ting::audio::interp_frame(10.0, 20.0, 2.0), 20.0);
 }
+
+#[test]
+fn crossfade_setting_roundtrips_through_settings() {
+    let mut s = ting_core::Settings::default();
+    assert_eq!(s.crossfade_secs, 0, "gapless by default");
+    s.crossfade_secs = 4;
+    let json = serde_json::to_string(&s).unwrap();
+    let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.crossfade_secs, 4);
+    assert!(back.show_art, "art toggle defaults survived older configs");
+}

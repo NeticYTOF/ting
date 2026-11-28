@@ -47,7 +47,8 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 - **Player** — library lists (Recently Played / Top Tracks / Top Artists), album art
   panel, Now Playing / Lyrics / Queue tabs, spectrum strip, and vim-style hints.
 - **Playback** — play, pause, next, previous, seek, volume, shuffle, queue, and
-  preloaded next track for gapless transitions; keeps working even with no audio
+  a preloaded next track for true gapless transitions (default). Set Crossfade
+  in settings (`o`) to 2/4/8 s for smooth blends; keeps working even with no audio
   device (silent clock) so the UI never blocks.
 - **Mini pill mode** — press `m` to collapse the whole app into a one-line black pill
   with a mini spectrum and cover glyph; park it in any corner with `,` / `.` (it
