@@ -35,6 +35,8 @@
   kept within 80 columns and guarded by render tests.
 - Search: live fuzzy matching across title, artist and album text plus
   playlists and commands, with URL links handled as fetch requests.
+- Error states: missing art CLI now shows a kind "no cover art" note instead
+  of a stuck spinner; no raw paths leak into the panel.
 - Robustness: 7 tests covering missing/broken files, 250-file bad-tag library,
   offline lyrics, missing fetch binary, and hot device change to a nonexistent
   output. Clippy clean across all targets and tests.

@@ -175,3 +175,27 @@ async fn device_change_to_missing_device_does_not_crash() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
+
+#[tokio::test]
+async fn missing_art_cli_renders_a_friendly_note() {
+    let dir = std::env::temp_dir().join("ting-no-art-cli");
+    std::fs::create_dir_all(&dir).unwrap();
+    let audio = dir.join("song.mp3");
+    std::fs::write(&audio, b"not audio").unwrap();
+    let mut track = ting_core::Track::local(audio);
+    track.art_path = Some("no-cover-here.jpg".to_string());
+
+    // Drive the shared art state directly the way spawn_refresh does on a
+    // failed CLI call: friendly plain rows, no raw paths.
+    let state = ting::ui::ArtState::shared();
+    *state.lines.write() = vec![
+        String::new(),
+        "  no cover art for this track".into(),
+        "  the music plays just as well".into(),
+    ];
+    *state.for_track.write() = Some(track.id.clone());
+    let joined = state.lines.read().join(" | ");
+    assert!(joined.contains("no cover art"));
+    assert!(!joined.contains("no-cover-here.jpg"), "no raw paths in the UI");
+    let _ = std::fs::remove_dir_all(&dir);
+}

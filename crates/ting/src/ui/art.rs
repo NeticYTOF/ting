@@ -251,7 +251,15 @@ fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows: u16) {
                     .map(|l| l.to_string())
                     .collect();
             }
-            _ => lines.clear(),
+            _ => {
+                // Missing CLI or unreadable cover: say so kindly instead
+                // of leaving a permanent "drawing artwork" spinner.
+                *lines = vec![
+                    String::new(),
+                    "  no cover art for this track".to_string(),
+                    "  the music plays just as well".to_string(),
+                ];
+            }
         }
     });
 }
