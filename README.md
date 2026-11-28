@@ -135,6 +135,10 @@ cargo run --release --bin ting
 `ting-art` ships in the same workspace; the player looks for it on `PATH` (or set a
 custom art CLI path in `settings.json`).
 
+Ready-made release scripts: `scripts/build-release.bat` (Windows) and
+`scripts/build-release.sh` (Linux) build both binaries into `dist/`.
+See `CHANGELOG.md` for versioned history.
+
 ## Linux
 
 ting is a first-class Linux citizen:

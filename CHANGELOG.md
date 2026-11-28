@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to ting are recorded here. Versions follow semantic
+versioning; unreleased work accumulates at the top until a tag is cut.
+
+## Unreleased
+
+- No changes yet.
+
+## 0.2.0
+
+- Full-screen Now Playing visualizer with wordmark, tabs, grouped sidebar,
+  centered cover art, filled spectrum, volume wedge and progress line.
+- Visualizer styles: filled, bars, mirrored and wave (`V` cycles, saved).
+- Album theme derived from cover art with smooth easing and a contrast floor.
+- Sleep timer (15/30/60/90 min and end-of-track) and 0.5–2× playback speed.
+- Playlists: create, rename, delete with undo, m3u import/export, counts.
+- Search: tracks by title/artist/album, playlists, commands, URL fetch.
+- Windows global media keys; lyrics from embedded tags and `.lrc` sidecars.
+- 10k-track cache decode benchmark (~20 ms) and warm rescan (~0.78 s).
+
+## 0.1.0
+
+- Initial workspace: `ting-core`, `ting` and the pluggable `ting-art` CLI.
+- Splash and player layouts, audio engine, library cache, pill modes, themes,
+  command palette, synced lyrics and Linux support.
