@@ -75,7 +75,8 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `TAB` | switch Now Playing / Lyrics / Queue |
 | `+` / `-` | volume up / down |
 | `0` | mute / unmute |
-| `c` | cycle visualizer: spectrum / waveform / oscilloscope |
+| `c` | cycle visualizer family: spectrum / waveform / oscilloscope |
+| `V` | cycle full-screen style: filled / bars / mirrored / wave |
 | `e` | repeat: off / one / all |
 | `/` | search everything: music, playlists, commands |
 | `j` | jump straight to any song |

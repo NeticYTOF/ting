@@ -245,9 +245,18 @@ async fn settings_screen_shows_theme_visualizer_and_art_rows() {
     let mut app = test_app();
     app.view = ting::app::View::Settings;
     let rows = vec_for(120, 30, &mut app).await;
-    let joined = rows.join("
-");
-    for label in ["Theme", "Visualizer style", "Cover art", "spectrum", "midnight"] {
+    let joined = rows.join(
+        "
+",
+    );
+    for label in [
+        "Theme",
+        "Visualizer family",
+        "Full-screen style",
+        "Cover art",
+        "spectrum",
+        "midnight",
+    ] {
         assert!(joined.contains(label), "settings shows {label}");
     }
 }

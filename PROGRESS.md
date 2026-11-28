@@ -27,6 +27,9 @@
   art via a weighted quantized histogram, 500 ms smoothstep transition, WCAG
   4.5:1 contrast floor, fallback palette without art. Settings screen rows for
   theme, visualizer style, cover art on/off; all persisted in `settings.json`.
+- Visualizer styles: filled (default), bars, mirrored, and wave in the
+  full-screen view; `V` cycles and the choice persists in settings. All four
+  guarded at 80×24 / 120×30 / 140×40 / 200×50 with no overflow.
 - Gapless/crossfade: next track preloaded for gapless playback by default;
   optional 2/4/8-second crossfade persisted in settings and applied live.
 - Sleep/speed: wall-clock sleep (15/30/60/90 min) plus end-of-track sleep,

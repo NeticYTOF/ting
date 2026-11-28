@@ -21,6 +21,7 @@ pub enum Row {
     Eq,
     Theme,
     Visualizer,
+    VizStyle,
     CoverArt,
     PillCorner,
     Presence,
@@ -36,6 +37,7 @@ pub const ROWS: &[Row] = &[
     Row::Eq,
     Row::Theme,
     Row::Visualizer,
+    Row::VizStyle,
     Row::CoverArt,
     Row::PillCorner,
     Row::Presence,
@@ -52,7 +54,8 @@ impl Row {
             Row::Quality => "Fetch quality",
             Row::Eq => "Equalizer",
             Row::Theme => "Theme",
-            Row::Visualizer => "Visualizer style",
+            Row::Visualizer => "Visualizer family",
+            Row::VizStyle => "Full-screen style",
             Row::CoverArt => "Cover art",
             Row::PillCorner => "Pill corner",
             Row::Presence => "Presence URL",
@@ -170,6 +173,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             ))),
             Row::Visualizer => lines.push(Line::from(Span::styled(
                 format!("    {}  (← → cycles)", app.settings.visualizer),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::VizStyle => lines.push(Line::from(Span::styled(
+                format!("    {}  (← → cycles: filled / bars / mirrored / wave)", app.settings.viz_style),
                 Style::new().fg(Color::Gray),
             ))),
             Row::CoverArt => lines.push(Line::from(Span::styled(

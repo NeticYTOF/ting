@@ -267,6 +267,7 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
     };
     let living = status.now_playing.is_some() && status.playing;
     let mut out: Vec<String> = vec![String::new(); rows_out];
+    let style = app.settings.viz_style.as_str();
     for b in 0..n_bars {
         let target = shaped(b);
         let live_lvl = if living { status.spectrum[b % 32] } else { 0.0 };
@@ -274,14 +275,53 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
         let col_h = (lvl * rows_out as f32).round() as usize;
         for (row_idx, row_line) in out.iter_mut().enumerate() {
             let from_top = rows_out - 1 - row_idx;
-            let ch = if from_top < col_h {
-                if from_top == col_h.saturating_sub(1) && col_h > 0 {
-                    '▀'
-                } else {
-                    '█'
+            let ch = match style {
+                "bars" => {
+                    let blocks = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+                    if row_idx == rows_out - 1 {
+                        blocks[(lvl * 8.0).round() as usize % blocks.len()]
+                    } else {
+                        ' '
+                    }
                 }
-            } else {
-                ' '
+                "mirrored" => {
+                    let mid = rows_out / 2;
+                    let half = (col_h / 2).min(mid);
+                    if row_idx >= mid.saturating_sub(half) && row_idx < mid + half {
+                        if row_idx == mid.saturating_sub(half) || row_idx == mid + half - 1 {
+                            '▀'
+                        } else {
+                            '█'
+                        }
+                    } else {
+                        ' '
+                    }
+                }
+                "wave" => {
+                    let center = rows_out / 2;
+                    let phase = b as f32 * 0.22
+                        + std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs_f32() * 1.4)
+                            .unwrap_or(0.0);
+                    let y = (center as f32 + phase.sin() * (lvl * center as f32)) as usize;
+                    if row_idx == y.min(rows_out.saturating_sub(1)) {
+                        '▀'
+                    } else {
+                        ' '
+                    }
+                }
+                _ => {
+                    if from_top < col_h {
+                        if from_top == col_h.saturating_sub(1) && col_h > 0 {
+                            '▀'
+                        } else {
+                            '█'
+                        }
+                    } else {
+                        ' '
+                    }
+                }
             };
             row_line.push(ch);
         }

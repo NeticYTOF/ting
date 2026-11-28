@@ -8,6 +8,9 @@ pub struct Settings {
     pub music_dirs: Vec<PathBuf>,
     pub volume: f32,
     pub visualizer: String,
+    /// Full-screen visualizer drawing style.
+    #[serde(default = "default_viz_style")]
+    pub viz_style: String,
     pub accent_color: String,
     pub lyrics: LyricsPrefs,
     #[serde(default = "default_art_cli")]
@@ -36,6 +39,9 @@ pub struct Settings {
 
 fn default_true() -> bool {
     true
+}
+fn default_viz_style() -> String {
+    "filled".into()
 }
 fn default_theme() -> String {
     "midnight".into()
@@ -82,6 +88,7 @@ impl Default for Settings {
             music_dirs: default_music_dirs(),
             volume: 0.8,
             visualizer: "spectrum".into(),
+            viz_style: "filled".into(),
             accent_color: "#7aa2f7".into(),
             lyrics: LyricsPrefs {
                 show: true,

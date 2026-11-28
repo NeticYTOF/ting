@@ -806,7 +806,20 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.focused_list = FocusList::FetchPrompt;
         }
         KeyCode::Char('r') | KeyCode::Char('R') => rescan_library(app),
-        KeyCode::Char('v') | KeyCode::Char('V') => {
+        KeyCode::Char('V') => {
+            let styles = ["filled", "bars", "mirrored", "wave"];
+            let cur = styles
+                .iter()
+                .position(|s| *s == app.settings.viz_style.as_str())
+                .unwrap_or(0);
+            app.settings.viz_style = styles[(cur + 1) % styles.len()].to_string();
+            let _ = app.settings.save();
+            app.toast = Some((
+                format!("Visualizer: {}", app.settings.viz_style),
+                std::time::Instant::now(),
+            ));
+        }
+        KeyCode::Char('v') => {
             if app.view == View::Visualizers {
                 app.view = View::Player;
             } else {
@@ -1573,6 +1586,19 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
                         "oscilloscope" => crate::ui::VisualizerKind::Oscilloscope,
                         _ => crate::ui::VisualizerKind::Spectrum,
                     };
+                }
+                Row::VizStyle => {
+                    let styles = ["filled", "bars", "mirrored", "wave"];
+                    let cur = styles
+                        .iter()
+                        .position(|s| *s == app.settings.viz_style.as_str())
+                        .unwrap_or(0);
+                    let idx = if forward {
+                        (cur + 1) % styles.len()
+                    } else {
+                        (cur + styles.len() - 1) % styles.len()
+                    };
+                    app.settings.viz_style = styles[idx].to_string();
                 }
                 Row::CoverArt => app.settings.show_art = !app.settings.show_art,
                 Row::Presence => {

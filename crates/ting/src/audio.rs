@@ -162,7 +162,6 @@ pub async fn engine_loop(
         next: Mutex::new(None),
         queue: Mutex::new(Vec::new()),
 
-/// Linear interpolation between neighboring samples for speed changes.
         history: Mutex::new(Vec::new()),
         pos: AtomicU64::new(0),
         playing: AtomicBool::new(false),
@@ -559,11 +558,6 @@ fn advance(shared: &Arc<Shared>, manual: bool) {
         shared.playing.store(false, Ordering::Relaxed);
     }
     shared.ended.store(false, Ordering::Relaxed);
-}
-
-/// Test-visible: end-of-track sleep must pause, not skip.
-pub fn test_drive_advance(shared: &Arc<Shared>) {
-    drive_advance(shared)
 }
 
 fn drive_advance(shared: &Arc<Shared>) {

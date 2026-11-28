@@ -227,3 +227,31 @@ async fn empty_visualizer_has_a_warm_hint() {
         "empty state teaches the next step"
     );
 }
+
+#[tokio::test]
+async fn all_visualizer_styles_fit_at_every_size() {
+    for style in ["filled", "bars", "mirrored", "wave"] {
+        for (w, h) in [(80u16, 24u16), (120, 30), (140, 40), (200, 50)] {
+            let mut app = viz_app();
+            app.settings.viz_style = style.to_string();
+            let rows = rows_at(w, h, &mut app);
+            for (i, row) in rows.iter().enumerate() {
+                let n = row.trim_end().chars().count();
+                assert!(n <= w as usize, "{style} {w}x{h} row {i} overflows: {n}");
+            }
+            let joined = rows.join("
+");
+            assert!(joined.contains("Now Playing"), "{style} keeps chrome");
+        }
+    }
+}
+
+#[test]
+fn viz_style_setting_persists() {
+    let mut s = ting_core::Settings::default();
+    assert_eq!(s.viz_style, "filled");
+    s.viz_style = "mirrored".into();
+    let json = serde_json::to_string(&s).unwrap();
+    let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.viz_style, "mirrored");
+}
