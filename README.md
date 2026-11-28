@@ -71,9 +71,63 @@ cargo run --release --bin ting
 `ting-art` ships in the same workspace; the player looks for it on `PATH` (or set a
 custom art CLI path in `settings.json`).
 
-## Settings
+## Linux
 
-Stored in the app data folder (e.g. `AppData/Local/ting/settings.json`):
+ting is a first-class Linux citizen:
+
+- **Audio** rides `cpal`'s ALSA backend — which every PipeWire and PulseAudio
+  desktop serves to apps — so sound and device switching (`d`) work out of the
+  box on stock installs. If a machine has no sound server at all, ting keeps
+  working on its silent clock instead of failing.
+- **Floating pill** works wherever an X11 display is reachable (including
+  XWayland sessions). On Wayland-only setups it degrades gracefully: the
+  in-app mini pill (`m`) looks the same and needs no window server support.
+- **Data follows XDG**: settings in `~/.config/ting` (when you set
+  `$XDG_CONFIG_HOME` it wins), library data, caches, history and playlists in
+  `~/.local/share/ting` — never scattered dotfiles.
+
+### Build on Linux
+
+```sh
+# one-time, on a clean box:
+sudo apt install build-essential pkg-config libasound2-dev
+
+cargo build --release
+```
+
+### Install
+
+```sh
+./install.sh
+```
+
+The script builds both binaries, installs them into `~/.local/bin` (or
+`/usr/local/bin` when run as root) and adds a menu entry so ting shows up in
+your application launcher. It prints the exact PATH line to add if your
+profile does not have it yet.
+
+### Verifying a build (the exact commands)
+
+```sh
+cargo check --workspace
+cargo clippy --workspace
+cargo test --workspace
+cargo build --release
+```
+
+All three crates are expected to check, lint, and test clean on
+`x86_64-unknown-linux-gnu`.
+
+### Packaging notes (PKGBUILD-style)
+
+Packagers: install `target/release/ting` and `target/release/ting-art` to
+`/usr/bin`, nothing else is needed at runtime; `ting` writes only to XDG
+`~/.local/share/ting`. `depends=(gcc-libs alsa-lib)` mirrors what the build
+needs. Alpine/`musl` builders should swap in `musl` targets the usual way.
+
+## Settings
+Stored in your platform's app data folder — `~/.local/share/ting` on Linux,
+`AppData/Local/ting` on Windows (see `settings.json` there):
 
 - `music_dirs` — folders scanned for music
 - `volume` — 0.0–1.0, restored on start
