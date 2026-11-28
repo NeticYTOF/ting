@@ -299,12 +299,13 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                                     spawn_lyrics_fetch(app, &t.title, &t.artist, &t.id);
                                 }
                                 vec![
+                                    Line::from(""),
                                     Line::from(Span::styled(
-                                        format!("Searching lyrics for \"{}\"...", t.title),
-                                        Style::new().fg(DIM()),
+                                        format!("looking up lyrics for “{}”…", t.title),
+                                        Style::new().fg(ACCENT()),
                                     )),
                                     Line::from(Span::styled(
-                                        "Loved this track? Check back in a moment.",
+                                        "they'll appear here the moment they arrive",
                                         Style::new().fg(DIM()),
                                     )),
                                 ]
@@ -313,21 +314,33 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     }
                 }
             } else {
-                vec![Line::from(Span::styled(
-                    "Play a track to see its lyrics here.",
-                    Style::new().fg(DIM()),
-                ))]
+                vec![
+                    Line::from(""),
+                    Line::from(Span::styled(
+                        "lyrics go here while you listen",
+                        Style::new().fg(ACCENT()),
+                    )),
+                    Line::from(Span::styled(
+                        "pick a track and the current line glows blue",
+                        Style::new().fg(DIM()),
+                    )),
+                ]
             }
         }
         Tab::Queue => {
             if status.queue.is_empty() {
                 vec![
+                    Line::from(""),
                     Line::from(Span::styled(
-                        "Queue is empty — press A on a track to add it.",
+                        "your queue is empty",
+                        Style::new().fg(ACCENT()),
+                    )),
+                    Line::from(Span::styled(
+                        "press A on any track to line it up next",
                         Style::new().fg(DIM()),
                     )),
                     Line::from(Span::styled(
-                        "  s shuffle · e repeat · J/K move · x remove",
+                        "  · s shuffle · e repeat · J/K move · x remove",
                         Style::new().fg(DIM()),
                     )),
                 ]

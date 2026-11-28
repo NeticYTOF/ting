@@ -127,11 +127,15 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         Span::styled("▏", Style::new().fg(ACCENT())),
     ])];
     if app.search_results.is_empty() {
+        lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             if app.search_query.is_empty() {
-                "  Type to search your whole library — tracks, artists, albums"
+                "start typing — every track, artist and album is one keystroke away".to_string()
             } else {
-                "  Nothing matched — try fewer letters"
+                format!(
+                    "nothing for “{}” yet — a few letters usually finds it",
+                    app.search_query
+                )
             },
             Style::new().fg(DIM()),
         )));
