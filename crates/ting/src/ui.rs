@@ -1364,13 +1364,17 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
             ));
         }
         MouseEventKind::Down(MouseButton::Left) => {
+            if app.pill_mode {
+                // Remember where the drag began so Moved events can snap.
+                app.pill_drag_dx = me.column as i16;
+                app.pill_drag_dy = me.row as i16;
+                return;
+            }
             // Clicking the dotted progress line seeks to that point.
             if let Some(rect) = app.wave_rect {
                 if me.row == rect.y && me.column >= rect.x && me.column < rect.x + rect.width {
                     let status = app.audio_status.borrow().clone();
                     if status.total_secs > 0.0 {
-                        // The wave starts 6 columns in (time label) and ends
-                        // width-6 (end label); map inside that band only.
                         let inner = rect.width.saturating_sub(12) as f64;
                         let into = (me.column - rect.x).saturating_sub(6) as f64;
                         let pct = (into / inner.max(1.0)).clamp(0.0, 1.0);
@@ -1382,6 +1386,33 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
                         ));
                     }
                 }
+            }
+        }
+        MouseEventKind::Drag(MouseButton::Left) => {
+            if app.pill_mode {
+                // Live drag: whichever screen half the cursor is on becomes
+                // the pill's corner — dragging feels like physically parking.
+                let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
+                let left = me.column < w / 2;
+                let top = me.row < h / 2;
+                let corner = match (left, top) {
+                    (true, true) => "top-left",
+                    (false, true) => "top-right",
+                    (true, false) => "bottom-left",
+                    (false, false) => "bottom-right",
+                };
+                if app.settings.pill.corner != corner {
+                    app.settings.pill.corner = corner.to_string();
+                    app.desktop_pill.write().corner =
+                        crate::ui::desktop_pill::Corner::parse(corner);
+                    let _ = app.settings.save();
+                }
+            }
+        }
+        MouseEventKind::Up(MouseButton::Left) => {
+            if app.pill_mode {
+                app.pill_drag_dx = 0;
+                app.pill_drag_dy = 0;
             }
         }
         _ => {}
