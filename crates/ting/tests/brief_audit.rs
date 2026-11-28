@@ -229,3 +229,24 @@ async fn lyrics_window_keeps_active_line_visible_at_all_sizes() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn queue_with_many_entries_fits_and_shows_navigation() {
+    let mut st = playing_status();
+    for i in 0..30 {
+        st.queue.push(ting_core::Track::local(std::path::PathBuf::from(format!("/music/queued {i:02}.mp3"))));
+    }
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.tab = ting::app::Tab::Queue;
+        app.audio_status = tokio::sync::watch::channel(st.clone()).1;
+        let rows = rows_at(w, h, &mut app);
+        for (i, row) in rows.iter().enumerate() {
+            assert!(row.trim_end().chars().count() <= w as usize, "queue {w}x{h} row {i} overflows");
+        }
+        let joined = rows.join("
+");
+        assert!(joined.contains("Queue"), "queue identity at {w}x{h}");
+    }
+}
