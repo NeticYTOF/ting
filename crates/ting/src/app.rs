@@ -12,6 +12,8 @@ pub enum View {
     Visualizers,
     Streaming,
     Settings,
+    ArtistDetail,
+    AlbumDetail,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +79,9 @@ pub struct App {
     pub device_sel: usize,
     pub device_chooser_open: bool,
     pub lib_snapshot: (u64, std::sync::Arc<Vec<Track>>),
+    pub detail_focus: Option<String>,
+    pub detail_tracks: Vec<Track>,
+    pub detail_sel: usize,
 }
 
 /// Tiny state machine for the "add to playlist" chooser.
@@ -211,6 +216,9 @@ pub async fn run() -> Result<(), String> {
             device_sel: 0,
             device_chooser_open: false,
             lib_snapshot: (0, std::sync::Arc::new(Vec::new())),
+            detail_focus: None,
+            detail_tracks: Vec::new(),
+            detail_sel: 0,
         },
     )
     .await;

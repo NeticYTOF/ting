@@ -2,6 +2,7 @@
 #![allow(non_snake_case)]
 mod art;
 pub mod desktop_pill;
+mod detail;
 mod motif;
 pub mod overlays;
 mod pill;
@@ -96,6 +97,8 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         View::Visualizers => splash::draw_visualizers(f, app),
         View::Streaming => splash::draw_streaming(f, app),
         View::Settings => settings_ui::draw(f, app),
+        View::ArtistDetail => detail::draw(f, app),
+        View::AlbumDetail => detail::draw(f, app),
     }
     if app.palette_open {
         overlays::draw_palette(f, app);
@@ -252,6 +255,19 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                 .map(|(k, w)| hint(k, w)),
             );
         }
+        View::ArtistDetail | View::AlbumDetail => {
+            lines.push(section(" detail "));
+            lines.extend(
+                [
+                    ("↑ ↓", "choose a track"),
+                    ("ENTER", "play the chosen track"),
+                    ("a", "queue the chosen track"),
+                    ("Esc", "back to the player"),
+                ]
+                .iter()
+                .map(|(k, w)| hint(k, w)),
+            );
+        }
         View::Settings => {
             lines.push(section(" settings "));
             lines.extend(
@@ -303,6 +319,35 @@ fn center_rect(r: Rect, w: u16, h: u16) -> Rect {
 }
 
 pub async fn on_key(app: &mut App, key: KeyEvent) {
+    if matches!(app.view, View::ArtistDetail | View::AlbumDetail) {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => {
+                app.view = View::Player;
+                app.detail_tracks.clear();
+                app.detail_sel = 0;
+            }
+            KeyCode::Up => app.detail_sel = app.detail_sel.saturating_sub(1),
+            KeyCode::Down => {
+                let len = app.detail_tracks.len();
+                if app.detail_sel + 1 < len {
+                    app.detail_sel += 1;
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(t) = app.detail_tracks.get(app.detail_sel).cloned() {
+                    crate::audio::play(app, t).await;
+                }
+            }
+            KeyCode::Char('a') => {
+                if let Some(t) = app.detail_tracks.get(app.detail_sel).cloned() {
+                    crate::audio::queue_track(app, t).await;
+                    app.toast = Some(("Added to queue".into(), std::time::Instant::now()));
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
     if app.show_help {
         app.show_help = false;
         return;
@@ -700,6 +745,29 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     3 => View::Settings,
                     _ => View::Player,
                 };
+            } else if app.selected_sidebar == crate::app::SidebarSection::TopArtists
+                && app.view == View::Player
+            {
+                match app.visible_tracks.get(app.selected_index) {
+                    Some(t) if !t.artist.is_empty() => {
+                        app.detail_focus = Some(t.artist.clone());
+                        app.detail_tracks.clear();
+                        app.detail_sel = 0;
+                        app.view = View::ArtistDetail;
+                    }
+                    Some(_) => {
+                        app.toast = Some((
+                            "No artist name on that row".into(),
+                            std::time::Instant::now(),
+                        ));
+                    }
+                    None => {
+                        app.toast = Some((
+                            "Nothing selected — press F to fetch music or R to rescan".into(),
+                            std::time::Instant::now(),
+                        ));
+                    }
+                }
             } else {
                 let track = app.visible_tracks.get(app.selected_index).cloned();
                 match track {

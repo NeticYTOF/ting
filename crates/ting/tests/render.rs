@@ -76,6 +76,9 @@ fn test_app() -> ting::app::App {
         device_sel: 0,
         device_chooser_open: false,
         lib_snapshot: (0, std::sync::Arc::new(Vec::new())),
+        detail_focus: None,
+        detail_tracks: Vec::new(),
+        detail_sel: 0,
         lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
             ting::lyrics_net::LyricsCache::new(),
         )),
