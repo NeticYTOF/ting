@@ -438,6 +438,12 @@ fn center_rect(r: Rect, w: u16, h: u16) -> Rect {
     Rect::new(x, y, w, h)
 }
 
+/// A search query that looks like a link is a fetch request.
+pub fn is_fetch_url(s: &str) -> bool {
+    let s = s.trim();
+    s.starts_with("http://") || s.starts_with("https://")
+}
+
 pub async fn on_key(app: &mut App, key: KeyEvent) {
     if matches!(app.view, View::ArtistDetail | View::AlbumDetail) {
         match key.code {
@@ -555,14 +561,25 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.search_results.clear();
             }
             KeyCode::Enter => {
-                let pick = app.search_results.get(app.search_sel).cloned();
-                app.search_open = false;
-                app.search_query.clear();
-                app.search_sel = 0;
-                if let Some(t) = pick {
+                let query = app.search_query.trim().to_string();
+                if is_fetch_url(&query) {
+                    // A link in the search box is a fetch request: ratata
+                    // downloads it, progress arrives through fetch_events.
+                    let _ = app
+                        .fetch_cmds
+                        .send(crate::fetch::FetchCommand::Fetch { url: query });
+                    app.toast = Some((
+                        "Fetching — progress appears in the search box".into(),
+                        std::time::Instant::now(),
+                    ));
+                } else if let Some(t) = app.search_results.get(app.search_sel).cloned() {
                     crate::audio::play(app, t).await;
                     app.view = View::Player;
                 }
+                app.search_open = false;
+                app.search_query.clear();
+                app.search_sel = 0;
+                app.search_results.clear();
             }
             KeyCode::Char('a') if key.modifiers.is_empty() => {
                 if let Some(t) = app.search_results.get(app.search_sel).cloned() {

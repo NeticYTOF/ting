@@ -207,8 +207,25 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             Span::styled(text, style),
         ]));
     }
+    if let Some(last) = app.fetch_log.last() {
+        let note = match last {
+            crate::fetch::FetchEvent::Started { .. } => {
+                "fetching now — your new track will appear in the library".to_string()
+            }
+            crate::fetch::FetchEvent::Progress { pct } => {
+                format!("downloading… {pct:.0}%")
+            }
+            crate::fetch::FetchEvent::Failed { error, .. } => {
+                format!("couldn't fetch: {error} — check the link, then try again")
+            }
+            crate::fetch::FetchEvent::Done { title, .. } => {
+                format!("got “{title}” — press Esc and it's in your library")
+            }
+        };
+        lines.push(Line::from(Span::styled(note, Style::new().fg(DIM()))));
+    }
     lines.push(Line::from(Span::styled(
-        " ↑↓ choose · ENTER plays, opens or runs · Esc close",
+        " ↑↓ choose · ENTER plays/opens · paste a link + ENTER fetches · Esc close",
         Style::new().fg(DIM()),
     )));
     let block = Block::new()

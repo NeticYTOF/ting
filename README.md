@@ -54,7 +54,8 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
   with a mini spectrum and cover glyph; park it in any corner with `,` / `.` (it
   remembers). Press `M` for a separate always-on-top desktop pill window with the
   same look.
-- **Fetching** — press `F` and paste a link; `ratata` downloads it into your library.
+- **Fetching** — press `F` or paste a link into `/` search and press Enter; `ratata`
+  downloads it into your library with progress and friendly failure messages.
 - **Album art** — rendered by the separate `ting-art` CLI: a small pluggable tool
   that turns covers into half-block glyphs. Swap it for anything that speaks the
   same protocol.
@@ -78,7 +79,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `c` | cycle visualizer family: spectrum / waveform / oscilloscope |
 | `V` | cycle full-screen style: filled / bars / mirrored / wave |
 | `e` | repeat: off / one / all |
-| `/` | search everything: music, playlists, commands |
+| `/` | search everything: music, playlists, commands — paste a link + Enter to fetch it |
 | `j` | jump straight to any song |
 | `;` `i` or `Ctrl-P` | command palette |
 | `N` | create a playlist |

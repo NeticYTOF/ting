@@ -26,3 +26,11 @@ fn lrc_parse_and_sync_highlights() {
     let hits = ting::fuzzy::fuzzy_filter("", ["a", "b"], 2);
     assert_eq!(hits.len(), 2);
 }
+
+#[test]
+fn search_links_are_detected_as_fetch_requests() {
+    assert!(ting::ui::is_fetch_url("https://example.com/track"));
+    assert!(ting::ui::is_fetch_url("  http://x/y "));
+    assert!(!ting::ui::is_fetch_url("midnight station"));
+    assert!(!ting::ui::is_fetch_url(""));
+}
