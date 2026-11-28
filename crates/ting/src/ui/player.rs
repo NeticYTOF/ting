@@ -537,7 +537,7 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
 }
 
 fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
-    let hints = "space play/pause · n next · p prev · ←→ seek · ↑↓ lists · enter play · a queue · s shuffle · tab view · +− vol · f fetch · ? help · q home";
+    let hints = "space play/pause · n next · p prev · ←→ seek · ↑↓ lists · enter play · a queue · s shuffle · tab view · +− vol · f fetch · ? help · ? more · q back";
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(hints, Style::new().fg(DIM()))))
             .style(Style::new().bg(BG())),

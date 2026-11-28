@@ -121,7 +121,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            " stats persist across restarts · S back to player · q home",
+            " your listening history persists · S goes back to the player",
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),

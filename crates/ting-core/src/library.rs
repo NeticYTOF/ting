@@ -30,10 +30,13 @@ pub struct Track {
 
 impl Track {
     pub fn local(path: PathBuf) -> Self {
-        let title = path
+        // Show a friendly name: the file name without its extension, and
+        // without the leading track-number clutter that most rips carry.
+        let raw = path
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "Untitled".into());
+        let title = polite_title(&raw);
         Self {
             id: path.to_string_lossy().to_string(),
             title,
@@ -58,6 +61,32 @@ impl Track {
         }
         format_mmss(self.duration_secs)
     }
+}
+
+/// Turn `"01 - Some Song"` (or `"01. Some Song"`) into `"Some Song"`.
+/// Numbers that are the actual title ("99", "Signal") stay untouched.
+pub fn polite_title(raw: &str) -> String {
+    let s = raw.trim();
+    let stripped = s.trim_start_matches(|c: char| c.is_ascii_digit());
+    if stripped.len() == s.len() || stripped.is_empty() {
+        // No leading digits, or all digits — both are legitimate titles.
+        return s.to_string();
+    }
+    // Peel the number away when a separator follows it. A lone "4 Minute
+    // Wonders" has no separator after the number — that 4 belongs to the
+    // title — while "04 -", "04." and "04_" are file-name clutter.
+    let next = stripped.chars().next().unwrap_or(' ');
+    let sep_follows = [' ', '.', '-', '_'].contains(&next);
+    if sep_follows {
+        let title = stripped.trim_start_matches([' ', '.', '-', '_']);
+        // A single digit followed by a space and a word ("4 Minute") is a
+        // real title; two-or-more digits ("04 -") are track-number clutter.
+        let clutter = s.len() - stripped.len() >= 2 || next != ' ';
+        if clutter && !title.is_empty() {
+            return title.to_string();
+        }
+    }
+    s.to_string()
 }
 
 pub fn format_mmss(secs: f64) -> String {
@@ -92,5 +121,30 @@ pub struct Library {
 impl Library {
     pub fn bump(&mut self) {
         self.version += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polite_title_strips_track_numbers() {
+        assert_eq!(polite_title("01 - Some Song"), "Some Song");
+        assert_eq!(polite_title("03. Another One"), "Another One");
+        assert_eq!(polite_title("12_lead"), "lead");
+        assert_eq!(polite_title("Signal"), "Signal");
+        assert_eq!(polite_title("99"), "99");
+        assert_eq!(polite_title("4 Minute Wonders"), "4 Minute Wonders");
+    }
+
+    #[test]
+    fn track_local_title_is_polite_not_a_path() {
+        // Named "07 - Test Beat.wav": the user should see the beat, not the path.
+        let sep = if cfg!(windows) { '\\' } else { '/' };
+        let t = Track::local(PathBuf::from(format!(
+            "{sep}music{sep}some album{sep}07 - Test Beat.wav"
+        )));
+        assert_eq!(t.title, "Test Beat");
     }
 }

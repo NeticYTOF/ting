@@ -774,13 +774,13 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     }
                     Some(_) => {
                         app.toast = Some((
-                            "No artist name on that row".into(),
+                            "That row has no artist name".into(),
                             std::time::Instant::now(),
                         ));
                     }
                     None => {
                         app.toast = Some((
-                            "Nothing selected — press F to fetch music or R to rescan".into(),
+                            "Nothing picked yet — press F to fetch a link, or R to look again".into(),
                             std::time::Instant::now(),
                         ));
                     }
@@ -794,7 +794,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     }
                     None => {
                         app.toast = Some((
-                            "Nothing selected — press F to fetch music or R to rescan".into(),
+                            "Nothing picked yet — press F to fetch a link, or R to look again".into(),
                             std::time::Instant::now(),
                         ));
                     }
@@ -819,7 +819,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     app.view = View::AlbumDetail;
                 } else {
                     app.toast = Some((
-                        "No album tag on that track".into(),
+                        "That track has no album name yet".into(),
                         std::time::Instant::now(),
                     ));
                 }
