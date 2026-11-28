@@ -71,6 +71,8 @@ pub struct PillState {
     pub spectrum: [f32; 32],
     /// Pre-rendered art rows (plain text) at ~6 columns wide.
     pub art_rows: Vec<String>,
+    /// Whether sound is reaching a device (for kind status text).
+    pub audible: bool,
 }
 
 /// Spawn the always-on-top pill window; returns immediately. No-op when
@@ -226,13 +228,16 @@ mod platform {
             let title: Vec<u16> = s.title.encode_utf16().collect();
             let _ = TextOutW(hdc, 64, 8, &title);
             let _ = SetTextColor(hdc, DIMGRAY);
-            let sub: Vec<u16> = format!(
-                "{}  ·  {}",
-                s.artist,
-                if s.playing { "playing" } else { "paused" }
-            )
-            .encode_utf16()
-            .collect();
+            let state_word = if !s.audible {
+                "waiting for a device — press d inside ting"
+            } else if s.playing {
+                "playing"
+            } else {
+                "paused"
+            };
+            let sub: Vec<u16> = format!("{}  ·  {}", s.artist, state_word)
+                .encode_utf16()
+                .collect();
             let _ = TextOutW(hdc, 64, 32, &sub);
             let _ = SelectObject(hdc, old);
             let _ = DeleteObject(HGDIOBJ(font.0));

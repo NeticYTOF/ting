@@ -69,6 +69,7 @@ fn test_app() -> ting::app::App {
                 playing: false,
                 spectrum: [0.0; 32],
                 art_rows: Vec::new(),
+                audible: false,
             },
         )),
         desktop_pill_on: false,

@@ -234,6 +234,7 @@ pub async fn run() -> Result<(), String> {
                     playing: false,
                     spectrum: [0.0; 32],
                     art_rows: Vec::new(),
+                    audible: false,
                 },
             )),
             desktop_pill_on: false,

@@ -947,6 +947,9 @@ pub fn sync_desktop_pill(app: &App) {
         .unwrap_or_default();
     pill.playing = status.playing;
     pill.spectrum = status.spectrum;
+    pill.audible = status.audible;
+    // Carry the latest artwork so the window paints the cover beside the title.
+    pill.art_rows = app.art_state.lines.read().clone();
 }
 
 /// Execute a palette action by its stable label.
