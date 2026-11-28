@@ -655,16 +655,33 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             ));
         }
         KeyCode::Char('P') => {
-            let status = app.audio_status.borrow().clone();
-            if let Some(t) = status.now_playing {
-                app.search_query.clear();
-                app.palette_sel = 0;
-                app.playlist_prompt = Some(crate::app::PlaylistPrompt::Choose(t));
+            let selected = app
+                .visible_tracks
+                .get(app.selected_index)
+                .cloned()
+                .or_else(|| app.audio_status.borrow().now_playing.clone());
+            match selected {
+                Some(t) => {
+                    app.search_query.clear();
+                    app.palette_sel = 0;
+                    app.playlist_prompt = Some(crate::app::PlaylistPrompt::Choose(t));
+                }
+                None => {
+                    app.toast = Some((
+                        "Pick a track first (or start playing one)".into(),
+                        std::time::Instant::now(),
+                    ))
+                }
+            }
+        }
+        KeyCode::Char('U') => {
+            if let Some((name, tracks)) = app.last_deleted_playlist.take() {
+                let mut pls = app.playlists.write();
+                pls.restore(&name, tracks);
+                let _ = pls.save();
+                app.toast = Some((format!("Restored “{name}”"), std::time::Instant::now()));
             } else {
-                app.toast = Some((
-                    "Nothing playing to add yet".into(),
-                    std::time::Instant::now(),
-                ));
+                app.toast = Some(("Nothing to undo yet".into(), std::time::Instant::now()));
             }
         }
         KeyCode::Char('o') => app.view = View::Settings,
@@ -1256,10 +1273,10 @@ async fn handle_playlist_key(app: &mut App, key: KeyEvent) {
                 }
             }
         }
-        (PlaylistPrompt::Name(_, text), KeyCode::Backspace) => {
+        (PlaylistPrompt::Name(action, text), KeyCode::Backspace) => {
             let mut t = text.clone();
             t.pop();
-            app.playlist_prompt = Some(PlaylistPrompt::Name("create".into(), t));
+            app.playlist_prompt = Some(PlaylistPrompt::Name(action.clone(), t));
         }
         (PlaylistPrompt::Name(action, text), KeyCode::Char(c))
             if !key.modifiers.contains(KeyModifiers::CONTROL) =>
@@ -1289,6 +1306,57 @@ async fn handle_playlist_key(app: &mut App, key: KeyEvent) {
         (PlaylistPrompt::Choose(_), KeyCode::Char('n') | KeyCode::Char('N')) => {
             app.palette_sel = 0;
             app.playlist_prompt = Some(PlaylistPrompt::Name("create".into(), String::new()));
+        }
+        (PlaylistPrompt::Choose(_), KeyCode::Char('r') | KeyCode::Char('R')) => {
+            if let Some(name) = app.playlist_choose_target() {
+                app.playlist_prompt =
+                    Some(PlaylistPrompt::Name(format!("rename:{name}"), name.clone()));
+            }
+        }
+        (PlaylistPrompt::Choose(_), KeyCode::Char('d') | KeyCode::Char('D')) => {
+            if let Some(name) = app.playlist_choose_target() {
+                let mut pls = app.playlists.write();
+                if let Some(tracks) = pls.delete_with_undo(&name) {
+                    let _ = pls.save();
+                    app.last_deleted_playlist = Some((name.clone(), tracks.clone()));
+                    app.toast = Some((
+                        format!(
+                            "Deleted “{name}” ({} tracks) — press U to undo",
+                            tracks.len()
+                        ),
+                        std::time::Instant::now(),
+                    ));
+                }
+                app.playlist_prompt = None;
+            }
+        }
+        (PlaylistPrompt::Choose(_), KeyCode::Char('x') | KeyCode::Char('X')) => {
+            if let Some(name) = app.playlist_choose_target() {
+                let pls = app.playlists.read();
+                match pls.export_m3u(&name) {
+                    Some(text) => {
+                        let path = ting_core::ting_dir().join(format!("{name}.m3u"));
+                        match std::fs::write(&path, &text) {
+                            Ok(_) => {
+                                app.toast = Some((
+                                    format!("Exported to {}", path.display()),
+                                    std::time::Instant::now(),
+                                ))
+                            }
+                            Err(e) => {
+                                app.toast = Some((
+                                    format!("Could not export: {e}"),
+                                    std::time::Instant::now(),
+                                ))
+                            }
+                        }
+                    }
+                    None => {
+                        app.toast = Some(("No such playlist".into(), std::time::Instant::now()))
+                    }
+                }
+                app.playlist_prompt = None;
+            }
         }
         _ => {
             app.playlist_prompt = Some(prompt);

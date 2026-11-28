@@ -247,6 +247,17 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         head.push_str(&format!("· album: {} ", clip(al, 20)));
     }
     head.push_str(&format!("· {}", app.sort_mode.label()));
+    // Playlists ride in the sidebar header as a compact count strip so
+    // they're visible without leaving the library view.
+    let counts = app.playlists.read().with_counts();
+    if !counts.is_empty() {
+        let names: Vec<String> = counts
+            .iter()
+            .take(3)
+            .map(|(name, n)| format!("{name}({n})"))
+            .collect();
+        head.push_str(&format!(" · playlists: {}", names.join(" ")));
+    }
     let block = Block::new()
         .borders(Borders::TOP)
         .border_style(Style::new().fg(DIM()))

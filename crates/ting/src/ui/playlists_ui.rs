@@ -80,7 +80,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 lines.push(Line::from(Span::styled(names[*idx].clone(), style)));
             }
             lines.push(Line::from(Span::styled(
-                " N new playlist · ENTER add · Esc cancel",
+                " ENTER add · N new · R rename · D delete · X export m3u · Esc cancel",
                 Style::new().fg(DIM()),
             )));
             let block = Block::new()

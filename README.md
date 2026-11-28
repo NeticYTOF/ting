@@ -79,8 +79,10 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `/` | search everything: music, playlists, commands |
 | `j` | jump straight to any song |
 | `;` `i` or `Ctrl-P` | command palette |
-| `N` | create / rename a playlist |
-| `P` | add the playing track to a playlist |
+| `N` | create a playlist |
+| `P` | add the selected (or playing) track to a playlist |
+| `U` | undo the last playlist deletion |
+| playlist chooser: `R` / `D` / `X` | rename / delete / export the highlighted playlist as m3u |
 | `J` / `K` | move the selected queue row (Queue tab) |
 | `x` | remove the selected queue row (Queue tab) |
 | `C` | clear the queue (Queue tab) |

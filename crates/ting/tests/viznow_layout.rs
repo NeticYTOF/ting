@@ -92,6 +92,7 @@ fn viz_app() -> ting::app::App {
         desktop_pill_on: false,
         playlists: parking_lot::RwLock::new(ting_core::Playlists::default()),
         playlist_prompt: None,
+        last_deleted_playlist: None,
         play_counts: std::collections::HashMap::new(),
         settings_sel: 0,
         settings_prompt: None,

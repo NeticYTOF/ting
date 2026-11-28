@@ -91,6 +91,7 @@ pub struct App {
     pub desktop_pill_on: bool,
     pub playlists: parking_lot::RwLock<ting_core::Playlists>,
     pub playlist_prompt: Option<PlaylistPrompt>,
+    pub last_deleted_playlist: Option<(String, Vec<String>)>,
     pub play_counts: std::collections::HashMap<String, u32>,
     pub lyrics_shared: std::sync::Arc<parking_lot::RwLock<crate::lyrics_net::LyricsCache>>,
     pub lyrics_pending: std::collections::HashSet<String>,
@@ -257,6 +258,7 @@ pub async fn run() -> Result<(), String> {
             desktop_pill_on: false,
             playlists: parking_lot::RwLock::new(ting_core::Playlists::load()),
             playlist_prompt: None,
+            last_deleted_playlist: None,
             play_counts: ting_core::PlayStats::load().counts,
             lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
                 crate::lyrics_net::load_cache(),

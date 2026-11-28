@@ -120,8 +120,29 @@ impl Playlists {
             .extend(ids);
         n
     }
-}
 
+    /// Export a playlist as .m3u text with an `#EXTM3U` header. Plain by
+    /// design — the library maps these ids back to real files on import.
+    pub fn export_m3u(&self, name: &str) -> Option<String> {
+        let tracks = self.lists.get(name)?;
+        let mut out = String::from("#EXTM3U\n");
+        for id in tracks {
+            out.push_str(id);
+            out.push('\n');
+        }
+        Some(out)
+    }
+    /// All playlist names with their track counts, sorted by name.
+    pub fn with_counts(&self) -> Vec<(String, usize)> {
+        let mut out: Vec<(String, usize)> = self
+            .lists
+            .iter()
+            .map(|(name, tracks)| (name.clone(), tracks.len()))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,5 +201,21 @@ mod polish_tests {
         let more = p.import_m3u("road trip", "D:\\third.ogg");
         assert_eq!(more, 1);
         assert_eq!(p.lists["road trip"].len(), 3);
+    }
+
+    #[test]
+    fn export_m3u_and_counts() {
+        let mut p = Playlists::default();
+        p.create("mix");
+        p.add("mix", r"C:\music\a.mp3");
+        p.add("mix", "/home/me/b.flac");
+        let text = p.export_m3u("mix").expect("export");
+        assert!(text.starts_with("#EXTM3U\n"));
+        assert!(text.contains("a.mp3") && text.contains("b.flac"));
+        assert_eq!(p.export_m3u("missing"), None);
+        assert_eq!(p.with_counts(), vec![("mix".to_string(), 2)]);
+        let mut q = Playlists::default();
+        assert_eq!(q.import_m3u("restored", &text), 2);
+        assert_eq!(q.lists["restored"].len(), 2);
     }
 }

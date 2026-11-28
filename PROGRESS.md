@@ -27,6 +27,9 @@
   art via a weighted quantized histogram, 500 ms smoothstep transition, WCAG
   4.5:1 contrast floor, fallback palette without art. Settings screen rows for
   theme, visualizer style, cover art on/off; all persisted in `settings.json`.
+- Playlists: create, rename, delete with undo, add selected/playing track,
+  reorder, m3u import/export, counts in the sidebar header, chooser keys for
+  rename/delete/export.
 - TUI depth: synced lyrics, visualizer trio, fuzzy search across tracks/playlists/
   commands, command palette, queue panel, playlists, artist/album detail pages,
   stats with glyph charts, per-view help, in-app and desktop pill, mouse seek/volume.
