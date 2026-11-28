@@ -68,12 +68,19 @@ pub fn fill_visible_tracks(app: &mut App) {
         SidebarSection::TopArtists => top_artists(app),
     };
     // Friendly first-run: any empty list falls back to the whole library
-    // so there is always something to select and play.
-    app.visible_tracks = if computed.is_empty() {
-        app.library.read().tracks.clone()
+    // so there is always something to select and play. The fallback clone
+    // is cached per library version so redraws stay cheap.
+    if computed.is_empty() {
+        let lib = app.library.read();
+        let (ver, snap) = &mut app.lib_snapshot;
+        if *ver != lib.version {
+            *snap = std::sync::Arc::new(lib.tracks.clone());
+            *ver = lib.version;
+        }
+        app.visible_tracks = (*snap).to_vec();
     } else {
-        computed
-    };
+        app.visible_tracks = computed;
+    }
     if app.selected_index >= app.visible_tracks.len() {
         app.selected_index = app.visible_tracks.len().saturating_sub(1);
     }

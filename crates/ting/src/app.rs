@@ -76,6 +76,7 @@ pub struct App {
     pub device_list: Vec<String>,
     pub device_sel: usize,
     pub device_chooser_open: bool,
+    pub lib_snapshot: (u64, std::sync::Arc<Vec<Track>>),
 }
 
 /// Tiny state machine for the "add to playlist" chooser.
@@ -206,6 +207,7 @@ pub async fn run() -> Result<(), String> {
             device_list: Vec::new(),
             device_sel: 0,
             device_chooser_open: false,
+            lib_snapshot: (0, std::sync::Arc::new(Vec::new())),
         },
     )
     .await;
