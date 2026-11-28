@@ -143,6 +143,7 @@ pub async fn run() -> Result<(), String> {
     let initial_lib = lib_cache.unwrap_or_default();
 
     let (audio_cmd_tx, audio_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    crate::media_keys::spawn(audio_cmd_tx.clone());
     let (status_tx, status_rx) = tokio::sync::watch::channel(AudioStatus::default());
     let (fetch_cmd_tx, fetch_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     let (fetch_event_tx, fetch_event_rx) = tokio::sync::mpsc::unbounded_channel();

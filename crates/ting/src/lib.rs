@@ -5,6 +5,7 @@ pub mod fetch;
 pub mod fuzzy;
 pub mod library;
 pub mod lyrics_net;
+pub mod media_keys;
 pub mod presence;
 pub mod ui;
 
