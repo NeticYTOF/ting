@@ -5,7 +5,7 @@ use crate::ui::{ACCENT, BG, DIM};
 use crate::app::App;
 use crate::ui::motif;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -57,7 +57,19 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
         None => vec![
             Line::from(""),
             Line::from(Span::styled(
-                "No music yet — press F to fetch a link, or drop files into your Music folder",
+                "welcome to ting",
+                Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+            )),
+            Line::from(Span::styled(
+                "1. press F and paste a music link, or",
+                Style::new().fg(Color::Gray),
+            )),
+            Line::from(Span::styled(
+                "2. press o to point ting at your music folders",
+                Style::new().fg(Color::Gray),
+            )),
+            Line::from(Span::styled(
+                "everything else works from there — press ? any time",
                 Style::new().fg(DIM()),
             )),
         ],
@@ -154,7 +166,6 @@ fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     f.render_widget(crate::ui::motif::pills(app.pill_index), split[0]);
     draw_progress(f, app, split[1]);
 }
-
 
 fn draw_progress(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
