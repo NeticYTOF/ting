@@ -2,12 +2,12 @@
 //! menu pills bottom-left, braille waveform progress across the bottom.
 
 use crate::app::App;
+use crate::ui::motif;
 use crate::ui::{ACCENT, BG, DIM};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use ting_core::format_mmss;
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
@@ -135,26 +135,12 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
     );
 }
 
-fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &App, area: Rect) {
+fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let split = Layout::vertical([Constraint::Length(2), Constraint::Length(4)])
         .flex(ratatui::layout::Flex::Start)
         .split(area);
-    let pills_line = build_pills(app);
-    f.render_widget(Paragraph::new(pills_line), split[0]);
+    f.render_widget(crate::ui::motif::pills(app.pill_index), split[0]);
     draw_progress(f, app, split[1]);
-}
-
-fn build_pills(app: &App) -> Line<'static> {
-    let focus_on = Style::new()
-        .fg(ratatui::style::Color::Black)
-        .bg(ACCENT)
-        .add_modifier(Modifier::BOLD);
-    let focus_off = Style::new().fg(ACCENT);
-    let mut spans = vec![Span::styled(" [PLAYER] ", focus_on), Span::raw("  ")];
-    spans.push(Span::styled("[VISUALIZERS] ", focus_off));
-    spans.push(Span::raw(" "));
-    spans.push(Span::styled("[STREAMING] ", focus_off));
-    Line::from(spans)
 }
 
 const BRAILLE: &[char] = &[
@@ -173,25 +159,155 @@ fn draw_progress(f: &mut ratatui::Frame, app: &App, area: Rect) {
     } else {
         0.0
     };
-    let filled = ((width as f64) * pct).floor() as usize;
-    let mut dots = String::with_capacity(width * 4);
-    for i in 0..width {
-        if i < filled {
-            dots.push(if status.playing { '⣿' } else { '⠶' });
-        } else if pct > 0.0 && i == filled {
-            dots.push('⠿');
-        } else {
-            dots.push('⠄');
+    let line = crate::ui::motif::wave(
+        pct,
+        status.playing,
+        width,
+        status.total_secs,
+        status.elapsed_secs,
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(line, Style::new().fg(ACCENT)))),
+        area,
+    );
+}
+
+pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
+    let area = f.area();
+    let rows = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Length(2),
+        Constraint::Min(10),
+        Constraint::Length(4),
+        Constraint::Length(4),
+    ])
+    .split(area);
+
+    motif::header(f, rows[0], app.pill_index, "VISUALIZERS");
+    motif::header_right(f, rows[0], "SPACE play/pause · q back");
+    f.render_widget(motif::pills(app.pill_index), rows[1]);
+
+    let status = app.audio_status.borrow().clone();
+    let bar_chars = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let mut lines = Vec::new();
+    for band in 0..8usize {
+        let mut glyphs = String::new();
+        for b in status.spectrum.iter().skip(band).step_by(8) {
+            let lvl = (*b * 7.0).round() as usize;
+            glyphs.push(bar_chars[lvl.min(7)]);
+            glyphs.push(' ');
         }
+        lines.push(Line::from(vec![
+            Span::styled(format!(" {:>2} ", band + 1), Style::new().fg(DIM)),
+            Span::styled(glyphs, Style::new().fg(ACCENT)),
+        ]));
     }
-    let elapsed = format_mmss(status.elapsed_secs);
-    let total = format_mmss(status.total_secs);
-    let label = if status.now_playing.is_some() {
-        format!(" {elapsed} {dots} {total} ")
+    let rule = motif::dotted_rule(rows[2].width as usize, "SPECTRUM");
+    lines.insert(0, rule);
+    f.render_widget(Paragraph::new(lines), rows[2]);
+
+    let pct = if status.total_secs > 0.0 {
+        (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
     } else {
-        format!(" --:-- {dots} --:-- ")
+        0.0
     };
-    let line = Line::from(vec![Span::styled(label, Style::new().fg(ACCENT))]);
-    f.render_widget(Paragraph::new(line), area);
-    let _ = BRAILLE;
+    let wave = motif::wave(
+        pct,
+        status.playing,
+        rows[3].width as usize,
+        status.total_secs,
+        status.elapsed_secs,
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT)))),
+        rows[3],
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            "Press F to fetch a link, or open PLAYER to browse your library.",
+            Style::new().fg(DIM),
+        ))),
+        rows[4],
+    );
+}
+
+pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
+    let area = f.area();
+    let rows = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Length(2),
+        Constraint::Length(4),
+        Constraint::Min(8),
+        Constraint::Length(4),
+        Constraint::Length(4),
+    ])
+    .split(area);
+
+    motif::header(f, rows[0], app.pill_index, "STREAMING");
+    motif::header_right(f, rows[0], "F new link · ENTER play · q back");
+    f.render_widget(motif::pills(app.pill_index), rows[1]);
+
+    let lines = vec![
+        Line::from(Span::styled(
+            "Fetch music from a link",
+            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            "Press F, paste a URL, then press ENTER. Music arrives in your library automatically.",
+            Style::new().fg(DIM),
+        )),
+    ];
+    f.render_widget(Paragraph::new(lines), rows[2]);
+    f.render_widget(
+        motif::dotted_rule(rows[3].width as usize, "RECENT FETCHES"),
+        rows[3],
+    );
+
+    let mut log_lines = Vec::new();
+    for ev in app
+        .fetch_log
+        .iter()
+        .rev()
+        .take(rows[3].height.saturating_sub(2) as usize)
+    {
+        let label = match ev {
+            crate::fetch::FetchEvent::Started { url } => format!("… {url}"),
+            crate::fetch::FetchEvent::Progress { pct } => format!("↓ {pct:.0}%"),
+            crate::fetch::FetchEvent::Done { title, .. } => format!("✓ {title}"),
+            crate::fetch::FetchEvent::Failed { url, .. } => format!("! {url} (failed)"),
+        };
+        log_lines.push(Line::from(Span::styled(label, Style::new().fg(DIM))));
+    }
+    if log_lines.is_empty() {
+        log_lines.push(Line::from(Span::styled(
+            "  Nothing fetched yet. Your download history will appear here.",
+            Style::new().fg(DIM),
+        )));
+    }
+    f.render_widget(Paragraph::new(log_lines), rows[3]);
+
+    let status = app.audio_status.borrow().clone();
+    let pct = if status.total_secs > 0.0 {
+        (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let wave = motif::wave(
+        pct,
+        status.playing,
+        rows[4].width as usize,
+        status.total_secs,
+        status.elapsed_secs,
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT)))),
+        rows[4],
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            "F fetch a link  ·  v visualizers  ·  q quit",
+            Style::new().fg(DIM),
+        ))),
+        rows[5],
+    );
 }

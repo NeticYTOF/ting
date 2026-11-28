@@ -5,9 +5,12 @@ use crate::fetch::FetchEvent;
 use std::sync::Arc;
 use ting_core::{Library, Settings, Track};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum View {
     Splash,
     Player,
+    Visualizers,
+    Streaming,
 }
 
 pub enum Tab {
@@ -41,6 +44,8 @@ pub struct App {
     pub peak_history: Vec<f32>,
     pub art_state: std::sync::Arc<crate::ui::ArtState>,
     pub show_visualizer: bool,
+    pub pill_index: usize,
+    pub visible_tracks: Vec<Track>,
 }
 
 pub enum FocusList {
@@ -49,6 +54,7 @@ pub enum FocusList {
     FetchPrompt,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SidebarSection {
     RecentlyPlayed,
     TopTracks,
@@ -119,6 +125,8 @@ pub async fn run() -> Result<(), String> {
             art_state: crate::ui::ArtState::shared(),
             peak_history: Vec::new(),
             show_visualizer: true,
+            pill_index: 0,
+            visible_tracks: Vec::new(),
         },
     )
     .await;

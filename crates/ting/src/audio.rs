@@ -189,10 +189,12 @@ fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
     };
     // Keep the stream alive forever inside this thread.
     let _guard = stream;
-    while let Ok(msg) = msg_rx.recv() {
-        match msg {
-            Msg::Quit => break,
-            Msg::Cmd(cmd) => apply_cmd(&shared, cmd),
+    loop {
+        match msg_rx.recv_timeout(std::time::Duration::from_millis(40)) {
+            Ok(Msg::Quit) => break,
+            Ok(Msg::Cmd(cmd)) => apply_cmd(&shared, cmd),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
         drive_advance(&shared);
         preload_next(&shared);
@@ -267,25 +269,20 @@ fn push_history(shared: &Arc<Shared>, track: &Track) {
 fn advance(shared: &Arc<Shared>, manual: bool) {
     let next_loaded = shared.next.lock().take();
     let mut queue = shared.queue.lock();
-    let pick = if shared.shuffle.load(Ordering::Relaxed) && !queue.is_empty() {
+    let pick = if next_loaded.is_some() {
+        None
+    } else if shared.shuffle.load(Ordering::Relaxed) && !queue.is_empty() {
         let i = fastrand::usize(0..queue.len());
         Some(queue.swap_remove(i))
+    } else if !queue.is_empty() {
+        Some(queue.remove(0))
     } else {
-        if !queue.is_empty() {
-            Some(queue.remove(0))
-        } else {
-            None
-        }
+        None
     };
     drop(queue);
-    let loaded = match next_loaded {
-        Some(l) => Some(l),
-        None => pick.as_ref().and_then(decode::load_for),
-    };
+    let loaded = next_loaded.or_else(|| pick.as_ref().and_then(decode::load_for));
     if let Some(loaded) = loaded {
-        if manual {
-            // Keep whatever else is queued.
-        }
+        let _ = manual;
         push_history(shared, &loaded.track);
         *shared.cur.lock() = Some(loaded);
         shared.pos.store(0, Ordering::Relaxed);
@@ -304,14 +301,27 @@ fn drive_advance(shared: &Arc<Shared>) {
 }
 
 fn preload_next(shared: &Arc<Shared>) {
-    let already = shared.next.lock().is_some();
-    if already {
+    if shared.next.lock().is_some() {
         return;
     }
-    let first = { shared.queue.lock().first().cloned() };
+    let first = {
+        let mut queue = shared.queue.lock();
+        if queue.is_empty() {
+            None
+        } else if shared.shuffle.load(Ordering::Relaxed) {
+            let idx = fastrand::usize(0..queue.len());
+            Some(queue.swap_remove(idx))
+        } else {
+            Some(queue.remove(0))
+        }
+    };
     if let Some(t) = first {
         if let Some(loaded) = decode::load_for(&t) {
+            // Preloaded item leaves the pending queue; advance() installs it.
             *shared.next.lock() = Some(loaded);
+        } else {
+            // Decode failed: put it back so manual skip can try again.
+            shared.queue.lock().push(t);
         }
     }
 }

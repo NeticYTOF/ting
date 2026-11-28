@@ -1,20 +1,27 @@
 //! Main player screen (layout B): sidebar lists left, now playing right,
 //! spectrum strip bottom, vim-style key hints footer, tabbed views.
+//! Same glyph/dotted/pill language as the splash screen.
 
 use crate::app::{App, SidebarSection, Tab};
 use crate::ui::art;
+use crate::ui::motif;
 use crate::ui::{ACCENT, BG, DIM};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::StatefulWidget;
-use ratatui::widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph, Tabs};
-use ting_core::format_mmss;
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs};
+use ting_core::Track;
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
     let cols =
         Layout::horizontal([Constraint::Percentage(28), Constraint::Percentage(72)]).split(area);
+    let left_rows = Layout::vertical([
+        Constraint::Length(2), // header pills
+        Constraint::Min(10),   // lists
+        Constraint::Length(2), // library switcher
+    ])
+    .split(cols[0]);
     let right_rows = Layout::vertical([
         Constraint::Length(14), // art panel
         Constraint::Min(8),     // title / tabs content
@@ -23,95 +30,148 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     ])
     .split(cols[1]);
 
-    draw_sidebar(f, app, cols[0]);
+    fill_visible_tracks(app);
+    motif::header(f, left_rows[0], app.pill_index, "PLAYER");
+    draw_sidebar(f, app, left_rows[1]);
+    draw_library_switcher(f, app, left_rows[2]);
     art::draw_art(f, app, right_rows[0]);
     draw_body(f, app, right_rows[1]);
     draw_spectrum(f, app, right_rows[2]);
     draw_hints(f, right_rows[3]);
 }
 
-fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    let status = app.audio_status.borrow().clone();
-    let lib = app.library.read();
-
-    let recent: Vec<ListItem> = recent_tracks(app)
-        .into_iter()
-        .map(|t| {
-            ListItem::new(Line::from(vec![
-                Span::styled("♪ ", Style::new().fg(DIM)),
-                Span::raw(t.title.clone()),
-            ]))
-        })
-        .collect();
-
-    let top_tracks: Vec<ListItem> = track_counts(app)
-        .iter()
-        .take(8)
-        .map(|(title, count)| ListItem::new(format!("{title} — {count} plays")))
-        .collect();
-
-    let artists: Vec<ListItem> = artist_counts(app)
-        .iter()
-        .take(8)
-        .map(|(artist, count)| ListItem::new(format!("{artist} — {count} plays")))
-        .collect();
-
-    drop(lib);
-    let _ = status;
-
-    let chunks = Layout::vertical([
-        Constraint::Percentage(35),
-        Constraint::Percentage(35),
-        Constraint::Percentage(30),
-    ])
-    .split(area);
-
-    let labels = [
-        ("RECENTLY PLAYED", SidebarSection::RecentlyPlayed),
-        ("TOP TRACKS", SidebarSection::TopTracks),
-        ("TOP ARTISTS", SidebarSection::TopArtists),
-    ];
-
-    let items = [recent, top_tracks, artists];
-    for (i, (label, _)) in labels.iter().enumerate() {
-        let block = Block::new()
-            .borders(Borders::TOP)
-            .border_style(Style::new().fg(DIM))
-            .title(Span::styled(
-                *label,
-                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
-            ));
-        let list = List::new(items[i].clone()).block(block);
-        let mut state = ListState::default();
-        if app.selected_index > 0 {
-            state.select(Some(app.selected_index.saturating_sub(1)));
-        }
-        f.render_stateful_widget(list, chunks[i], &mut state);
+/// Rebuild the on-screen list for the active sidebar section. The selection
+/// index always refers to this list, so Enter plays exactly what's highlighted.
+pub fn fill_visible_tracks(app: &mut App) {
+    app.visible_tracks = match app.selected_sidebar {
+        SidebarSection::RecentlyPlayed => app.recent.clone(),
+        SidebarSection::TopTracks => top_tracks(app),
+        SidebarSection::TopArtists => top_artists(app),
+    };
+    if app.selected_index >= app.visible_tracks.len() {
+        app.selected_index = app.visible_tracks.len().saturating_sub(1);
     }
 }
 
-fn recent_tracks(app: &App) -> Vec<ting_core::Track> {
-    app.recent.clone()
-}
-
-fn track_counts(app: &App) -> Vec<(String, usize)> {
+fn top_tracks(app: &App) -> Vec<Track> {
     let mut counts: std::collections::HashMap<String, usize> = Default::default();
     for t in &app.recent {
-        *counts.entry(t.title.clone()).or_default() += 1;
+        *counts.entry(t.id.clone()).or_default() += 1;
     }
-    let mut v: Vec<(String, usize)> = counts.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    v
+    let mut ranked: Vec<(&String, usize)> = counts.iter().map(|(k, v)| (k, *v)).collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1));
+    ranked
+        .into_iter()
+        .filter_map(|(id, _)| app.recent.iter().find(|t| &t.id == id).cloned())
+        .collect()
 }
 
-fn artist_counts(app: &App) -> Vec<(String, usize)> {
+fn top_artists(app: &App) -> Vec<Track> {
     let mut counts: std::collections::HashMap<String, usize> = Default::default();
     for t in &app.recent {
         *counts.entry(t.artist.clone()).or_default() += 1;
     }
-    let mut v: Vec<(String, usize)> = counts.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    v
+    let mut ranked: Vec<String> = counts
+        .into_iter()
+        .filter(|(_, n)| *n > 0)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .filter(|(artist, _)| {
+            app.recent
+                .iter()
+                .any(|t| &t.artist == artist && !t.artist.is_empty())
+        })
+        .map(|(a, _)| a)
+        .collect();
+    ranked.sort();
+    ranked.sort_by(|a, b| {
+        let ca = app.recent.iter().filter(|t| &t.artist == a).count();
+        let cb = app.recent.iter().filter(|t| &t.artist == b).count();
+        cb.cmp(&ca)
+    });
+    ranked
+        .into_iter()
+        .filter_map(|artist| {
+            app.recent
+                .iter()
+                .find(|t| t.artist == artist && !t.album.is_empty())
+                .cloned()
+        })
+        .collect()
+}
+
+fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
+    let items: Vec<ListItem> = app
+        .visible_tracks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let selected = i == app.selected_index;
+            let style = if selected {
+                Style::new()
+                    .fg(Color::Black)
+                    .bg(ACCENT)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::new().fg(Color::Gray)
+            };
+            ListItem::new(Line::from(vec![
+                Span::styled(
+                    if selected { "▶ " } else { "♪ " },
+                    Style::new().fg(if selected { Color::Black } else { DIM }),
+                ),
+                Span::styled(t.title.clone(), style),
+                Span::styled(format!("  {}", t.artist), Style::new().fg(DIM)),
+            ]))
+        })
+        .collect();
+    let label = match app.selected_sidebar {
+        SidebarSection::RecentlyPlayed => "RECENTLY PLAYED",
+        SidebarSection::TopTracks => "TOP TRACKS",
+        SidebarSection::TopArtists => "TOP ARTISTS",
+    };
+    let block = Block::new()
+        .borders(Borders::TOP)
+        .border_style(Style::new().fg(DIM))
+        .title(Span::styled(
+            label,
+            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ));
+    let list = List::new(items).block(block);
+    let mut state = ListState::default();
+    if !app.visible_tracks.is_empty() {
+        state.select(Some(app.selected_index));
+    }
+    f.render_stateful_widget(list, area, &mut state);
+}
+
+fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
+    let names = ["RECENT", "TRACKS", "ARTISTS"];
+    let mut spans = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled(" · ", Style::new().fg(DIM)));
+        }
+        let active = matches!(
+            (app.selected_sidebar, i),
+            (SidebarSection::RecentlyPlayed, 0)
+                | (SidebarSection::TopTracks, 1)
+                | (SidebarSection::TopArtists, 2)
+        );
+        spans.push(Span::styled(
+            *name,
+            if active {
+                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+            } else {
+                Style::new().fg(DIM)
+            },
+        ));
+    }
+    spans.push(Span::styled("   ←→ switch", Style::new().fg(DIM)));
+    f.render_widget(
+        Paragraph::new(Line::from(spans)).style(Style::new().bg(BG)),
+        area,
+    );
 }
 
 fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
@@ -140,7 +200,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     Line::from(Span::styled(t.artist.clone(), Style::new().fg(DIM))),
                     Line::from(Span::styled(t.album.clone(), Style::new().fg(DIM))),
                     Line::from(""),
-                    seekbar_line(&status),
+                    seekbar_line(&status, rows[1].width as usize),
                 ]
             } else {
                 vec![
@@ -199,41 +259,32 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     f.render_widget(Paragraph::new(body).block(block), rows[1]);
 }
 
-fn seekbar_line(status: &crate::audio::AudioStatus) -> Line<'static> {
-    let width = 40usize;
+fn seekbar_line(status: &crate::audio::AudioStatus, width: usize) -> Line<'static> {
     let pct = if status.total_secs > 0.0 {
         (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let filled = ((width as f64) * pct).round() as usize;
-    let mut bar = String::new();
-    for i in 0..width {
-        if i < filled {
-            bar.push('━');
-        } else {
-            bar.push('─');
-        }
-    }
+    let wave = motif::wave(
+        pct,
+        status.playing,
+        width,
+        status.total_secs,
+        status.elapsed_secs,
+    );
     Line::from(vec![
-        Span::styled(format_mmss(status.elapsed_secs), Style::new().fg(DIM)),
-        Span::styled(format!(" {bar} "), Style::new().fg(ACCENT)),
+        Span::styled(wave, Style::new().fg(ACCENT)),
         Span::styled(
-            if status.total_secs > 0.0 {
-                format_mmss(status.total_secs)
-            } else {
-                "--:--".into()
-            },
-            Style::new().fg(DIM),
-        ),
-        Span::styled(
-            format!("   vol {:>3}%", (status.volume * 100.0) as u32),
+            format!("  vol {:>3}%", (status.volume * 100.0) as u32),
             Style::new().fg(DIM),
         ),
     ])
 }
 
 fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
+    if !app.show_visualizer {
+        return;
+    }
     let status = app.audio_status.borrow().clone();
     let mut line = String::with_capacity(area.width as usize);
     let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
@@ -258,7 +309,7 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
 }
 
 fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
-    let hints = "space play/pause · n next · p prev · ←→ seek · ↑↓ lists · enter play · a queue · s shuffle · tab view · +− vol · f fetch · ? help · q quit";
+    let hints = "space play/pause · n next · p prev · ←→ seek · ↑↓ lists · enter play · a queue · s shuffle · tab view · +− vol · f fetch · ? help · q home";
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(hints, Style::new().fg(DIM))))
             .style(Style::new().bg(BG)),

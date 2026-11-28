@@ -1,6 +1,6 @@
 //! Terminal UI: splash (A) + player (B) layouts, input, art integration.
-
 mod art;
+mod motif;
 mod player;
 mod splash;
 
@@ -25,6 +25,8 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     match app.view {
         View::Splash => splash::draw(f, app),
         View::Player => player::draw(f, app),
+        View::Visualizers => splash::draw_visualizers(f, app),
+        View::Streaming => splash::draw_streaming(f, app),
     }
     if let Some((msg, at)) = &app.toast {
         if at.elapsed() < std::time::Duration::from_secs(4) {
@@ -167,13 +169,21 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             app.should_quit = true
         }
-        KeyCode::Char('q') if key.modifiers.is_empty() => app.should_quit = true,
+        KeyCode::Char('q') if key.modifiers.is_empty() => {
+            if app.view == View::Splash
+                || app.view == View::Visualizers
+                || app.view == View::Streaming
+            {
+                app.should_quit = true;
+            } else {
+                app.view = View::Splash;
+            }
+        }
+        KeyCode::Esc => app.view = View::Splash,
         KeyCode::Char('?') => app.show_help = true,
         KeyCode::Char(' ') => crate::audio::toggle(app).await,
         KeyCode::Char('n') => crate::audio::skip(app).await,
         KeyCode::Char('p') => crate::audio::prev(app).await,
-        KeyCode::Right => crate::audio::seek_relative(app, 5.0).await,
-        KeyCode::Left => crate::audio::seek_relative(app, -5.0).await,
         KeyCode::Char('+') | KeyCode::Char('=') => adjust_volume(app, 0.1).await,
         KeyCode::Char('-') => adjust_volume(app, -0.1).await,
         KeyCode::Tab => app.tab = next_tab(&app.tab),
@@ -200,43 +210,69 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 crate::library::save_cache(&guard);
             });
         }
+        KeyCode::Char('v') | KeyCode::Char('V') => {
+            if app.view == View::Visualizers {
+                app.view = View::Player;
+            } else {
+                app.view = View::Visualizers;
+                app.pill_index = 1;
+            }
+        }
+        KeyCode::Left if app.view == View::Splash => {
+            app.pill_index = app.pill_index.saturating_sub(1);
+        }
+        KeyCode::Right if app.view == View::Splash => {
+            app.pill_index = (app.pill_index + 1).min(2);
+        }
+        KeyCode::Right | KeyCode::Left
+            if matches!(app.view, View::Visualizers | View::Streaming) =>
+        {
+            crate::audio::seek_relative(
+                app,
+                if key.code == KeyCode::Right {
+                    5.0
+                } else {
+                    -5.0
+                },
+            )
+            .await;
+        }
         KeyCode::Up => app.selected_index = app.selected_index.saturating_sub(1),
         KeyCode::Down => {
-            let len = app.library.read().tracks.len();
+            let len = app.visible_tracks.len();
             if app.selected_index + 1 < len {
                 app.selected_index += 1;
             }
         }
         KeyCode::Enter => {
-            let track = {
-                let lib = app.library.read();
-                lib.tracks.get(app.selected_index).cloned()
-            };
-            match track {
-                Some(t) => {
-                    crate::audio::play(app, t).await;
-                    app.view = View::Player;
-                }
-                None => {
-                    app.toast = Some((
-                        "Nothing selected — the library is empty".into(),
-                        std::time::Instant::now(),
-                    ));
+            if app.view == View::Splash {
+                app.view = match app.pill_index {
+                    1 => View::Visualizers,
+                    2 => View::Streaming,
+                    _ => View::Player,
+                };
+            } else {
+                let track = app.visible_tracks.get(app.selected_index).cloned();
+                match track {
+                    Some(t) => {
+                        crate::audio::play(app, t).await;
+                        app.view = View::Player;
+                    }
+                    None => {
+                        app.toast = Some((
+                            "Nothing selected — press F to fetch music or R to rescan".into(),
+                            std::time::Instant::now(),
+                        ));
+                    }
                 }
             }
         }
         KeyCode::Char('a') => {
-            let track = {
-                let lib = app.library.read();
-                lib.tracks.get(app.selected_index).cloned()
-            };
+            let track = app.visible_tracks.get(app.selected_index).cloned();
             if let Some(t) = track {
                 crate::audio::queue_track(app, t).await;
                 app.toast = Some(("Added to queue".into(), std::time::Instant::now()));
             }
-        }
-        KeyCode::Char('v') | KeyCode::Char('V') => {
-            app.show_visualizer = !app.show_visualizer;
         }
         _ => {}
     }
