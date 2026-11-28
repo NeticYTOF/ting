@@ -9,7 +9,7 @@ use crate::ui::motif;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Tabs};
+use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
 use ting_core::Track;
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
@@ -319,16 +319,32 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let rows = Layout::vertical([Constraint::Length(4), Constraint::Min(1)]).split(area);
     let status = app.audio_status.borrow().clone();
 
-    let titles = vec!["Now Playing", "Lyrics", "Queue"];
+    let titles = ["Now Playing", "Lyrics", "Queue"];
     let tab_idx = match app.tab {
         Tab::NowPlaying => 0,
         Tab::Lyrics => 1,
         Tab::Queue => 2,
     };
-    let tabs = Tabs::new(titles)
-        .select(tab_idx)
-        .highlight_style(Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD));
-    f.render_widget(tabs, rows[0]);
+    // Menu-pill styling carries through from the splash: the active tab is
+    // bracketed by soft pill glyphs in the accent, the rest stay dim.
+    let mut spans = vec![Span::raw(" ")];
+    for (i, title) in titles.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+        }
+        if i == tab_idx {
+            spans.push(Span::styled(
+                format!("〔 {title} 〕"),
+                Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+            ));
+        } else {
+            spans.push(Span::styled(format!("  {title}  "), Style::new().fg(DIM())));
+        }
+    }
+    f.render_widget(
+        Paragraph::new(Line::from(spans)).style(Style::new().bg(crate::ui::BG())),
+        rows[0],
+    );
 
     let body = match app.tab {
         Tab::NowPlaying => {
