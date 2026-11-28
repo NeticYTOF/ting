@@ -229,6 +229,24 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 .style(Style::new().bg(BG())),
             label_area,
         );
+    } else {
+        // Warm first-run note instead of a silent empty panel.
+        let l = vec![
+            Line::from(Span::styled(
+                "nothing playing yet — that's okay",
+                Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+            )),
+            Line::from(Span::styled(
+                "pick a track with Enter, or press / to find one",
+                Style::new().fg(DIM()),
+            )),
+        ];
+        f.render_widget(
+            Paragraph::new(l)
+                .alignment(Alignment::Center)
+                .style(Style::new().bg(BG())),
+            label_area,
+        );
     }
 }
 

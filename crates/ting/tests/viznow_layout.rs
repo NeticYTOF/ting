@@ -213,3 +213,16 @@ fn volume_wedge_and_progress_render() {
     assert!(joined.contains("0:14"), "elapsed in progress line");
     assert!(joined.contains("3:05"), "total in progress line");
 }
+
+#[tokio::test]
+async fn empty_visualizer_has_a_warm_hint() {
+    let mut app = viz_app();
+    app.audio_status = tokio::sync::watch::channel(ting::audio::AudioStatus::default()).1;
+    let rows = rows_at(140, 40, &mut app);
+    let joined = rows.join("
+");
+    assert!(
+        joined.contains("nothing playing yet") && joined.contains("press /"),
+        "empty state teaches the next step"
+    );
+}
