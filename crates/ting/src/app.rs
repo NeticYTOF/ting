@@ -65,6 +65,7 @@ pub struct App {
     pub desktop_pill_on: bool,
     pub playlists: parking_lot::RwLock<ting_core::Playlists>,
     pub playlist_prompt: Option<PlaylistPrompt>,
+    pub play_counts: std::collections::HashMap<String, u32>,
 }
 
 /// Tiny state machine for the "add to playlist" chooser.
@@ -182,6 +183,7 @@ pub async fn run() -> Result<(), String> {
             desktop_pill_on: false,
             playlists: parking_lot::RwLock::new(ting_core::Playlists::load()),
             playlist_prompt: None,
+            play_counts: ting_core::PlayStats::load().counts,
         },
     )
     .await;

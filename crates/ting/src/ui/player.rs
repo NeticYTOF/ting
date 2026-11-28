@@ -61,49 +61,35 @@ pub fn fill_visible_tracks(app: &mut App) {
 }
 
 fn top_tracks(app: &App) -> Vec<Track> {
-    let mut counts: std::collections::HashMap<String, usize> = Default::default();
-    for t in &app.recent {
-        *counts.entry(t.id.clone()).or_default() += 1;
-    }
-    let mut ranked: Vec<(&String, usize)> = counts.iter().map(|(k, v)| (k, *v)).collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1));
-    ranked
-        .into_iter()
-        .filter_map(|(id, _)| app.recent.iter().find(|t| &t.id == id).cloned())
-        .collect()
+    let lib = app.library.read();
+    let mut ranked: Vec<&ting_core::Track> = lib
+        .tracks
+        .iter()
+        .filter(|t| app.play_counts.get(&t.id).copied().unwrap_or(0) > 0)
+        .collect();
+    ranked.sort_by(|a, b| {
+        let ca = app.play_counts.get(&a.id).copied().unwrap_or(0);
+        let cb = app.play_counts.get(&b.id).copied().unwrap_or(0);
+        cb.cmp(&ca)
+            .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+    });
+    ranked.into_iter().cloned().collect()
 }
 
 fn top_artists(app: &App) -> Vec<Track> {
-    let mut counts: std::collections::HashMap<String, usize> = Default::default();
-    for t in &app.recent {
-        *counts.entry(t.artist.clone()).or_default() += 1;
+    let lib = app.library.read();
+    let mut counts: std::collections::HashMap<String, u32> = Default::default();
+    for t in lib.tracks.iter() {
+        let n = app.play_counts.get(&t.id).copied().unwrap_or(0);
+        if n > 0 && !t.artist.is_empty() {
+            *counts.entry(t.artist.clone()).or_insert(0) += n;
+        }
     }
-    let mut ranked: Vec<String> = counts
-        .into_iter()
-        .filter(|(_, n)| *n > 0)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .filter(|(artist, _)| {
-            app.recent
-                .iter()
-                .any(|t| &t.artist == artist && !t.artist.is_empty())
-        })
-        .map(|(a, _)| a)
-        .collect();
-    ranked.sort();
-    ranked.sort_by(|a, b| {
-        let ca = app.recent.iter().filter(|t| &t.artist == a).count();
-        let cb = app.recent.iter().filter(|t| &t.artist == b).count();
-        cb.cmp(&ca)
-    });
+    let mut ranked: Vec<(String, u32)> = counts.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     ranked
         .into_iter()
-        .filter_map(|artist| {
-            app.recent
-                .iter()
-                .find(|t| t.artist == artist && !t.album.is_empty())
-                .cloned()
-        })
+        .filter_map(|(artist, _)| lib.tracks.iter().find(|t| t.artist == artist).cloned())
         .collect()
 }
 
