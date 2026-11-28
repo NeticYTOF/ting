@@ -80,6 +80,8 @@ fn test_app() -> ting::app::App {
         pill_mode: false,
         pill_expanded: false,
         pill_drag_dx: 0,
+        viz_sidebar_sel: 0,
+        visualizer_tab: 0,
         pill_drag_dy: 0,
         desktop_pill: std::sync::Arc::new(parking_lot::RwLock::new(
             ting::ui::desktop_pill::PillState {

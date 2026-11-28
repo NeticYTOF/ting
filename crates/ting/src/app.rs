@@ -83,6 +83,8 @@ pub struct App {
     pub art_track_id: Option<String>,
     pub pill_mode: bool,
     pub pill_expanded: bool,
+    pub viz_sidebar_sel: i16,
+    pub visualizer_tab: usize,
     pub pill_drag_dx: i16,
     pub pill_drag_dy: i16,
     pub desktop_pill: std::sync::Arc<parking_lot::RwLock<crate::ui::desktop_pill::PillState>>,
@@ -232,6 +234,8 @@ pub async fn run() -> Result<(), String> {
             pill_expanded: false,
             pill_drag_dx: 0,
             pill_drag_dy: 0,
+            viz_sidebar_sel: 0,
+            visualizer_tab: 0,
             desktop_pill: std::sync::Arc::new(parking_lot::RwLock::new(
                 crate::ui::desktop_pill::PillState {
                     corner: crate::ui::desktop_pill::Corner::parse(&settings.pill.corner),

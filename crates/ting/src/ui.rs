@@ -11,6 +11,7 @@ mod playlists_ui;
 pub mod settings_ui;
 pub mod splash;
 mod stats_ui;
+pub mod viznow;
 
 use crate::app::{App, FocusList, Tab, View};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
