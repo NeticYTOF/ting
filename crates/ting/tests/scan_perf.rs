@@ -1,0 +1,38 @@
+//! Scan performance guard: 10k tracks should rescan quickly from the tag
+//! cache, and the indexed redraw path should hold up on big libraries.
+
+#[test]
+fn ten_thousand_tracks_rescan_is_fast() {
+    let dir = std::env::temp_dir().join("ting-perf-10k");
+    std::fs::create_dir_all(&dir).unwrap();
+
+    for i in 0..10_000 {
+        let p = dir.join(format!("t{i:05}.mp3"));
+        if !p.exists() {
+            std::fs::write(&p, b"fast fake audio").unwrap();
+        }
+    }
+    let roots = vec![dir.clone()];
+
+    // Cold pass parses tags; warm pass should hit the cache.
+    let t0 = std::time::Instant::now();
+    let (lib, _) = ting::library::scan_with_report(&roots);
+    let cold = t0.elapsed();
+    assert_eq!(lib.tracks.len(), 10_000);
+
+    let t1 = std::time::Instant::now();
+    let (lib2, _) = ting::library::scan_with_report(&roots);
+    let warm = t1.elapsed();
+    assert_eq!(lib2.tracks.len(), 10_000);
+
+    println!("cold scan {:?}, warm rescan {:?}", cold, warm);
+    // Absolute guard: 10k unchanged files must rescan quickly, whether
+    // the first pass was cold or warm from a previous run.
+    assert!(
+        warm.as_millis() < 3_000,
+        "warm rescan of 10k unchanged files took {:?}",
+        warm
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

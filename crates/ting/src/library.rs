@@ -22,11 +22,14 @@ pub struct ScanReport {
 
 /// Friendly scan: returns the library plus anything worth telling the user.
 pub fn scan_with_report(music_dirs: &[PathBuf]) -> (Library, ScanReport) {
+    let tag_cache = load_tag_cache();
     let mut tracks = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut unreadable = 0usize;
     let mut any_dir = false;
     let mut missing: Vec<&PathBuf> = Vec::new();
+    let mut new_cache = tag_cache.clone();
+    let mut cache_dirty = 0usize;
     for root in music_dirs {
         if root.as_os_str().is_empty() {
             continue;
@@ -36,7 +39,17 @@ pub fn scan_with_report(music_dirs: &[PathBuf]) -> (Library, ScanReport) {
             continue;
         }
         any_dir = true;
-        walk(root, &mut tracks, &mut seen, &mut unreadable);
+        cache_dirty += walk(
+            root,
+            &mut tracks,
+            &mut seen,
+            &mut unreadable,
+            &tag_cache,
+            &mut new_cache,
+        );
+    }
+    if cache_dirty > 0 && !new_cache.is_empty() {
+        save_tag_cache(&new_cache);
     }
     tracks.sort_by_key(|t| t.title.to_lowercase());
     let lib = Library {
@@ -78,6 +91,30 @@ pub fn scan(music_dirs: &[PathBuf]) -> Library {
     scan_with_report(music_dirs).0
 }
 
+/// Path + modified-time -> parsed Track, so rescans of unchanged files
+/// skip tag parsing entirely. This is the 10k-track quick-scan: only
+/// files that changed (or are new) pay the probe cost.
+fn tag_cache_path() -> PathBuf {
+    ting_core::ting_dir().join("tag-cache.json")
+}
+
+fn load_tag_cache() -> std::collections::HashMap<String, (u64, Track)> {
+    std::fs::read(tag_cache_path())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_tag_cache(cache: &std::collections::HashMap<String, (u64, Track)>) {
+    if let Ok(bytes) = serde_json::to_vec(cache) {
+        let _ = ting_core::paths::ensure_ting_dir();
+        let tmp = tag_cache_path().with_extension("tmp");
+        if std::fs::write(&tmp, bytes).is_ok() {
+            let _ = std::fs::rename(&tmp, tag_cache_path());
+        }
+    }
+}
+
 fn friendly_dir(p: &Path) -> String {
     let shown = p
         .file_name()
@@ -86,16 +123,18 @@ fn friendly_dir(p: &Path) -> String {
         .unwrap_or_else(|| p.to_string_lossy().to_string());
     format!(" {shown} ")
 }
-
 fn walk(
     dir: &Path,
     out: &mut Vec<Track>,
     seen: &mut std::collections::HashSet<PathBuf>,
     unreadable: &mut usize,
-) {
+    old_cache: &std::collections::HashMap<String, (u64, Track)>,
+    new_cache: &mut std::collections::HashMap<String, (u64, Track)>,
+) -> usize {
+    let mut dirty = 0usize;
     let Ok(entries) = std::fs::read_dir(dir) else {
         *unreadable += 1;
-        return;
+        return dirty;
     };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -103,14 +142,31 @@ fn walk(
             continue;
         }
         if path.is_dir() {
-            walk(&path, out, seen, unreadable);
+            dirty += walk(&path, out, seen, unreadable, old_cache, new_cache);
         } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             if AUDIO_EXTS.contains(&ext.to_lowercase().as_str()) {
                 seen.insert(path.clone());
-                out.push(read_track(&path));
+                let key = path.to_string_lossy().to_string();
+                let mtime = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                match old_cache.get(&key).filter(|(m, _)| *m == mtime) {
+                    Some((_, t)) => out.push(t.clone()),
+                    None => {
+                        let t = read_track(&path);
+                        out.push(t.clone());
+                        new_cache.insert(key, (mtime, t));
+                        dirty += 1;
+                    }
+                }
             }
         }
     }
+    dirty
 }
 
 fn read_track(path: &Path) -> Track {

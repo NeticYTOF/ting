@@ -67,8 +67,15 @@ pub struct App {
     pub sort_mode: ting_core::SortMode,
     /// When set, the library list shows only this artist's tracks.
     pub filter_artist: Option<String>,
-    /// When set, the library list shows only this album's tracks.
     pub filter_album: Option<String>,
+    /// Cache for the sorted/filtered library list: (library version,
+    /// sort discriminant, filter discriminant). Big libraries never
+    /// re-sort per frame.
+    pub list_cache_key: (u64, u8, u8),
+    pub list_cache: Vec<Track>,
+    /// Exact filter strings the cache was built with.
+    pub list_cache_artist: Option<String>,
+    pub list_cache_album: Option<String>,
     pub repeat: crate::audio::RepeatMode,
     pub seekbar_held: bool,
     pub pill_index: usize,
@@ -208,6 +215,10 @@ pub async fn run() -> Result<(), String> {
             sort_mode: ting_core::SortMode::default(),
             filter_artist: None,
             filter_album: None,
+            list_cache_key: (0, 0, 0),
+            list_cache: Vec::new(),
+            list_cache_artist: None,
+            list_cache_album: None,
             repeat: crate::audio::RepeatMode::Off,
             seekbar_held: false,
             queue_sel: 0,

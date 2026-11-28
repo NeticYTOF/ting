@@ -63,6 +63,34 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 /// index always refers to this list, so Enter plays exactly what's highlighted.
 /// Sorting and the artist/album filters apply to every section.
 pub fn fill_visible_tracks(app: &mut App) {
+    // Cache hit: same library version, sort, and filters → reuse the last
+    // computed list. This is what keeps 10k+ track libraries snappy.
+    let lib_ver = app.library.read().version;
+    let sort_d = match app.sort_mode {
+        ting_core::SortMode::Title => 0,
+        ting_core::SortMode::Artist => 1,
+        ting_core::SortMode::RecentlyAdded => 2,
+    };
+    let filt_d = {
+        let mut d = 0u8;
+        if app.filter_artist.is_some() {
+            d += 1;
+        }
+        if app.filter_album.is_some() {
+            d += 2;
+        }
+        d
+    };
+    let key = (lib_ver, sort_d, filt_d);
+    let artist_same = app.list_cache_artist == app.filter_artist;
+    let album_same = app.list_cache_album == app.filter_album;
+    if app.list_cache_key == key && artist_same && album_same && !app.list_cache.is_empty() {
+        app.visible_tracks = app.list_cache.clone();
+        if app.selected_index >= app.visible_tracks.len() {
+            app.selected_index = app.visible_tracks.len().saturating_sub(1);
+        }
+        return;
+    }
     let computed = match app.selected_sidebar {
         SidebarSection::RecentlyPlayed => app.recent.clone(),
         SidebarSection::TopTracks => top_tracks(app),
@@ -104,6 +132,10 @@ pub fn fill_visible_tracks(app: &mut App) {
     if app.selected_index >= app.visible_tracks.len() {
         app.selected_index = app.visible_tracks.len().saturating_sub(1);
     }
+    app.list_cache_key = key;
+    app.list_cache_artist = app.filter_artist.clone();
+    app.list_cache_album = app.filter_album.clone();
+    app.list_cache = app.visible_tracks.clone();
 }
 
 fn top_tracks(app: &App) -> Vec<Track> {
@@ -144,6 +176,14 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let area_w = area.width as usize;
     let title_w = ((area_w.saturating_sub(6)) * 2 / 5).clamp(10, 28);
     let sub_w = area_w.saturating_sub(title_w + 6).clamp(8, 40);
+    // One pass over history builds a lookup for this frame instead of a
+    // linear scan per visible row — the difference that keeps 10k-track
+    // lists smooth. Latest entry wins (entries are chronological).
+    let mut heard_at: std::collections::HashMap<&str, u64> =
+        std::collections::HashMap::with_capacity(app.scrobbles.entries.len());
+    for e in app.scrobbles.entries.iter() {
+        heard_at.insert(e.track_id.as_str(), e.at);
+    }
     let items: Vec<ListItem> = app
         .visible_tracks
         .iter()
@@ -166,13 +206,9 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 Span::styled(clip(&t.title, title_w), style),
                 Span::styled(
                     {
-                        let heard = app
-                            .scrobbles
-                            .entries
-                            .iter()
-                            .rev()
-                            .find(|e| e.track_id == t.id)
-                            .map(|e| ting_core::ScrobbleLog::relative(e.at));
+                        let heard = heard_at
+                            .get(t.id.as_str())
+                            .map(|at| ting_core::ScrobbleLog::relative(*at));
                         match heard {
                             Some(rel) => {
                                 format!("  {} · {}", clip(&t.artist, sub_w), rel)
