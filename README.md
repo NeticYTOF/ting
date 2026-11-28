@@ -105,7 +105,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `z` | sleep at the end of the current track |
 | `[` / `]` | playback speed: 0.5× → 2× (smooth resampling) |
 | `d` | switch the output device |
-| `E` | cycle EQ preset (flat / bass boost / vocal / treble / late night) |
+| `E` | cycle EQ preset (flat / bass boost / vocal / treble / late night) — applied live in the audio callback |
 | `S` | listening stats |
 | `o` | settings screen |
 | `q` | leave the screen / quit |

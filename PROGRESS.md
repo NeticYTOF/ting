@@ -27,6 +27,8 @@
   art via a weighted quantized histogram, 500 ms smoothstep transition, WCAG
   4.5:1 contrast floor, fallback palette without art. Settings screen rows for
   theme, visualizer style, cover art on/off; all persisted in `settings.json`.
+- Equalizer: flat / bass boost / vocal / treble / late night presets applied as
+  one-pole band gains in the output callback, cycled with `E` and persisted.
 - Online fetch: paste a URL into the search overlay and press Enter; ratata
   downloads it with progress lines and recovery-friendly failures in the overlay.
 - Visualizer styles: filled (default), bars, mirrored, and wave in the
