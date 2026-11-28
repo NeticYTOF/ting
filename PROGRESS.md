@@ -23,6 +23,8 @@
 - Lyrics: embedded USLT (tag and raw ID3 scan), SYLT (decoded to LRC timestamps),
   Vorbis `LYRICS` / MP4 `©lyr` through the Lyrics item key, plus `.lrc` sidecar;
   synced lines highlight in time.
+- Album theme coverage: dark, bright and grayscale cover tests enforce a
+  4.5:1 contrast floor; grayscale falls back to a visible neutral accent.
 - Themes: seven presets plus `album` — dominant colors from the current cover
   art via a weighted quantized histogram, 500 ms smoothstep transition, WCAG
   4.5:1 contrast floor, fallback palette without art. Settings screen rows for

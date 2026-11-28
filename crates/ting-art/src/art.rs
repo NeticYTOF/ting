@@ -59,12 +59,17 @@ pub fn palette_path(path: &str) -> Result<Palette, String> {
     // Downsample hard: color statistics don't need many pixels.
     let small = img.resize_exact(48, 48, FilterType::Nearest);
     let rgba = small.to_rgba8();
+    Ok(palette_from_pixels(&rgba))
+}
 
+/// Core palette math over raw RGBA pixels — testable without image files.
+pub fn palette_from_pixels(rgba: &[u8]) -> Palette {
     // 6-bit-per-channel quantized histogram, weighted by saturation so
     // vibrant art colors beat muddy grays even when grays dominate.
     let mut buckets = std::collections::HashMap::<u32, (f32, f32, f32, f32)>::new();
-    for (_, _, px) in rgba.enumerate_pixels() {
-        let [r, g, b, a] = px.0;
+    #[allow(clippy::chunks_exact_to_as_chunks)]
+    for px in rgba.chunks_exact(4) {
+        let [r, g, b, a] = [px[0], px[1], px[2], px[3]];
         if a < 32 {
             continue; // transparent pixels carry no color
         }
@@ -92,7 +97,13 @@ pub fn palette_path(path: &str) -> Result<Palette, String> {
             best = (score, r, g, b);
         }
     }
-    let (cr, cg, cb) = (best.1, best.2, best.3);
+    // Grayscale art has no vibrant bucket: use a gentle neutral palette
+    // rather than an invisible black accent.
+    let (cr, cg, cb) = if best.0 < 0.01 {
+        (150, 165, 190)
+    } else {
+        (best.1, best.2, best.3)
+    };
 
     // Background: the accent hue, squashed dark and low-saturation.
     let tinge = 0.24;
@@ -115,7 +126,7 @@ pub fn palette_path(path: &str) -> Result<Palette, String> {
         ag = (cg as f32 * gain).min(255.0) as u8;
         ab = (cb as f32 * gain).min(255.0) as u8;
     }
-    Ok(((ar, ag, ab), (bgr, bgg, bgb)))
+    ((ar, ag, ab), (bgr, bgg, bgb))
 }
 
 /// WCAG relative luminance + contrast ratio.
@@ -160,4 +171,51 @@ fn load_image(path: &str) -> Result<image::DynamicImage, String> {
     }
     let picture = picture.ok_or("no cover art found")?;
     image::load_from_memory(picture.data()).map_err(|e| format!("cover art unreadable: {e}"))
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+
+    fn pixels(colors: &[(u8, u8, u8)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (r, g, b) in colors {
+            out.extend_from_slice(&[*r, *g, *b, 255]);
+        }
+        out
+    }
+
+    fn luminance(c: (u8, u8, u8)) -> f32 {
+        let f = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * f(c.0) + 0.7152 * f(c.1) + 0.0722 * f(c.2)
+    }
+
+    fn ratio(a: (u8, u8, u8), b: (u8, u8, u8)) -> f32 {
+        let (la, lb) = (luminance(a), luminance(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    #[test]
+    fn very_dark_cover_still_gets_a_visible_accent() {
+        let (accent, bg) = palette_from_pixels(&pixels(&[(12, 14, 20), (16, 18, 24), (10, 12, 18)]));
+        assert!(ratio(accent, bg) >= 4.5, "dark cover contrast {:.2}", ratio(accent, bg));
+        assert!(u32::from(accent.0) + u32::from(accent.1) + u32::from(accent.2) > 120, "accent not black: {accent:?}");
+    }
+
+    #[test]
+    fn very_bright_cover_gets_a_dark_tint() {
+        let (accent, bg) = palette_from_pixels(&pixels(&[(250, 248, 245), (255, 255, 255), (240, 244, 250)]));
+        assert!(ratio(accent, bg) >= 4.5, "bright cover contrast {:.2}", ratio(accent, bg));
+        assert!(u32::from(bg.0) + u32::from(bg.1) + u32::from(bg.2) < 260, "background stays dark: {bg:?}");
+    }
+
+    #[test]
+    fn grayscale_cover_gets_a_neutral_fallback() {
+        let (accent, bg) = palette_from_pixels(&pixels(&[(60, 60, 60), (128, 128, 128), (200, 200, 200)]));
+        assert!(ratio(accent, bg) >= 4.5, "grayscale contrast {:.2}", ratio(accent, bg));
+        assert!(u32::from(accent.0) + u32::from(accent.1) + u32::from(accent.2) > 200, "neutral accent visible: {accent:?}");
+    }
 }
