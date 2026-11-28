@@ -54,7 +54,11 @@ that shrinks the whole app to a single line.
 | `,` / `.` | park the pill in another corner |
 | `F` | fetch music from a link |
 | `R` | rescan the library |
-| `?` | help |
+| `T` | cycle theme (midnight / amoled / magma / moss / orchid) |
+| `t` | sleep timer: off → 15 → 30 → 60 → 90 min |
+| `d` | switch the output device |
+| `o` | settings screen |
+| `?` | help (+ per-view key list) |
 | `q` | leave the screen / quit |
 
 ## Build
@@ -77,6 +81,7 @@ Stored in the app data folder (e.g. `AppData/Local/ting/settings.json`):
 - `pill.start_collapsed` — open the app already in pill mode
 - `crossfade_secs` — gapless crossfade length between tracks (0 = off)
 - `quality` — fetch quality from the palette: `auto` / `hi` / `balanced`
+- `theme` — color preset name; `T` cycles it live
 
 ## Art CLI protocol
 
