@@ -254,6 +254,21 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         ),
                     ]),
                     Line::from(""),
+                    Line::from(vec![
+                        Span::styled("   sound  ", Style::new().fg(DIM())),
+                        Span::styled(
+                            if status.audible {
+                                "playing out loud".to_string()
+                            } else {
+                                "no speakers found yet — press d to pick a device".to_string()
+                            },
+                            Style::new().fg(if status.audible {
+                                Color::Gray
+                            } else {
+                                ACCENT()
+                            }),
+                        ),
+                    ]),
                     Line::from(Span::styled(
                         "·".repeat(w.saturating_sub(2)),
                         Style::new().fg(DIM()),
@@ -290,11 +305,26 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     None => {
                         let cached = app.lyrics_shared.read().get(&t.id).cloned();
                         match cached {
-                            Some(hit) => {
+                            Some(hit) if hit.synced.is_some() || hit.plain.is_some() => {
                                 let raw =
                                     hit.synced.as_deref().or(hit.plain.as_deref()).unwrap_or("");
                                 synced_lyrics(raw, elapsed)
                             }
+                            Some(_) => vec![
+                                Line::from(""),
+                                Line::from(Span::styled(
+                                    "no lyrics for this one",
+                                    Style::new().fg(ACCENT()),
+                                )),
+                                Line::from(Span::styled(
+                                    "ting looked in the file and online — some songs just play without words",
+                                    Style::new().fg(DIM()),
+                                )),
+                                Line::from(Span::styled(
+                                    "· the next track may bring them",
+                                    Style::new().fg(DIM()),
+                                )),
+                            ],
                             None => {
                                 if !app.lyrics_pending.contains(&t.id) {
                                     spawn_lyrics_fetch(app, &t.title, &t.artist, &t.id);

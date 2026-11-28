@@ -9,6 +9,7 @@ pub enum FetchCommand {
     Fetch { url: String },
 }
 
+#[derive(Clone, Debug)]
 pub enum FetchEvent {
     Started { url: String },
     Progress { pct: f32 },
@@ -117,10 +118,16 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
             if app.fetch_log.len() > 50 {
                 app.fetch_log.remove(0);
             }
-            app.toast = Some(("Fetching...".into(), std::time::Instant::now()));
+            app.toast = Some((
+                "fetching your music — it lands in your library when it's ready".into(),
+                std::time::Instant::now(),
+            ));
         }
         FetchEvent::Progress { pct } => {
-            app.toast = Some((format!("Downloading {pct:.0}%"), std::time::Instant::now()));
+            app.toast = Some((
+                format!("downloading… {pct:.0}% — Curl up, this won't take long"),
+                std::time::Instant::now(),
+            ));
         }
         FetchEvent::Done { title, path } => {
             let mut track = Track::local(std::path::PathBuf::from(&path));
@@ -130,7 +137,7 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
             lib.bump();
             drop(lib);
             app.toast = Some((
-                format!("Added \"{title}\" to library"),
+                format!("“{title}” is in your library now — enjoy"),
                 std::time::Instant::now(),
             ));
             // Auto-play what just arrived when nothing is playing.
@@ -139,8 +146,15 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
                 let _ = app.audio_cmd.send(crate::audio::AudioCommand::Play(track));
             }
         }
-        FetchEvent::Failed { url, .. } => {
-            app.toast = Some((format!("Could not fetch {url}"), std::time::Instant::now()));
+        FetchEvent::Failed { ref url, .. } => {
+            app.fetch_log.push(ev.clone());
+            app.toast = Some((
+                format!(
+                    "couldn't fetch {} — check the link, or your connection, and press F to try again",
+                    url
+                ),
+                std::time::Instant::now(),
+            ));
         }
     }
 }

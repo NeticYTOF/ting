@@ -80,6 +80,8 @@ pub struct AudioStatus {
     pub shuffle: bool,
     pub repeat: RepeatMode,
     pub sleep_ms: u64,
+    /// Whether sound is actually reaching an output device.
+    pub audible: bool,
 }
 
 pub struct LoadedTrack {
@@ -109,6 +111,8 @@ struct Shared {
     rebuild: AtomicBool,
     /// EQ band gains (bass, mid, treble), linear.
     eq_bands: Mutex<(f32, f32, f32)>,
+    /// True when sound actually reaches a device; false on silent clock.
+    audible: AtomicBool,
     ring: Mutex<Vec<f32>>,
 }
 
@@ -150,6 +154,7 @@ pub async fn engine_loop(
         device_name: Mutex::new(None),
         rebuild: AtomicBool::new(false),
         eq_bands: Mutex::new((1.0, 1.0, 1.0)),
+        audible: AtomicBool::new(false),
         ring: Mutex::new(Vec::with_capacity(RING_FRAMES * 2)),
     });
 
@@ -205,6 +210,7 @@ fn snapshot(shared: &Shared) -> AudioStatus {
         shuffle: shared.shuffle.load(Ordering::Relaxed),
         repeat: *shared.repeat.lock(),
         sleep_ms: shared.sleep_at_ms.load(Ordering::Relaxed),
+        audible: shared.audible.load(Ordering::Relaxed),
     }
 }
 
@@ -249,6 +255,7 @@ fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
     // Try a real output stream; if the machine has none, keep running on a
     // software clock so the app still plays, seeks and advances tracks.
     let mut stream = open_stream(&shared).ok();
+    shared.audible.store(stream.is_some(), Ordering::Relaxed);
     if stream.is_none() {
         eprintln!("ting audio: no output device; using silent clock");
         shared.clock.store(true, Ordering::Relaxed);
@@ -268,10 +275,12 @@ fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
                 Ok(s) => {
                     stream = Some(s);
                     shared.clock.store(false, Ordering::Relaxed);
+                    shared.audible.store(true, Ordering::Relaxed);
                 }
                 Err(e) => {
                     eprintln!("ting audio: device switch failed: {e}");
                     shared.clock.store(true, Ordering::Relaxed);
+                    shared.audible.store(false, Ordering::Relaxed);
                 }
             }
         }
