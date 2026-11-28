@@ -1,0 +1,164 @@
+//! App state, channels and the main event loop.
+
+use crate::audio::{AudioCommand, AudioStatus};
+use crate::fetch::FetchEvent;
+use std::sync::Arc;
+use ting_core::{Library, Settings, Track};
+
+pub enum View {
+    Splash,
+    Player,
+}
+
+pub enum Tab {
+    NowPlaying,
+    Lyrics,
+    Queue,
+}
+
+pub struct App {
+    pub should_quit: bool,
+    pub view: View,
+    pub tab: Tab,
+    pub settings: Settings,
+    pub library: Arc<parking_lot::RwLock<Library>>,
+    pub audio_cmd: tokio::sync::mpsc::UnboundedSender<AudioCommand>,
+    pub audio_status: tokio::sync::watch::Receiver<AudioStatus>,
+    pub fetch_events: tokio::sync::mpsc::UnboundedReceiver<FetchEvent>,
+    pub fetch_cmds: tokio::sync::mpsc::UnboundedSender<crate::fetch::FetchCommand>,
+    pub toast: Option<(String, std::time::Instant)>,
+    pub focused_list: FocusList,
+    pub show_help: bool,
+    pub fetch_log: Vec<FetchEvent>,
+    pub artist_list_height: u16,
+    pub selected_sidebar: SidebarSection,
+    pub sidebar_rows: Vec<(String, u16)>,
+    pub recent: Vec<Track>,
+    pub last_track_id: Option<String>,
+    pub selected_index: usize,
+    pub show_fetch_prompt: bool,
+    pub fetch_prompt_text: String,
+    pub peak_history: Vec<f32>,
+    pub art_state: std::sync::Arc<crate::ui::ArtState>,
+    pub show_visualizer: bool,
+}
+
+pub enum FocusList {
+    Sidebar,
+    Queue,
+    FetchPrompt,
+}
+
+pub enum SidebarSection {
+    RecentlyPlayed,
+    TopTracks,
+    TopArtists,
+}
+
+pub async fn run() -> Result<(), String> {
+    let settings = Settings::load();
+    let lib_cache = crate::library::load_cached();
+    let initial_lib = lib_cache.unwrap_or_default();
+
+    let (audio_cmd_tx, audio_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (status_tx, status_rx) = tokio::sync::watch::channel(AudioStatus::default());
+    let (fetch_cmd_tx, mut fetch_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (fetch_event_tx, fetch_event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let library = Arc::new(parking_lot::RwLock::new(initial_lib));
+
+    // Background library scan
+    let lib_for_scan = library.clone();
+    let dirs = settings.music_dirs.clone();
+    tokio::task::spawn_blocking(move || {
+        let scanned = crate::library::scan(&dirs);
+        let mut guard = lib_for_scan.write();
+        let keep = std::mem::take(&mut *guard);
+        *guard = scanned;
+        guard
+            .tracks
+            .extend(keep.tracks.into_iter().filter(|t| !t.is_local()));
+        guard.bump();
+        crate::library::save_cache(&guard);
+    });
+
+    tokio::spawn(crate::audio::engine_loop(
+        audio_cmd_rx,
+        status_tx,
+        settings.volume,
+    ));
+    tokio::spawn(crate::fetch::fetch_loop(
+        fetch_cmd_rx,
+        fetch_event_tx.clone(),
+    ));
+
+    let mut terminal = ratatui::init();
+    let result = ui_loop(
+        &mut terminal,
+        App {
+            should_quit: false,
+            view: View::Splash,
+            tab: Tab::NowPlaying,
+            settings: settings.clone(),
+            library: library.clone(),
+            audio_cmd: audio_cmd_tx,
+            audio_status: status_rx,
+            fetch_events: fetch_event_rx,
+            fetch_cmds: fetch_cmd_tx,
+            toast: None,
+            focused_list: FocusList::Sidebar,
+            show_help: false,
+            fetch_log: Vec::new(),
+            artist_list_height: 0,
+            selected_sidebar: SidebarSection::RecentlyPlayed,
+            sidebar_rows: Vec::new(),
+            recent: Vec::new(),
+            last_track_id: None,
+            selected_index: 0,
+            show_fetch_prompt: false,
+            fetch_prompt_text: String::new(),
+            art_state: crate::ui::ArtState::shared(),
+            peak_history: Vec::new(),
+            show_visualizer: true,
+        },
+    )
+    .await;
+    ratatui::restore();
+    result
+}
+
+async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Result<(), String> {
+    use crossterm::event::{Event, EventStream, KeyEventKind};
+    use futures::StreamExt;
+
+    let mut events = EventStream::new();
+    while !app.should_quit {
+        // Apply the freshest audio status without blocking input.
+        if app.audio_status.has_changed().unwrap_or(false) {
+            let status = app.audio_status.borrow().clone();
+            crate::audio::on_status(&mut app, status);
+        }
+        while let Ok(ev) = app.fetch_events.try_recv() {
+            crate::fetch::on_fetch_event(&mut app, ev);
+        }
+
+        terminal
+            .draw(|f| crate::ui::draw(f, &mut app))
+            .map_err(|e| e.to_string())?;
+
+        tokio::select! {
+            Some(Ok(ev)) = events.next() => {
+                if let Event::Key(key) = ev {
+                    if key.kind == KeyEventKind::Press {
+                        crate::ui::on_key(&mut app, key).await;
+                    }
+                }
+            }
+            Ok(()) = app.audio_status.changed() => {
+                let status = app.audio_status.borrow().clone();
+                crate::audio::on_status(&mut app, status);
+            }
+            else => {}
+        }
+    }
+    Ok(())
+}

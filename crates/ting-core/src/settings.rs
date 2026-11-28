@@ -1,0 +1,90 @@
+use crate::paths::ensure_ting_dir;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// User settings persisted as `settings.json` next to the cache.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Settings {
+    pub music_dirs: Vec<PathBuf>,
+    pub volume: f32,
+    pub visualizer: String,
+    pub accent_color: String,
+    pub lyrics: LyricsPrefs,
+    #[serde(default = "default_art_cli")]
+    pub art_cli: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LyricsPrefs {
+    pub show: bool,
+    pub alignment: String,
+}
+
+fn default_art_cli() -> Option<PathBuf> {
+    None
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            music_dirs: default_music_dirs(),
+            volume: 0.8,
+            visualizer: "spectrum".into(),
+            accent_color: "#7aa2f7".into(),
+            lyrics: LyricsPrefs {
+                show: true,
+                alignment: "center".into(),
+            },
+            art_cli: None,
+        }
+    }
+}
+
+fn default_music_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join("Music"));
+    }
+    #[cfg(windows)]
+    {
+        for drive in ["C:", "D:", "E:"] {
+            let candidate = PathBuf::from(format!("{drive}\\Music"));
+            if candidate.is_dir() {
+                // Only add if not already covered by home Music
+                if !dirs.contains(&candidate) {
+                    dirs.push(candidate);
+                }
+            }
+        }
+    }
+    dirs
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        let path = Self::path();
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(s) = serde_json::from_str(&text) {
+                return s;
+            }
+        }
+        let s = Self::default();
+        let _ = s.save();
+        s
+    }
+
+    pub fn path() -> PathBuf {
+        ting_dir_path().join("settings.json")
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let dir = ensure_ting_dir()?;
+        let text = serde_json::to_string_pretty(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        std::fs::write(dir.join("settings.json"), text)
+    }
+}
+
+fn ting_dir_path() -> PathBuf {
+    crate::paths::ting_dir()
+}

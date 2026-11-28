@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/ting", "crates/ting-core", "crates/ting-art"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Netic"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+opt-level = 3
+
+[profile.dev]
+opt-level = 1

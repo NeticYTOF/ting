@@ -9,7 +9,9 @@ Ultra-fast terminal music player, native Rust backend. Music fetching relies on 
 - HUMAN FRIENDLY UI FIRST. Very human friendly: anyone opens it and plays music without reading docs. Friendly labels, forgiving input, helpful empty states, clear errors, simple obvious controls. Made for humans, not for agents.
 - Ultra fast: instant startup, async everything, never block the UI, cached library, smooth rendering, gapless playback with the next track preloaded.
 
-## Look (build toward these two layouts)
+## Look
+The app's whole design language takes very heavy inspiration from layout A (the ASCII-art splash look): its glyph-art branding, dotted waveform and menu-pill style should shape every screen, not just the splash. Layout B is the main player view. Build toward these two layouts:
+
 A. Splash/home: dark background. Big ASCII-art branding on the right: a circular record/disc drawn in small glyphs next to the app name in large block letters with the catchline under it. Small info lines top-left (now playing: name, artist, type). Menu pills bottom-left, e.g. [PLAYER] [VISUALIZERS] [STREAMING]. A dotted/braille waveform progress bar across the bottom with elapsed time and total time, minimal key hints bottom-right.
 B. Main player: dark theme with one strong accent color. Left sidebar with library lists (Recently Played, Top Tracks, Top Artists) as selectable lists. Right side Now Playing: album art panel top-right (via the art CLI), under it track title, artist, album. A spectrum visualizer strip along the bottom of the now-playing area, seekbar with elapsed/total, volume indicator, footer of vim-style key hints (play, pause, skip, seek, sort, vol, shuffle, actions, quit). Tabs switch views: Now Playing / Lyrics / Queue.
 

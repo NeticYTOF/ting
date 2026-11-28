@@ -1,5 +1,2 @@
-/target
-/dist
 refs/
-*.log
-.DS_Store
+target/

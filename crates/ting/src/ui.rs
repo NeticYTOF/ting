@@ -1,0 +1,263 @@
+//! Terminal UI: splash (A) + player (B) layouts, input, art integration.
+
+mod art;
+mod player;
+mod splash;
+
+use crate::app::{App, FocusList, Tab, View};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use std::future::Future;
+use std::pin::Pin;
+
+pub use art::ArtState;
+
+pub const ACCENT: Color = Color::Rgb(122, 162, 247);
+pub const DIM: Color = Color::Rgb(96, 104, 128);
+pub const BG: Color = Color::Rgb(18, 20, 28);
+
+pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
+    let bg = Block::new().style(Style::new().bg(BG));
+    f.render_widget(bg, f.area());
+    match app.view {
+        View::Splash => splash::draw(f, app),
+        View::Player => player::draw(f, app),
+    }
+    if let Some((msg, at)) = &app.toast {
+        if at.elapsed() < std::time::Duration::from_secs(4) {
+            draw_toast(f, msg);
+        } else {
+            app.toast = None;
+        }
+    }
+    if app.show_fetch_prompt {
+        draw_fetch_prompt(f, app);
+    }
+    if app.show_help {
+        draw_help(f);
+    }
+}
+
+fn draw_toast(f: &mut ratatui::Frame, msg: &str) {
+    let area = center_rect(f.area(), 50.min(f.area().width), 3);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT))
+        .style(Style::new().bg(Color::Rgb(28, 30, 44)));
+    let text = Paragraph::new(Line::from(Span::styled(msg, Style::new().fg(Color::White))))
+        .block(block)
+        .alignment(ratatui::layout::Alignment::Center);
+    f.render_widget(Clear, area);
+    f.render_widget(text, area);
+}
+
+fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
+    let area = center_rect(f.area(), 60.min(f.area().width), 5);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT))
+        .title(" Fetch a link ")
+        .style(Style::new().bg(Color::Rgb(28, 30, 44)));
+    let lines = vec![
+        Line::from(Span::styled(
+            "Paste a music link and press ENTER (Esc cancels):",
+            Style::new().fg(DIM),
+        )),
+        Line::from(vec![
+            Span::raw("  > "),
+            Span::styled(app.fetch_prompt_text.clone(), Style::new().fg(Color::White)),
+            Span::styled("_", Style::new().fg(ACCENT)),
+        ]),
+    ];
+    f.render_widget(Clear, area);
+    f.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+fn draw_help(f: &mut ratatui::Frame) {
+    let area = center_rect(f.area(), 62.min(f.area().width), 18);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT))
+        .title(" Keys — press any key to close ")
+        .style(Style::new().bg(Color::Rgb(28, 30, 44)));
+    let lines = vec![
+        Line::from(""),
+        hint("SPACE  ", "play / pause"),
+        hint("n / p  ", "next / previous track"),
+        hint("← / →  ", "seek 5 seconds"),
+        hint("↑ / ↓  ", "move through the library"),
+        hint("ENTER  ", "play the selected track"),
+        hint("a      ", "add the selected track to the queue"),
+        hint("s      ", "shuffle the queue"),
+        hint("TAB    ", "switch Now Playing / Lyrics / Queue"),
+        hint("+ / -  ", "volume up / down"),
+        hint("v      ", "toggle visualizer"),
+        hint("F      ", "fetch music from a link"),
+        hint("R      ", "rescan your library"),
+        hint("?      ", "show this help"),
+        hint("q      ", "quit"),
+    ];
+    f.render_widget(Clear, area);
+    f.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+fn hint(key: &str, what: &str) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(
+            format!("  {key}"),
+            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!("  {what}"), Style::new().fg(Color::Gray)),
+    ])
+}
+
+fn center_rect(r: Rect, w: u16, h: u16) -> Rect {
+    let w = w.min(r.width);
+    let h = h.min(r.height);
+    let x = r.x + (r.width - w) / 2;
+    let y = r.y + (r.height.saturating_sub(h)) / 3;
+    Rect::new(x, y, w, h)
+}
+
+pub async fn on_key(app: &mut App, key: KeyEvent) {
+    if app.show_help {
+        app.show_help = false;
+        return;
+    }
+    if app.show_fetch_prompt {
+        match key.code {
+            KeyCode::Esc => {
+                app.show_fetch_prompt = false;
+                app.fetch_prompt_text.clear();
+                app.focused_list = FocusList::Sidebar;
+            }
+            KeyCode::Enter => {
+                let url = std::mem::take(&mut app.fetch_prompt_text);
+                app.show_fetch_prompt = false;
+                if url.trim().is_empty() {
+                    app.toast = Some((
+                        "Nothing to fetch — the link was empty".into(),
+                        std::time::Instant::now(),
+                    ));
+                } else {
+                    let _ = app.fetch_cmds.send(crate::fetch::FetchCommand::Fetch {
+                        url: url.trim().to_string(),
+                    });
+                }
+                app.focused_list = FocusList::Sidebar;
+            }
+            KeyCode::Backspace => {
+                app.fetch_prompt_text.pop();
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                app.fetch_prompt_text.push(c);
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    match key.code {
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            app.should_quit = true
+        }
+        KeyCode::Char('q') if key.modifiers.is_empty() => app.should_quit = true,
+        KeyCode::Char('?') => app.show_help = true,
+        KeyCode::Char(' ') => crate::audio::toggle(app).await,
+        KeyCode::Char('n') => crate::audio::skip(app).await,
+        KeyCode::Char('p') => crate::audio::prev(app).await,
+        KeyCode::Right => crate::audio::seek_relative(app, 5.0).await,
+        KeyCode::Left => crate::audio::seek_relative(app, -5.0).await,
+        KeyCode::Char('+') | KeyCode::Char('=') => adjust_volume(app, 0.1).await,
+        KeyCode::Char('-') => adjust_volume(app, -0.1).await,
+        KeyCode::Tab => app.tab = next_tab(&app.tab),
+        KeyCode::Char('s') => {
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::Shuffle);
+        }
+        KeyCode::Char('f') | KeyCode::Char('F') => {
+            app.show_fetch_prompt = true;
+            app.focused_list = FocusList::FetchPrompt;
+        }
+        KeyCode::Char('r') | KeyCode::Char('R') => {
+            let lib = app.library.clone();
+            let dirs = app.settings.music_dirs.clone();
+            app.toast = Some(("Rescanning library...".into(), std::time::Instant::now()));
+            tokio::task::spawn_blocking(move || {
+                let scanned = crate::library::scan(&dirs);
+                let mut guard = lib.write();
+                let keep = std::mem::take(&mut *guard);
+                *guard = scanned;
+                guard
+                    .tracks
+                    .extend(keep.tracks.into_iter().filter(|t| !t.is_local()));
+                guard.bump();
+                crate::library::save_cache(&guard);
+            });
+        }
+        KeyCode::Up => app.selected_index = app.selected_index.saturating_sub(1),
+        KeyCode::Down => {
+            let len = app.library.read().tracks.len();
+            if app.selected_index + 1 < len {
+                app.selected_index += 1;
+            }
+        }
+        KeyCode::Enter => {
+            let track = {
+                let lib = app.library.read();
+                lib.tracks.get(app.selected_index).cloned()
+            };
+            match track {
+                Some(t) => {
+                    crate::audio::play(app, t).await;
+                    app.view = View::Player;
+                }
+                None => {
+                    app.toast = Some((
+                        "Nothing selected — the library is empty".into(),
+                        std::time::Instant::now(),
+                    ));
+                }
+            }
+        }
+        KeyCode::Char('a') => {
+            let track = {
+                let lib = app.library.read();
+                lib.tracks.get(app.selected_index).cloned()
+            };
+            if let Some(t) = track {
+                crate::audio::queue_track(app, t).await;
+                app.toast = Some(("Added to queue".into(), std::time::Instant::now()));
+            }
+        }
+        KeyCode::Char('v') | KeyCode::Char('V') => {
+            app.show_visualizer = !app.show_visualizer;
+        }
+        _ => {}
+    }
+}
+
+fn adjust_volume(app: &mut App, delta: f32) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+    Box::pin(async move {
+        let status = app.audio_status.borrow().clone();
+        let v = (status.volume + delta).clamp(0.0, 1.0);
+        crate::audio::set_volume(app, v).await;
+        app.toast = Some((
+            format!("Volume {}%", (v * 100.0) as u32),
+            std::time::Instant::now(),
+        ));
+    })
+}
+
+fn next_tab(t: &Tab) -> Tab {
+    match t {
+        Tab::NowPlaying => Tab::Lyrics,
+        Tab::Lyrics => Tab::Queue,
+        Tab::Queue => Tab::NowPlaying,
+    }
+}

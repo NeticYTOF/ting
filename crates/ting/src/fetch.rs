@@ -1,0 +1,140 @@
+//! Streaming/fetch integration: drives the ratata CLI as the download engine
+//! and streams progress events into the UI.
+
+use crate::app::App;
+use std::process::Stdio;
+use ting_core::Track;
+
+pub enum FetchCommand {
+    /// Fetch a URL (track or playlist) into the library fetch folder.
+    Fetch { url: String },
+}
+
+pub enum FetchEvent {
+    Started { url: String },
+    Progress { pct: f32 },
+    Done { title: String, path: String },
+    Failed { url: String, error: String },
+}
+
+pub async fn fetch_loop(
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<FetchCommand>,
+    tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>,
+) {
+    while let Some(cmd) = rx.recv().await {
+        match cmd {
+            FetchCommand::Fetch { url } => {
+                let tx = tx.clone();
+                tokio::spawn(async move { run_fetch(url, tx).await });
+            }
+        }
+    }
+}
+
+async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>) {
+    let _ = tx.send(FetchEvent::Started { url: url.clone() });
+    let dir = ting_core::paths::ensure_ting_dir()
+        .map(|d| d.join("downloads"))
+        .unwrap_or_else(|_| std::path::PathBuf::from("ting-downloads"));
+    let _ = std::fs::create_dir_all(&dir);
+
+    let use_plain = true; // ratata --no-tui for clean parsing
+    let _ = use_plain;
+
+    let mut cmd = tokio::process::Command::new("ratata");
+    cmd.arg("--mp3").arg("--no-tui").arg(&url).current_dir(&dir);
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    match cmd.output().await {
+        Ok(out) if out.status.success() => {
+            // Find newest mp3 in dir
+            let found = newest_mp3(&dir);
+            match found {
+                Some(p) => {
+                    let _ = tx.send(FetchEvent::Done {
+                        title: p
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_default(),
+                        path: p.to_string_lossy().to_string(),
+                    });
+                }
+                None => {
+                    let _ = tx.send(FetchEvent::Failed {
+                        url,
+                        error: "ratata finished but no file appeared".into(),
+                    });
+                }
+            }
+        }
+        Ok(out) => {
+            let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let _ = tx.send(FetchEvent::Failed { url, error: msg });
+        }
+        Err(e) => {
+            let _ = tx.send(FetchEvent::Failed {
+                url,
+                error: format!("could not run ratata: {e}"),
+            });
+        }
+    }
+}
+
+fn newest_mp3(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let mut best: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = entry.path();
+        let is_mp3 = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("mp3"))
+            .unwrap_or(false);
+        if is_mp3 {
+            if let Ok(meta) = entry.metadata() {
+                let t = meta
+                    .modified()
+                    .ok()
+                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                if best.as_ref().map(|(bt, _)| t > *bt).unwrap_or(true) {
+                    best = Some((t, p));
+                }
+            }
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
+    match ev {
+        FetchEvent::Started { .. } => {
+            app.fetch_log.push(ev);
+            if app.fetch_log.len() > 50 {
+                app.fetch_log.remove(0);
+            }
+            app.toast = Some(("Fetching...".into(), std::time::Instant::now()));
+        }
+        FetchEvent::Progress { pct } => {
+            app.toast = Some((format!("Downloading {pct:.0}%"), std::time::Instant::now()));
+        }
+        FetchEvent::Done { title, path } => {
+            let mut track = Track::local(std::path::PathBuf::from(&path));
+            track.title = title.clone();
+            let mut lib = app.library.write();
+            lib.tracks.push(track.clone());
+            lib.bump();
+            drop(lib);
+            app.toast = Some((
+                format!("Added \"{title}\" to library"),
+                std::time::Instant::now(),
+            ));
+            // Auto-play what just arrived when nothing is playing.
+            let status = app.audio_status.borrow().clone();
+            if status.now_playing.is_none() {
+                let _ = app.audio_cmd.send(crate::audio::AudioCommand::Play(track));
+            }
+        }
+        FetchEvent::Failed { url, .. } => {
+            app.toast = Some((format!("Could not fetch {url}"), std::time::Instant::now()));
+        }
+    }
+}

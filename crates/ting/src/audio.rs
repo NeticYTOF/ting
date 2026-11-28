@@ -1,0 +1,449 @@
+//! Audio engine: decode via symphonia, resample, output via cpal.
+//! The cpal stream lives on a dedicated thread (Stream is not Send);
+//! everything shared with the async side is plain data behind Arc/atomics.
+
+pub mod decode;
+
+use crate::app::App;
+use parking_lot::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+use ting_core::Track;
+
+const RING_FRAMES: usize = 8192;
+
+#[derive(Clone, Debug)]
+pub enum AudioCommand {
+    Play(Track),
+    PlayPause,
+    Next,
+    Prev,
+    Seek(f64),
+    SetVolume(f32),
+    AddToQueue(Track),
+    Shuffle,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AudioStatus {
+    pub now_playing: Option<Track>,
+    pub playing: bool,
+    pub elapsed_secs: f64,
+    pub total_secs: f64,
+    pub volume: f32,
+    pub queue: Vec<Track>,
+    pub history: Vec<Track>,
+    pub spectrum: [f32; 32],
+    pub shuffle: bool,
+}
+
+pub(crate) struct LoadedTrack {
+    pub track: Track,
+    /// Interleaved stereo f32 at the device sample rate.
+    pub samples: Arc<Vec<f32>>,
+    pub rate: u32,
+}
+
+struct Shared {
+    cur: Mutex<Option<LoadedTrack>>,
+    next: Mutex<Option<LoadedTrack>>,
+    queue: Mutex<Vec<Track>>,
+    history: Mutex<Vec<Track>>,
+    pos: AtomicU64,
+    playing: AtomicBool,
+    volume: AtomicU32,
+    shuffle: AtomicBool,
+    ended: AtomicBool,
+    ring: Mutex<Vec<f32>>,
+}
+
+impl Shared {
+    fn volume_f32(&self) -> f32 {
+        f32::from_bits(self.volume.load(Ordering::Relaxed))
+    }
+    fn set_volume_f32(&self, v: f32) {
+        self.volume.store(v.to_bits(), Ordering::Relaxed);
+    }
+}
+
+#[derive(Debug)]
+enum Msg {
+    Cmd(AudioCommand),
+    Quit,
+}
+
+pub async fn engine_loop(
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<AudioCommand>,
+    status_tx: tokio::sync::watch::Sender<AudioStatus>,
+    initial_volume: f32,
+) {
+    let shared = Arc::new(Shared {
+        cur: Mutex::new(None),
+        next: Mutex::new(None),
+        queue: Mutex::new(Vec::new()),
+        history: Mutex::new(Vec::new()),
+        pos: AtomicU64::new(0),
+        playing: AtomicBool::new(false),
+        volume: AtomicU32::new(initial_volume.clamp(0.0, 1.0).to_bits()),
+        shuffle: AtomicBool::new(false),
+        ended: AtomicBool::new(false),
+        ring: Mutex::new(Vec::with_capacity(RING_FRAMES * 2)),
+    });
+
+    let (msg_tx, msg_rx) = std::sync::mpsc::channel::<Msg>();
+    let bridge = msg_tx.clone();
+    tokio::spawn(async move {
+        while let Some(cmd) = rx.recv().await {
+            if bridge.send(Msg::Cmd(cmd)).is_err() {
+                break;
+            }
+        }
+        let _ = bridge.send(Msg::Quit);
+    });
+
+    let eng_shared = shared.clone();
+    std::thread::spawn(move || engine_thread(eng_shared, msg_rx));
+
+    // Status publisher at ~20Hz.
+    let pub_shared = shared.clone();
+    let mut int = tokio::time::interval(std::time::Duration::from_millis(50));
+    loop {
+        int.tick().await;
+        let status = snapshot(&pub_shared);
+        let _ = status_tx.send(status);
+    }
+}
+
+fn snapshot(shared: &Shared) -> AudioStatus {
+    let cur = shared.cur.lock();
+    let now_playing = cur.as_ref().map(|l| l.track.clone());
+    let frames = cur.as_ref().map(|l| l.samples.len() / 2).unwrap_or(0);
+    let rate = cur.as_ref().map(|l| l.rate).unwrap_or(48000);
+    drop(cur);
+    let pos = shared.pos.load(Ordering::Relaxed).min(frames as u64);
+    AudioStatus {
+        now_playing,
+        playing: shared.playing.load(Ordering::Relaxed),
+        elapsed_secs: if rate > 0 {
+            pos as f64 / rate as f64
+        } else {
+            0.0
+        },
+        total_secs: if rate > 0 {
+            frames as f64 / rate as f64
+        } else {
+            0.0
+        },
+        volume: shared.volume_f32(),
+        queue: shared.queue.lock().clone(),
+        history: shared.history.lock().clone(),
+        spectrum: spectrum_from_ring(&shared.ring.lock()),
+        shuffle: shared.shuffle.load(Ordering::Relaxed),
+    }
+}
+
+/// 32 log-spaced bands from the tail of the ring buffer (mono mix).
+fn spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
+    let mut out = [0f32; 32];
+    let n = ring.len() / 2;
+    if n < 256 {
+        return out;
+    }
+    let start = n.saturating_sub(2048);
+    let window: Vec<f32> = (start..n)
+        .map(|i| (ring[i * 2] + ring[i * 2 + 1]) * 0.5)
+        .collect();
+    let m = window.len();
+    let sample_rate = 48_000.0f32;
+    let f_min = 40.0f32;
+    let f_max = (sample_rate / 2.0).min(16_000.0);
+    for b in 0..32 {
+        let f0 = f_min * (f_max / f_min).powf(b as f32 / 32.0);
+        let f1 = f_min * (f_max / f_min).powf((b + 1) as f32 / 32.0);
+        let k = f0.max(1.0) as usize;
+        let k_end = f1.max(k as f32 + 1.0) as usize;
+        let mut mag = 0f32;
+        for kk in k..k_end.min(m / 2) {
+            let (mut re, mut im) = (0f32, 0f32);
+            let w = 2.0 * std::f32::consts::PI * kk as f32 / m as f32;
+            for (i, s) in window.iter().enumerate() {
+                let ph = w * i as f32;
+                re += s * ph.cos();
+                im -= s * ph.sin();
+            }
+            mag = mag.max(((re * re + im * im).sqrt()) / m as f32);
+        }
+        let db = 20.0 * (mag.max(1e-6)).log10();
+        out[b] = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
+    }
+    out
+}
+
+fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
+    let stream = match open_stream(&shared) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("ting audio: {e}");
+            return;
+        }
+    };
+    // Keep the stream alive forever inside this thread.
+    let _guard = stream;
+    while let Ok(msg) = msg_rx.recv() {
+        match msg {
+            Msg::Quit => break,
+            Msg::Cmd(cmd) => apply_cmd(&shared, cmd),
+        }
+        drive_advance(&shared);
+        preload_next(&shared);
+    }
+}
+
+fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
+    match cmd {
+        AudioCommand::Play(track) => {
+            if let Some(loaded) = decode::load_for(&track) {
+                push_history(shared, &loaded.track);
+                *shared.cur.lock() = Some(loaded);
+                shared.pos.store(0, Ordering::Relaxed);
+                shared.playing.store(true, Ordering::Relaxed);
+            }
+        }
+        AudioCommand::PlayPause => {
+            let playing = !shared.playing.load(Ordering::Relaxed);
+            shared.playing.store(playing, Ordering::Relaxed);
+        }
+        AudioCommand::Next => advance(shared, true),
+        AudioCommand::Prev => {
+            let mut hist = shared.history.lock();
+            if hist.len() >= 2 {
+                let keep = hist.len() - 1;
+                hist.truncate(keep);
+                if let Some(prev) = hist.pop() {
+                    drop(hist);
+                    push_history(shared, &prev.clone());
+                    if let Some(loaded) = decode::load_for(&prev) {
+                        *shared.cur.lock() = Some(loaded);
+                        shared.pos.store(0, Ordering::Relaxed);
+                        shared.playing.store(true, Ordering::Relaxed);
+                    }
+                }
+            } else {
+                shared.pos.store(0, Ordering::Relaxed);
+            }
+        }
+        AudioCommand::Seek(secs) => {
+            let cur = shared.cur.lock();
+            if let Some(l) = cur.as_ref() {
+                let frames = (secs.max(0.0) * l.rate as f64) as u64;
+                shared
+                    .pos
+                    .store(frames.min(l.samples.len() as u64 / 2), Ordering::Relaxed);
+            }
+        }
+        AudioCommand::SetVolume(v) => shared.set_volume_f32(v.clamp(0.0, 1.0)),
+        AudioCommand::AddToQueue(t) => shared.queue.lock().push(t),
+        AudioCommand::Shuffle => {
+            let sh = !shared.shuffle.load(Ordering::Relaxed);
+            shared.shuffle.store(sh, Ordering::Relaxed);
+            if sh {
+                let mut q = shared.queue.lock();
+                fastrand::shuffle(&mut *q);
+            }
+        }
+    }
+}
+
+fn push_history(shared: &Arc<Shared>, track: &Track) {
+    let mut hist = shared.history.lock();
+    hist.retain(|t| t.id != track.id);
+    hist.push(track.clone());
+    if hist.len() > 200 {
+        let drop = hist.len() - 200;
+        hist.drain(0..drop);
+    }
+}
+
+fn advance(shared: &Arc<Shared>, manual: bool) {
+    let next_loaded = shared.next.lock().take();
+    let mut queue = shared.queue.lock();
+    let pick = if shared.shuffle.load(Ordering::Relaxed) && !queue.is_empty() {
+        let i = fastrand::usize(0..queue.len());
+        Some(queue.swap_remove(i))
+    } else {
+        if !queue.is_empty() {
+            Some(queue.remove(0))
+        } else {
+            None
+        }
+    };
+    drop(queue);
+    let loaded = match next_loaded {
+        Some(l) => Some(l),
+        None => pick.as_ref().and_then(decode::load_for),
+    };
+    if let Some(loaded) = loaded {
+        if manual {
+            // Keep whatever else is queued.
+        }
+        push_history(shared, &loaded.track);
+        *shared.cur.lock() = Some(loaded);
+        shared.pos.store(0, Ordering::Relaxed);
+        shared.playing.store(true, Ordering::Relaxed);
+    } else {
+        *shared.cur.lock() = None;
+        shared.playing.store(false, Ordering::Relaxed);
+    }
+    shared.ended.store(false, Ordering::Relaxed);
+}
+
+fn drive_advance(shared: &Arc<Shared>) {
+    if shared.ended.swap(false, Ordering::SeqCst) {
+        advance(shared, false);
+    }
+}
+
+fn preload_next(shared: &Arc<Shared>) {
+    let already = shared.next.lock().is_some();
+    if already {
+        return;
+    }
+    let first = { shared.queue.lock().first().cloned() };
+    if let Some(t) = first {
+        if let Some(loaded) = decode::load_for(&t) {
+            *shared.next.lock() = Some(loaded);
+        }
+    }
+}
+
+fn open_stream(shared: &Arc<Shared>) -> Result<cpal::Stream, String> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let host = cpal::default_host();
+    let device = host
+        .default_output_device()
+        .ok_or("no audio output device found")?;
+    let cfg = device
+        .default_output_config()
+        .map_err(|e| format!("audio config: {e}"))?;
+    let rate = cfg.sample_rate().0;
+    let channels = cfg.channels() as usize;
+    let stream_cfg: cpal::StreamConfig = cfg.into();
+    let shared_cb = shared.clone();
+    let stream = device
+        .build_output_stream(
+            &stream_cfg,
+            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                callback(&shared_cb, data, channels);
+            },
+            |err| eprintln!("ting audio stream error: {err}"),
+            None,
+        )
+        .map_err(|e| format!("open stream: {e}"))?;
+    stream.play().map_err(|e| format!("start stream: {e}"))?;
+    Ok(stream)
+}
+
+fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
+    let volume = shared.volume_f32();
+    let cur = shared.cur.lock();
+    let playing = shared.playing.load(Ordering::Relaxed);
+    let samples = cur.as_ref().map(|l| l.samples.clone());
+    drop(cur);
+    let mut pos = shared.pos.load(Ordering::Relaxed);
+    let mut ring = shared.ring.lock();
+    ring.clear();
+    let mut wrote = 0usize;
+    if let (true, Some(s)) = (playing, samples) {
+        let frames_total = s.len() / 2;
+        let out_frames = data.len() / channels.max(1);
+        let mut i = 0usize;
+        while i < out_frames {
+            if pos as usize >= frames_total {
+                shared.ended.store(true, Ordering::SeqCst);
+                break;
+            }
+            let l = s[pos as usize * 2] * volume;
+            let r = s[pos as usize * 2 + 1] * volume;
+            ring.extend_from_slice(&[l, r]);
+            match channels {
+                1 => data[i] = (l + r) * 0.5,
+                2 => {
+                    data[i * 2] = l;
+                    data[i * 2 + 1] = r;
+                }
+                n => {
+                    for c in 0..n {
+                        data[i * n + c] = if c == 0 {
+                            l
+                        } else if c == 1 {
+                            r
+                        } else {
+                            0.0
+                        };
+                    }
+                }
+            }
+            pos += 1;
+            i += 1;
+            wrote += 1;
+        }
+        for f in wrote * channels..data.len() {
+            data[f] = 0.0;
+        }
+    } else {
+        data.fill(0.0);
+    }
+    shared.pos.store(pos, Ordering::Relaxed);
+    if ring.len() > RING_FRAMES * 2 {
+        let cut = ring.len() - RING_FRAMES * 2;
+        ring.drain(0..cut);
+    }
+}
+
+// ---- small helpers used by the UI layer ----
+
+pub fn on_status(app: &mut App, status: AudioStatus) {
+    let id = status.now_playing.as_ref().map(|t| t.id.clone());
+    if app.last_track_id != id {
+        app.last_track_id = id;
+        if let Some(t) = &status.now_playing {
+            app.recent.retain(|r| r.id != t.id);
+            app.recent.insert(0, t.clone());
+            app.recent.truncate(50);
+        }
+    }
+}
+
+pub async fn toggle(app: &App) {
+    let _ = app.audio_cmd.send(AudioCommand::PlayPause);
+}
+
+pub async fn skip(app: &App) {
+    let _ = app.audio_cmd.send(AudioCommand::Next);
+}
+
+pub async fn prev(app: &App) {
+    let _ = app.audio_cmd.send(AudioCommand::Prev);
+}
+
+pub async fn seek_relative(app: &App, delta: f64) {
+    let status = app.audio_status.borrow().clone();
+    if status.now_playing.is_some() && status.total_secs > 0.0 {
+        let target = (status.elapsed_secs + delta).clamp(0.0, status.total_secs);
+        let _ = app.audio_cmd.send(AudioCommand::Seek(target));
+    }
+}
+
+pub async fn set_volume(app: &App, v: f32) {
+    let _ = app
+        .audio_cmd
+        .send(AudioCommand::SetVolume(v.clamp(0.0, 1.0)));
+}
+
+pub async fn play(app: &App, track: Track) {
+    let _ = app.audio_cmd.send(AudioCommand::Play(track));
+}
+
+pub async fn queue_track(app: &App, track: Track) {
+    let _ = app.audio_cmd.send(AudioCommand::AddToQueue(track));
+}
