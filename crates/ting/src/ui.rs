@@ -736,6 +736,41 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.queue_sel = app.queue_sel.min(status.queue.len().saturating_sub(1));
             }
         }
+        KeyCode::Char('C') if app.tab == Tab::Queue => {
+            let n = app.audio_status.borrow().queue.len();
+            if n > 0 {
+                let _ = app.audio_cmd.send(crate::audio::AudioCommand::QueueClear);
+                app.queue_sel = 0;
+                app.toast = Some((
+                    format!("{n} songs set free — A fills the queue again"),
+                    std::time::Instant::now(),
+                ));
+            }
+        }
+        KeyCode::Char('L') if app.tab == Tab::Queue => {
+            let q = app.audio_status.borrow().queue.clone();
+            if q.is_empty() {
+                app.toast = Some((
+                    "nothing to save yet — press A to build a queue first".into(),
+                    std::time::Instant::now(),
+                ));
+            } else {
+                app.playlist_prompt = Some(crate::app::PlaylistPrompt::Name(
+                    format!(
+                        "queue\t{}",
+                        q.iter()
+                            .map(|t| t.id.clone())
+                            .collect::<Vec<_>>()
+                            .join("\t")
+                    ),
+                    String::new(),
+                ));
+                app.toast = Some((
+                    "name it and ENTER turns the queue into a playlist".into(),
+                    std::time::Instant::now(),
+                ));
+            }
+        }
         KeyCode::Char('T') => {
             let next = crate::ui::THEME.read().next();
             crate::ui::apply_theme(next.name);
@@ -1072,7 +1107,13 @@ async fn handle_playlist_key(app: &mut App, key: KeyEvent) {
             let name = text.trim().to_string();
             if !name.is_empty() {
                 let mut pls = app.playlists.write();
-                if action == "create" {
+                if action == "queue" {
+                    // Saved from the queue tab: beyond the marker the action
+                    // string carries tab-joined track ids to import.
+                    for id in action.split('\t').skip(1).filter(|s| !s.is_empty()) {
+                        pls.add(&name, id);
+                    }
+                } else if action == "create" {
                     pls.create(&name);
                 } else {
                     pls.rename(action.trim_start_matches("rename:"), &name);

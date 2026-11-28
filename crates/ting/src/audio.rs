@@ -56,6 +56,8 @@ pub enum AudioCommand {
     },
     /// Remove the queue row at `index` (next slot stays untouched).
     QueueRemove(usize),
+    /// Empty the whole queue in one go.
+    QueueClear,
     /// Crossfade length between tracks, seconds (0 = off).
     SetCrossfade(u32),
     /// Auto-pause at this UNIX ms timestamp (0 = off).
@@ -406,6 +408,9 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
             if index < q.len() {
                 q.remove(index);
             }
+        }
+        AudioCommand::QueueClear => {
+            shared.queue.lock().clear();
         }
         AudioCommand::SetCrossfade(secs) => {
             shared.crossfade_secs.store(secs, Ordering::Relaxed);

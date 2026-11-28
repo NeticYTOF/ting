@@ -454,39 +454,56 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Style::new().fg(DIM()),
                     )),
                     Line::from(Span::styled(
-                        "  · s shuffle · e repeat · J/K move · x remove",
+                        "  · s smart shuffle · e repeat · J/K move · x remove",
                         Style::new().fg(DIM()),
                     )),
                 ]
             } else {
                 let sel = app.queue_sel.min(status.queue.len().saturating_sub(1));
-                let mut rows: Vec<Line> = status
-                    .queue
-                    .iter()
-                    .enumerate()
-                    .map(|(i, t)| {
-                        let selected = i == sel;
-                        let style = if selected {
-                            Style::new()
-                                .fg(Color::Black)
-                                .bg(ACCENT())
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::new().fg(Color::Gray)
-                        };
-                        Line::from(vec![
-                            Span::styled(
-                                if selected { "▶ " } else { "  " },
-                                Style::new().fg(if selected { Color::Black } else { DIM() }),
-                            ),
-                            Span::styled(format!("{}. ", i + 1), style),
-                            Span::styled(t.title.clone(), style),
-                            Span::styled(format!("  — {}", t.artist), Style::new().fg(DIM())),
-                        ])
-                    })
-                    .collect();
+                // Up-next preview sits above the list glows the next row.
+                let mut rows: Vec<Line> = Vec::new();
+                if let Some(next) = status.queue.first() {
+                    rows.push(Line::from(vec![
+                        Span::styled(
+                            "  up next  ",
+                            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(next.title.clone(), Style::new().fg(Color::Gray)),
+                        Span::styled(format!(" — {}", next.artist), Style::new().fg(DIM())),
+                    ]));
+                    rows.push(Line::from(""));
+                }
+                rows.extend(status.queue.iter().enumerate().map(|(i, t)| {
+                    let selected = i == sel;
+                    let next_up = i == 0;
+                    let style = if selected {
+                        Style::new()
+                            .fg(Color::Black)
+                            .bg(ACCENT())
+                            .add_modifier(Modifier::BOLD)
+                    } else if next_up {
+                        Style::new().fg(ACCENT())
+                    } else {
+                        Style::new().fg(Color::Gray)
+                    };
+                    Line::from(vec![
+                        Span::styled(
+                            if selected {
+                                "▶ "
+                            } else if next_up {
+                                "♪ "
+                            } else {
+                                "  "
+                            },
+                            Style::new().fg(if selected { Color::Black } else { DIM() }),
+                        ),
+                        Span::styled(format!("{}. ", i + 1), style),
+                        Span::styled(t.title.clone(), style),
+                        Span::styled(format!("  — {}", t.artist), Style::new().fg(DIM())),
+                    ])
+                }));
                 rows.push(Line::from(Span::styled(
-                    "  J/K move · x remove · s shuffle · e repeat",
+                    "  J/K move · x remove · C clear · L save as playlist · s shuffle · e repeat",
                     Style::new().fg(DIM()),
                 )));
                 rows
