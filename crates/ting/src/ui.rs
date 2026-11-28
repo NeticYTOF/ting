@@ -626,6 +626,54 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.muted = !status.muted;
             let _ = app.audio_cmd.send(crate::audio::AudioCommand::ToggleMute);
         }
+        // > cycles sorting, G filters to the row's artist, B to its album,
+        // ! clears them again — all live in the list header.
+        KeyCode::Char('>') => {
+            app.sort_mode = app.sort_mode.next();
+            app.toast = Some((
+                format!("sorted {}", app.sort_mode.label()),
+                std::time::Instant::now(),
+            ));
+        }
+        KeyCode::Char('G') => {
+            if let Some(t) = app.visible_tracks.get(app.selected_index) {
+                if app.filter_artist.as_deref() == Some(t.artist.as_str()) {
+                    app.filter_artist = None;
+                    app.toast = Some((
+                        "showing every artist again".into(),
+                        std::time::Instant::now(),
+                    ));
+                } else if !t.artist.is_empty() {
+                    app.filter_artist = Some(t.artist.clone());
+                    app.toast = Some((
+                        format!("just {} — press ! to see everyone", t.artist),
+                        std::time::Instant::now(),
+                    ));
+                }
+                app.selected_index = 0;
+            }
+        }
+        KeyCode::Char('B') => {
+            if let Some(t) = app.visible_tracks.get(app.selected_index) {
+                if !t.album.is_empty() && t.album != "Local files" {
+                    app.filter_album = Some(t.album.clone());
+                    app.filter_artist = None;
+                    app.selected_index = 0;
+                    app.toast = Some((
+                        "just one album — press ! to see everything".into(),
+                        std::time::Instant::now(),
+                    ));
+                }
+            }
+        }
+        KeyCode::Char('!') => {
+            if app.filter_artist.is_some() || app.filter_album.is_some() {
+                app.filter_artist = None;
+                app.filter_album = None;
+                app.selected_index = 0;
+                app.toast = Some(("back to the full library".into(), std::time::Instant::now()));
+            }
+        }
         KeyCode::Char('f') | KeyCode::Char('F') => {
             app.show_fetch_prompt = true;
             app.focused_list = FocusList::FetchPrompt;

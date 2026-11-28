@@ -148,3 +148,29 @@ mod tests {
         assert_eq!(t.title, "Test Beat");
     }
 }
+
+/// How the library list is ordered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SortMode {
+    #[default]
+    Title,
+    Artist,
+    RecentlyAdded,
+}
+
+impl SortMode {
+    pub fn next(self) -> Self {
+        match self {
+            SortMode::Title => SortMode::Artist,
+            SortMode::Artist => SortMode::RecentlyAdded,
+            SortMode::RecentlyAdded => SortMode::Title,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            SortMode::Title => "by name",
+            SortMode::Artist => "by artist",
+            SortMode::RecentlyAdded => "newest first",
+        }
+    }
+}

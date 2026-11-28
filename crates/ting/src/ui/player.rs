@@ -61,6 +61,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 
 /// Rebuild the on-screen list for the active sidebar section. The selection
 /// index always refers to this list, so Enter plays exactly what's highlighted.
+/// Sorting and the artist/album filters apply to every section.
 pub fn fill_visible_tracks(app: &mut App) {
     let computed = match app.selected_sidebar {
         SidebarSection::RecentlyPlayed => app.recent.clone(),
@@ -70,17 +71,36 @@ pub fn fill_visible_tracks(app: &mut App) {
     // Friendly first-run: any empty list falls back to the whole library
     // so there is always something to select and play. The fallback clone
     // is cached per library version so redraws stay cheap.
-    if computed.is_empty() {
+    let mut list = if computed.is_empty() {
         let lib = app.library.read();
         let (ver, snap) = &mut app.lib_snapshot;
         if *ver != lib.version {
             *snap = std::sync::Arc::new(lib.tracks.clone());
             *ver = lib.version;
         }
-        app.visible_tracks = (*snap).to_vec();
+        (*snap).to_vec()
     } else {
-        app.visible_tracks = computed;
+        computed
+    };
+    // Artist / album filters, when set.
+    if let Some(artist) = app.filter_artist.clone() {
+        list.retain(|t| t.artist == artist);
     }
+    if let Some(album) = app.filter_album.clone() {
+        list.retain(|t| t.album == album);
+    }
+    // Sorting.
+    match app.sort_mode {
+        ting_core::SortMode::Title => list.sort_by_key(|t| t.title.to_lowercase()),
+        ting_core::SortMode::Artist => list.sort_by(|a, b| {
+            a.artist
+                .to_lowercase()
+                .cmp(&b.artist.to_lowercase())
+                .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        }),
+        ting_core::SortMode::RecentlyAdded => list.sort_by_key(|t| t.id.clone()),
+    }
+    app.visible_tracks = list;
     if app.selected_index >= app.visible_tracks.len() {
         app.selected_index = app.visible_tracks.len().saturating_sub(1);
     }
@@ -120,6 +140,10 @@ fn top_artists(app: &App) -> Vec<Track> {
 }
 
 fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
+    // Column budget: marker 2, title ~40%, artist + heard the rest.
+    let area_w = area.width as usize;
+    let title_w = ((area_w.saturating_sub(6)) * 2 / 5).clamp(10, 28);
+    let sub_w = area_w.saturating_sub(title_w + 6).clamp(8, 40);
     let items: Vec<ListItem> = app
         .visible_tracks
         .iter()
@@ -139,37 +163,47 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     if selected { "▶ " } else { "♪ " },
                     Style::new().fg(if selected { Color::Black } else { DIM() }),
                 ),
-                Span::styled(t.title.clone(), style),
+                Span::styled(clip(&t.title, title_w), style),
                 Span::styled(
-                    match app
-                        .scrobbles
-                        .entries
-                        .iter()
-                        .rev()
-                        .find(|e| e.track_id == t.id)
                     {
-                        Some(e) => format!(
-                            "  {} · {}",
-                            t.artist,
-                            ting_core::ScrobbleLog::relative(e.at)
-                        ),
-                        None => format!("  {}", t.artist),
+                        let heard = app
+                            .scrobbles
+                            .entries
+                            .iter()
+                            .rev()
+                            .find(|e| e.track_id == t.id)
+                            .map(|e| ting_core::ScrobbleLog::relative(e.at));
+                        match heard {
+                            Some(rel) => {
+                                format!("  {} · {}", clip(&t.artist, sub_w), rel)
+                            }
+                            None => format!("  {}", clip(&t.artist, sub_w)),
+                        }
                     },
                     Style::new().fg(DIM()),
                 ),
             ]))
         })
         .collect();
-    let label = match app.selected_sidebar {
-        SidebarSection::RecentlyPlayed => "RECENTLY PLAYED",
-        SidebarSection::TopTracks => "TOP TRACKS",
-        SidebarSection::TopArtists => "TOP ARTISTS",
+    let section = match app.selected_sidebar {
+        SidebarSection::RecentlyPlayed => "recently played",
+        SidebarSection::TopTracks => "top tracks",
+        SidebarSection::TopArtists => "top artists",
     };
+    let count = app.visible_tracks.len();
+    let mut head = format!(" {section} · {count} ");
+    if let Some(a) = &app.filter_artist {
+        head.push_str(&format!("· {} ", clip(a, 20)));
+    }
+    if let Some(al) = &app.filter_album {
+        head.push_str(&format!("· album: {} ", clip(al, 20)));
+    }
+    head.push_str(&format!("· {}", app.sort_mode.label()));
     let block = Block::new()
         .borders(Borders::TOP)
         .border_style(Style::new().fg(DIM()))
         .title(Span::styled(
-            label,
+            head,
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         ));
     let list = List::new(items).block(block);
@@ -178,6 +212,19 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         state.select(Some(app.selected_index));
     }
     f.render_stateful_widget(list, area, &mut state);
+}
+
+/// Clip to a cell budget with an ellipsis; blank becomes an em dash so
+/// columns never collapse into invisible strings.
+fn clip(s: &str, max: usize) -> String {
+    if s.trim().is_empty() {
+        return "—".into();
+    }
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let t: String = s.chars().take(max.saturating_sub(1)).collect();
+    format!("{t}…")
 }
 
 fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {

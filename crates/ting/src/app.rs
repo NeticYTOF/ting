@@ -64,6 +64,11 @@ pub struct App {
     pub art_rows: u16,
     pub wave_rect: Option<ratatui::layout::Rect>,
     pub muted: bool,
+    pub sort_mode: ting_core::SortMode,
+    /// When set, the library list shows only this artist's tracks.
+    pub filter_artist: Option<String>,
+    /// When set, the library list shows only this album's tracks.
+    pub filter_album: Option<String>,
     pub repeat: crate::audio::RepeatMode,
     pub seekbar_held: bool,
     pub pill_index: usize,
@@ -200,6 +205,9 @@ pub async fn run() -> Result<(), String> {
             search_sel: 0,
             search_results: Vec::new(),
             muted: false,
+            sort_mode: ting_core::SortMode::default(),
+            filter_artist: None,
+            filter_album: None,
             repeat: crate::audio::RepeatMode::Off,
             seekbar_held: false,
             queue_sel: 0,

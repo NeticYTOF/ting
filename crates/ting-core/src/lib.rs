@@ -10,7 +10,7 @@ pub mod stats;
 pub mod theme;
 
 pub use eq::{preset_by_name as eq_by_name, EqPreset, EQ_PRESETS};
-pub use library::{format_mmss, Library, LibraryEntry, MediaKind, Track};
+pub use library::{format_mmss, Library, LibraryEntry, MediaKind, SortMode, Track};
 pub use paths::ting_dir;
 pub use playlists::Playlists;
 pub use scrobbles::ScrobbleLog;
