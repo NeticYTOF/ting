@@ -62,6 +62,10 @@ pub enum AudioCommand {
     SetCrossfade(u32),
     /// Auto-pause at this UNIX ms timestamp (0 = off).
     SetSleep(u64),
+    /// Arm sleep for the end of the current track (value=false disarms).
+    SetSleepEnd(bool),
+    /// Playback rate: 0.5, 0.75, 1.0, 1.25, 1.5, 2.0.
+    SetSpeed(f32),
     /// Switch output device by name; rebuild the stream on next tick.
     SetDevice(Option<String>),
     /// Equalizer preset name.
@@ -85,6 +89,10 @@ pub struct AudioStatus {
     pub shuffle: bool,
     pub repeat: RepeatMode,
     pub sleep_ms: u64,
+    /// True when sleep is armed for the end of the current track.
+    pub sleep_at_end: bool,
+    /// Playback rate multiplier.
+    pub speed: f32,
     /// Whether sound is actually reaching an output device.
     pub audible: bool,
 }
@@ -112,6 +120,10 @@ struct Shared {
     crossfade_secs: AtomicU32,
     /// UNIX milliseconds when playback should auto-pause (0 = off).
     sleep_at_ms: AtomicU64,
+    /// Playback rate multiplier stored as f32 bits (1.0 = normal).
+    speed: AtomicU32,
+    /// Sleep at the end of the current track rather than at a wall-clock time.
+    sleep_at_end: AtomicBool,
     device_name: Mutex<Option<String>>,
     rebuild: AtomicBool,
     /// EQ band gains (bass, mid, treble), linear.
@@ -136,6 +148,10 @@ enum Msg {
     Quit,
 }
 
+pub fn interp_frame(a: f32, b: f32, frac: f32) -> f32 {
+    a + (b - a) * frac.clamp(0.0, 1.0)
+}
+
 pub async fn engine_loop(
     mut rx: tokio::sync::mpsc::UnboundedReceiver<AudioCommand>,
     status_tx: tokio::sync::watch::Sender<AudioStatus>,
@@ -145,6 +161,8 @@ pub async fn engine_loop(
         cur: Mutex::new(None),
         next: Mutex::new(None),
         queue: Mutex::new(Vec::new()),
+
+/// Linear interpolation between neighboring samples for speed changes.
         history: Mutex::new(Vec::new()),
         pos: AtomicU64::new(0),
         playing: AtomicBool::new(false),
@@ -156,6 +174,8 @@ pub async fn engine_loop(
         clock: AtomicBool::new(false),
         crossfade_secs: AtomicU32::new(0),
         sleep_at_ms: AtomicU64::new(0),
+        speed: AtomicU32::new(1.0f32.to_bits()),
+        sleep_at_end: AtomicBool::new(false),
         device_name: Mutex::new(None),
         rebuild: AtomicBool::new(false),
         eq_bands: Mutex::new((1.0, 1.0, 1.0)),
@@ -215,6 +235,8 @@ fn snapshot(shared: &Shared) -> AudioStatus {
         shuffle: shared.shuffle.load(Ordering::Relaxed),
         repeat: *shared.repeat.lock(),
         sleep_ms: shared.sleep_at_ms.load(Ordering::Relaxed),
+        sleep_at_end: shared.sleep_at_end.load(Ordering::Relaxed),
+        speed: f32::from_bits(shared.speed.load(Ordering::Relaxed)),
         audible: shared.audible.load(Ordering::Relaxed),
     }
 }
@@ -426,6 +448,19 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
         }
         AudioCommand::SetSleep(at_ms) => {
             shared.sleep_at_ms.store(at_ms, Ordering::Relaxed);
+            if at_ms > 0 {
+                shared.sleep_at_end.store(false, Ordering::Relaxed);
+            }
+        }
+        AudioCommand::SetSleepEnd(arm) => {
+            shared.sleep_at_end.store(arm, Ordering::Relaxed);
+            if arm {
+                shared.sleep_at_ms.store(0, Ordering::Relaxed);
+            }
+        }
+        AudioCommand::SetSpeed(speed) => {
+            let safe = speed.clamp(0.5, 2.0);
+            shared.speed.store(safe.to_bits(), Ordering::Relaxed);
         }
         AudioCommand::SetDevice(name) => {
             if *shared.device_name.lock() != name {
@@ -526,8 +561,17 @@ fn advance(shared: &Arc<Shared>, manual: bool) {
     shared.ended.store(false, Ordering::Relaxed);
 }
 
+/// Test-visible: end-of-track sleep must pause, not skip.
+pub fn test_drive_advance(shared: &Arc<Shared>) {
+    drive_advance(shared)
+}
+
 fn drive_advance(shared: &Arc<Shared>) {
     if shared.ended.swap(false, Ordering::SeqCst) {
+        if shared.sleep_at_end.swap(false, Ordering::SeqCst) {
+            shared.playing.store(false, Ordering::SeqCst);
+            return;
+        }
         advance(shared, false);
     }
 }
@@ -631,24 +675,34 @@ fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
             0
         };
         let fade_start = frames_total.saturating_sub(fade_frames);
+        let speed = f32::from_bits(shared.speed.load(Ordering::Relaxed)).clamp(0.5, 2.0);
+        let mut src_pos = pos as f64;
         let mut i = 0usize;
         while i < out_frames {
-            if pos as usize >= frames_total {
+            let idx = src_pos as usize;
+            if idx >= frames_total {
                 shared.ended.store(true, Ordering::SeqCst);
                 break;
             }
-            let in_fade = fade_frames > 0 && pos as usize >= fade_start;
-            // Fade-out ramp for the current tail, fade-in for the next head.
-            let (mut l, mut r) = (
-                s[pos as usize * 2] * volume,
-                s[pos as usize * 2 + 1] * volume,
-            );
+            let in_fade = fade_frames > 0 && idx >= fade_start;
+            // Linear interpolation between adjacent source frames keeps
+            // modest speed changes smooth instead of clicking.
+            let frac = (src_pos - idx as f64) as f32;
+            let lerp = |a: f32, b: f32| interp_frame(a, b, frac);
+            let (mut l, mut r) = if idx + 1 < frames_total {
+                (
+                    lerp(s[idx * 2], s[(idx + 1) * 2]) * volume,
+                    lerp(s[idx * 2 + 1], s[(idx + 1) * 2 + 1]) * volume,
+                )
+            } else {
+                (s[idx * 2] * volume, s[idx * 2 + 1] * volume)
+            };
             if in_fade {
-                let t = (pos as usize - fade_start) as f32 / fade_frames as f32;
+                let t = (idx - fade_start) as f32 / fade_frames as f32;
                 l *= 1.0 - t;
                 r *= 1.0 - t;
                 if let Some(ns) = &next_samples {
-                    let off = pos as usize - fade_start;
+                    let off = idx - fade_start;
                     if (off + 1) * 2 <= ns.len() {
                         l += ns[off * 2] * volume * t;
                         r += ns[off * 2 + 1] * volume * t;
@@ -685,7 +739,8 @@ fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
                     }
                 }
             }
-            pos += 1;
+            src_pos += speed as f64;
+            pos = idx as u64;
             i += 1;
             wrote += 1;
         }

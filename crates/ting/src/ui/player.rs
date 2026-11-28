@@ -367,6 +367,27 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                             crate::ui::THEME.read().name.to_string(),
                             Style::new().fg(Color::Gray),
                         ),
+                        {
+                            let st = app.audio_status.borrow().clone();
+                            let sleep = if st.sleep_at_end {
+                                " · zzz at track end".to_string()
+                            } else if let Some(d) = app.sleep_deadline {
+                                let mins = d
+                                    .saturating_duration_since(std::time::Instant::now())
+                                    .as_secs()
+                                    / 60
+                                    + 1;
+                                format!(" · zzz {mins}m")
+                            } else {
+                                String::new()
+                            };
+                            let speed = if (st.speed - 1.0).abs() > 0.01 {
+                                format!(" · {:.2}x", st.speed)
+                            } else {
+                                String::new()
+                            };
+                            Span::styled(format!("{sleep}{speed}"), Style::new().fg(ACCENT()))
+                        },
                     ]));
                 }
                 if h >= 10 {

@@ -928,8 +928,23 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.device_sel = 0;
             app.device_chooser_open = true;
         }
+        KeyCode::Char('z') => {
+            let arm = !app.audio_status.borrow().sleep_at_end;
+            let _ = app
+                .audio_cmd
+                .send(crate::audio::AudioCommand::SetSleepEnd(arm));
+            app.sleep_deadline = None;
+            app.toast = Some((
+                if arm {
+                    "Sleep at the end of this track".into()
+                } else {
+                    "Sleep at end: off".into()
+                },
+                std::time::Instant::now(),
+            ));
+        }
         KeyCode::Char('t') => {
-            // Cycle sleep timer off → 15 → 30 → 60 → 90 minutes.
+            // Cycle sleep timer off -> 15 -> 30 -> 60 -> 90 minutes.
             let mins = app.sleep_deadline.map(|d| {
                 let left = d
                     .saturating_duration_since(std::time::Instant::now())
@@ -965,6 +980,24 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 },
                 std::time::Instant::now(),
             ));
+        }
+        KeyCode::Char('[') | KeyCode::Char(']') => {
+            let up = key.code == KeyCode::Char(']');
+            let cur = app.audio_status.borrow().speed;
+            let steps = [0.5f32, 0.75, 1.0, 1.25, 1.5, 2.0];
+            let idx = steps
+                .iter()
+                .position(|s| (*s - cur).abs() < 0.01)
+                .unwrap_or(2);
+            let next = if up {
+                steps[(idx + 1).min(steps.len() - 1)]
+            } else {
+                steps[idx.saturating_sub(1)]
+            };
+            let _ = app
+                .audio_cmd
+                .send(crate::audio::AudioCommand::SetSpeed(next));
+            app.toast = Some((format!("Speed {next}x"), std::time::Instant::now()));
         }
         KeyCode::Left if app.view == View::Splash => {
             app.pill_index = app.pill_index.saturating_sub(1);

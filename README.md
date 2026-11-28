@@ -99,6 +99,8 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `R` | rescan the library |
 | `T` | cycle theme (seven presets, then album colors; saved) |
 | `t` | sleep timer: off → 15 → 30 → 60 → 90 min |
+| `z` | sleep at the end of the current track |
+| `[` / `]` | playback speed: 0.5× → 2× (smooth resampling) |
 | `d` | switch the output device |
 | `E` | cycle EQ preset (flat / bass boost / vocal / treble / late night) |
 | `S` | listening stats |

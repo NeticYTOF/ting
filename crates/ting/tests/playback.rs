@@ -173,3 +173,55 @@ async fn crossfade_command_sets_state() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn speed_and_end_of_track_sleep_reflect_in_status() {
+    let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (status_tx, mut status_rx) =
+        tokio::sync::watch::channel(ting::audio::AudioStatus::default());
+    tokio::spawn(ting::audio::engine_loop(cmd_rx, status_tx, 0.8));
+    cmd_tx
+        .send(ting::audio::AudioCommand::SetSpeed(1.5))
+        .unwrap();
+    cmd_tx
+        .send(ting::audio::AudioCommand::SetSleepEnd(true))
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let s = status_rx.borrow().clone();
+        if (s.speed - 1.5).abs() < 0.01 && s.sleep_at_end {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "status never updated");
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    }
+    // Setting a wall-clock sleep disarms the end-of-track variant.
+    cmd_tx
+        .send(ting::audio::AudioCommand::SetSleep(
+            (std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis()
+                + 600_000) as u64,
+        ))
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let s = status_rx.borrow().clone();
+        if s.sleep_ms > 0 && !s.sleep_at_end {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "sleep mode not switched");
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    }
+}
+
+#[test]
+fn speed_interpolation_moves_smoothly_between_frames() {
+    assert_eq!(ting::audio::interp_frame(10.0, 20.0, 0.0), 10.0);
+    assert_eq!(ting::audio::interp_frame(10.0, 20.0, 1.0), 20.0);
+    assert_eq!(ting::audio::interp_frame(10.0, 20.0, 0.5), 15.0);
+    // Out-of-range fractions clamp instead of overshooting.
+    assert_eq!(ting::audio::interp_frame(10.0, 20.0, -1.0), 10.0);
+    assert_eq!(ting::audio::interp_frame(10.0, 20.0, 2.0), 20.0);
+}
