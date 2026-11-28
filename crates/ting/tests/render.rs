@@ -61,6 +61,9 @@ fn test_app() -> ting::app::App {
         visible_tracks: Vec::new(),
         art_track_id: None,
         pill_mode: false,
+        pill_expanded: false,
+        pill_drag_dx: 0,
+        pill_drag_dy: 0,
         desktop_pill: std::sync::Arc::new(parking_lot::RwLock::new(
             ting::ui::desktop_pill::PillState {
                 corner: ting::ui::desktop_pill::Corner::BottomRight,

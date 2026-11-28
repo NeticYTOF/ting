@@ -381,6 +381,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     if app.pill_mode {
         match key.code {
             KeyCode::Char('m') => app.pill_mode = false,
+            KeyCode::Char('e') => app.pill_expanded = !app.pill_expanded,
             KeyCode::Char(',') => shift_pill_corner(app),
             KeyCode::Char('.') => shift_pill_corner(app),
             KeyCode::Char(' ') => crate::audio::toggle(app).await,

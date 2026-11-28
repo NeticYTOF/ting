@@ -82,6 +82,9 @@ pub struct App {
     pub visible_tracks: Vec<Track>,
     pub art_track_id: Option<String>,
     pub pill_mode: bool,
+    pub pill_expanded: bool,
+    pub pill_drag_dx: i16,
+    pub pill_drag_dy: i16,
     pub desktop_pill: std::sync::Arc<parking_lot::RwLock<crate::ui::desktop_pill::PillState>>,
     pub desktop_pill_on: bool,
     pub playlists: parking_lot::RwLock<ting_core::Playlists>,
@@ -226,6 +229,9 @@ pub async fn run() -> Result<(), String> {
             visible_tracks: Vec::new(),
             art_track_id: None,
             pill_mode: settings.pill.start_collapsed,
+            pill_expanded: false,
+            pill_drag_dx: 0,
+            pill_drag_dy: 0,
             desktop_pill: std::sync::Arc::new(parking_lot::RwLock::new(
                 crate::ui::desktop_pill::PillState {
                     corner: crate::ui::desktop_pill::Corner::parse(&settings.pill.corner),

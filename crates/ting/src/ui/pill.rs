@@ -33,7 +33,6 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
     f.render_widget(Clear, rect);
     let status = app.audio_status.borrow().clone();
 
-    // Row 0: cover glyph + title + state.
     let (title, artist) = match &status.now_playing {
         Some(t) => (t.title.clone(), t.artist.clone()),
         None => (
@@ -56,7 +55,6 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         Span::styled(format!("  {controls} · ⏭ next"), Style::new().fg(ACCENT())),
     ]);
 
-    // Row 1: live spectrum strip between dotted rails.
     let strip = spectrum_strip(
         &status,
         rect.width.saturating_sub(4) as usize,
@@ -68,11 +66,17 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         Span::styled("· ", Style::new().fg(DIM())),
     ]);
 
-    // Row 2: hints.
-    let row2 = Line::from(Span::styled(
-        " m bring it all back · , . move to another corner · q done for now",
-        Style::new().fg(DIM()),
-    ));
+    let row2 = if app.pill_expanded {
+        Line::from(Span::styled(
+            " e compact · SPACE pause · → skip · drag to move · m expand all",
+            Style::new().fg(DIM()),
+        ))
+    } else {
+        Line::from(Span::styled(
+            " m bring it all back · , . move · drag to move · q done for now",
+            Style::new().fg(DIM()),
+        ))
+    };
 
     let para = Paragraph::new(vec![row0, row1, row2]).style(Style::new().bg(Color::Black));
     f.render_widget(para, rect);
