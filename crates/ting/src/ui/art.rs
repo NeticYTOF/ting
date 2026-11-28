@@ -94,7 +94,7 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 
 /// Convert the art CLI's SGR sequence stream into styled spans.
 /// ting-art emits `ESC[38;2;r;g;b;48;2;r;g;bm` + glyph + `ESC[0m` cells.
-fn ansi_line(raw: &str) -> Line<'static> {
+pub fn ansi_line(raw: &str) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut fg: Option<ratatui::style::Color> = None;
     let mut bg: Option<ratatui::style::Color> = None;
@@ -103,13 +103,21 @@ fn ansi_line(raw: &str) -> Line<'static> {
     while let Some(start) = rest.find('\x1b') {
         let (before, after) = rest.split_at(start);
         if !before.is_empty() {
+            // The glyphs before the next escape must survive into the span.
+            text.push_str(before);
             spans.push(make_span(&mut text, fg, bg));
         }
         rest = &after[1..];
         if !rest.starts_with('[') {
-            continue;
+            text.push_str(rest);
+            spans.push(make_span(&mut text, fg, bg));
+            break;
         }
-        let Some(end) = rest.find('m') else { break };
+        let Some(end) = rest.find('m') else {
+            text.push_str(rest);
+            spans.push(make_span(&mut text, fg, bg));
+            break;
+        };
         let params = &rest[1..end];
         rest = &rest[end + 1..];
         if params == "0" {
@@ -120,6 +128,7 @@ fn ansi_line(raw: &str) -> Line<'static> {
         }
     }
     if !rest.is_empty() {
+        text.push_str(rest);
         spans.push(make_span(&mut text, fg, bg));
     }
     Line::from(spans)

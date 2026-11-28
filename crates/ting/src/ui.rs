@@ -1,6 +1,6 @@
 //! Terminal UI: splash (A) + player (B) layouts, input, art integration.
 #![allow(non_snake_case)]
-mod art;
+pub mod art;
 pub mod desktop_pill;
 mod detail;
 mod motif;
