@@ -155,10 +155,6 @@ fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     draw_progress(f, app, split[1]);
 }
 
-const BRAILLE: &[char] = &[
-    '⣿', '⣾', '⣷', '⣶', '⣴', '⣦', '⣤', '⠿', '⠾', '⠷', '⠶', '⠴', '⠲', '⠰', '⠠', '⠐', '⠄', '⠂', '⠁',
-    ' ',
-];
 
 fn draw_progress(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();

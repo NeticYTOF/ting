@@ -73,6 +73,9 @@ pub struct App {
     pub settings_prompt: Option<String>,
     pub sleep_deadline: Option<std::time::Instant>,
     pub scrobbles: ting_core::ScrobbleLog,
+    pub device_list: Vec<String>,
+    pub device_sel: usize,
+    pub device_chooser_open: bool,
 }
 
 /// Tiny state machine for the "add to playlist" chooser.
@@ -105,7 +108,7 @@ pub async fn run() -> Result<(), String> {
 
     let (audio_cmd_tx, audio_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     let (status_tx, status_rx) = tokio::sync::watch::channel(AudioStatus::default());
-    let (fetch_cmd_tx, mut fetch_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (fetch_cmd_tx, fetch_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     let (fetch_event_tx, fetch_event_rx) = tokio::sync::mpsc::unbounded_channel();
     let library = Arc::new(parking_lot::RwLock::new(initial_lib));
 
@@ -200,6 +203,9 @@ pub async fn run() -> Result<(), String> {
             settings_prompt: None,
             sleep_deadline: None,
             scrobbles: ting_core::ScrobbleLog::load(),
+            device_list: Vec::new(),
+            device_sel: 0,
+            device_chooser_open: false,
         },
     )
     .await;

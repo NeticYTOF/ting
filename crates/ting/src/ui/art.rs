@@ -1,6 +1,6 @@
 //! Album-art panel: ting calls the configured art CLI (default: ting-art)
 //! and caches its output lines, refreshing whenever the track changes.
-use crate::ui::{ACCENT, BG, DIM};
+use crate::ui::{ACCENT, DIM};
 
 use crate::app::App;
 use parking_lot::RwLock;
@@ -187,11 +187,3 @@ impl ArtDims {
     }
 }
 
-trait ArtStateExt {
-    fn clone_art(&self) -> Arc<ArtState>;
-}
-impl ArtStateExt for App {
-    fn clone_art(&self) -> Arc<ArtState> {
-        self.art_state.clone()
-    }
-}

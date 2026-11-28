@@ -176,3 +176,51 @@ fn overlay_rect(r: Rect, w: u16, h: u16) -> Rect {
     let y = r.y + (r.height.saturating_sub(h)) / 4;
     Rect::new(x, y, w, h)
 }
+
+/// Pick an output device; Enter switches, Esc closes.
+pub fn draw_device_chooser(f: &mut ratatui::Frame, app: &mut App) {
+    let area = overlay_rect(f.area(), 58.min(f.area().width), 16);
+    if app.device_list.is_empty() {
+        app.device_list = crate::audio::output_devices();
+    }
+    if app.device_sel >= app.device_list.len() {
+        app.device_sel = app.device_list.len().saturating_sub(1);
+    }
+    let mut lines = vec![Line::from(Span::styled(
+        "Play through which device?",
+        Style::new().fg(DIM()),
+    ))];
+    if app.device_list.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "  No output devices found.",
+            Style::new().fg(DIM()),
+        )));
+    }
+    for (i, name) in app.device_list.iter().enumerate() {
+        let selected = i == app.device_sel;
+        let style = if selected {
+            Style::new()
+                .fg(ratatui::style::Color::Black)
+                .bg(ACCENT())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(ratatui::style::Color::Gray)
+        };
+        lines.push(Line::from(Span::styled(
+            format!("{}{}", if selected { "▶ " } else { "  " }, name),
+            style,
+        )));
+    }
+    lines.push(Line::from(Span::styled(
+        " ↑↓ choose · ENTER switch · Esc close",
+        Style::new().fg(DIM()),
+    )));
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT()))
+        .title(" Output device ")
+        .style(Style::new().bg(ratatui::style::Color::Rgb(24, 26, 38)));
+    f.render_widget(Clear, area);
+    f.render_widget(Paragraph::new(lines).block(block), area);
+}

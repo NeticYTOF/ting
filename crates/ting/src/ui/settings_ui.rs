@@ -1,6 +1,6 @@
 //! Settings screen: keyboard-driven rows for the few things users change.
 //! Every change saves immediately; Esc goes back.
-use crate::ui::{ACCENT, BG, DIM};
+use crate::ui::{ACCENT, DIM};
 
 use crate::app::App;
 use crate::ui::motif;

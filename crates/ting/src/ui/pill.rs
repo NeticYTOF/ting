@@ -1,7 +1,7 @@
 //! Mini pill mode: a collapsed one-line player parked in a screen corner.
 //! True-black background, tiny cover glyphs at one end, a live spectrum
 //! strip in the middle, inline controls. The corner choice persists.
-use crate::ui::{ACCENT, BG, DIM};
+use crate::ui::{ACCENT, DIM};
 
 use crate::app::App;
 use ratatui::layout::Rect;
@@ -27,15 +27,6 @@ pub fn pill_rect(screen: Rect, corner: &str) -> Rect {
     Rect::new(x, y, w, h)
 }
 
-/// Cycle corner clockwise: tl -> tr -> br -> bl -> tl.
-pub fn next_corner(current: &str) -> &'static str {
-    match current {
-        "top-left" => "top-right",
-        "top-right" => "bottom-right",
-        "bottom-right" => "bottom-left",
-        _ => "top-left",
-    }
-}
 
 pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let screen = f.area();

@@ -2,7 +2,6 @@
 //! and streams progress events into the UI.
 
 use crate::app::App;
-use std::process::Stdio;
 use ting_core::Track;
 
 pub enum FetchCommand {

@@ -60,6 +60,8 @@ pub enum AudioCommand {
     SetCrossfade(u32),
     /// Auto-pause at this UNIX ms timestamp (0 = off).
     SetSleep(u64),
+    /// Switch output device by name; rebuild the stream on next tick.
+    SetDevice(Option<String>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -101,6 +103,8 @@ struct Shared {
     crossfade_secs: AtomicU32,
     /// UNIX milliseconds when playback should auto-pause (0 = off).
     sleep_at_ms: AtomicU64,
+    device_name: Mutex<Option<String>>,
+    rebuild: AtomicBool,
     ring: Mutex<Vec<f32>>,
 }
 
@@ -139,6 +143,8 @@ pub async fn engine_loop(
         clock: AtomicBool::new(false),
         crossfade_secs: AtomicU32::new(0),
         sleep_at_ms: AtomicU64::new(0),
+        device_name: Mutex::new(None),
+        rebuild: AtomicBool::new(false),
         ring: Mutex::new(Vec::with_capacity(RING_FRAMES * 2)),
     });
 
@@ -237,12 +243,11 @@ fn spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
 fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
     // Try a real output stream; if the machine has none, keep running on a
     // software clock so the app still plays, seeks and advances tracks.
-    let stream = open_stream(&shared).ok();
+    let mut stream = open_stream(&shared).ok();
     if stream.is_none() {
         eprintln!("ting audio: no output device; using silent clock");
         shared.clock.store(true, Ordering::Relaxed);
     }
-    let _guard = stream;
     let mut last_tick = std::time::Instant::now();
     loop {
         match msg_rx.recv_timeout(std::time::Duration::from_millis(40)) {
@@ -250,6 +255,20 @@ fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
             Ok(Msg::Cmd(cmd)) => apply_cmd(&shared, cmd),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        // Device switch: rebuild the stream, keep position and queue.
+        if shared.rebuild.swap(false, Ordering::Relaxed) {
+            drop(stream.take());
+            match open_stream(&shared) {
+                Ok(s) => {
+                    stream = Some(s);
+                    shared.clock.store(false, Ordering::Relaxed);
+                }
+                Err(e) => {
+                    eprintln!("ting audio: device switch failed: {e}");
+                    shared.clock.store(true, Ordering::Relaxed);
+                }
+            }
         }
         // Sleep timer: auto-pause once, then clear.
         let deadline_ms = shared.sleep_at_ms.load(Ordering::Relaxed);
@@ -374,6 +393,12 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
         AudioCommand::SetSleep(at_ms) => {
             shared.sleep_at_ms.store(at_ms, Ordering::Relaxed);
         }
+        AudioCommand::SetDevice(name) => {
+            if *shared.device_name.lock() != name {
+                *shared.device_name.lock() = name;
+                shared.rebuild.store(true, Ordering::Relaxed);
+            }
+        }
     }
 }
 
@@ -468,9 +493,17 @@ fn preload_next(shared: &Arc<Shared>) {
 fn open_stream(shared: &Arc<Shared>) -> Result<cpal::Stream, String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
-    let device = host
-        .default_output_device()
-        .ok_or("no audio output device found")?;
+    let wanted = shared.device_name.lock().clone();
+    let device = match wanted {
+        Some(name) => host
+            .output_devices()
+            .map_err(|e| format!("enumerate: {e}"))?
+            .find(|d| d.name().map(|n| n == name).unwrap_or(false))
+            .ok_or_else(|| format!("device not found: {name}"))?,
+        None => host
+            .default_output_device()
+            .ok_or("no audio output device found")?,
+    };
     let cfg = device
         .default_output_config()
         .map_err(|e| format!("audio config: {e}"))?;
@@ -497,7 +530,7 @@ fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
     let cur = shared.cur.lock();
     let playing = shared.playing.load(Ordering::Relaxed);
     let samples = cur.as_ref().map(|l| l.samples.clone());
-    let cur_frames = cur.as_ref().map(|l| l.samples.len() / 2).unwrap_or(0);
+    let _cur_frames = cur.as_ref().map(|l| l.samples.len() / 2).unwrap_or(0);
     let cur_rate = cur.as_ref().map(|l| l.rate).unwrap_or(48_000);
     drop(cur);
     // Crossfade source: the preloaded next track, when enabled.
@@ -631,4 +664,13 @@ pub async fn play(app: &App, track: Track) {
 
 pub async fn queue_track(app: &App, track: Track) {
     let _ = app.audio_cmd.send(AudioCommand::AddToQueue(track));
+}
+
+/// Names of every output device on the default host.
+pub fn output_devices() -> Vec<String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    cpal::default_host()
+        .output_devices()
+        .map(|iter| iter.filter_map(|d| d.name().ok()).collect())
+        .unwrap_or_default()
 }

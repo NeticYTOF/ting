@@ -100,7 +100,7 @@ mod platform {
     use windows::Win32::Graphics::Gdi::InvalidateRect;
     use windows::Win32::Graphics::Gdi::{
         BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, EndPaint, FillRect, SelectObject,
-        SetBkColor, SetTextColor, TextOutW, HGDIOBJ, PAINTSTRUCT,
+        SetBkColor, SetTextColor, TextOutW, HGDIOBJ,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -119,7 +119,6 @@ mod platform {
     #[derive(Clone)]
     struct HostRefs {
         state: Arc<parking_lot::RwLock<PillState>>,
-        hwnd_addr: isize,
     }
     unsafe impl Send for HostRefs {}
 
@@ -157,8 +156,7 @@ mod platform {
             .map_err(|e| format!("create window: {e}"))?;
             let _ = HOST.set(HostRefs {
                 state: state.clone(),
-                hwnd_addr: hwnd.0 as isize,
-            });
+                    });
             let _ = SetTimer(hwnd, 1, 100, None);
             park(hwnd);
             let mut msg = MSG::default();

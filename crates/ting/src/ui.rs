@@ -1,4 +1,5 @@
 //! Terminal UI: splash (A) + player (B) layouts, input, art integration.
+#![allow(non_snake_case)]
 mod art;
 pub mod desktop_pill;
 mod motif;
@@ -101,6 +102,9 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     }
     if app.search_open {
         overlays::draw_search(f, app);
+    }
+    if app.device_chooser_open {
+        overlays::draw_device_chooser(f, app);
     }
     if app.playlist_prompt.is_some() {
         playlists_ui::draw(f, app);
@@ -318,6 +322,26 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     }
     if app.view == View::Settings {
         handle_settings_key(app, key).await;
+        return;
+    }
+    if app.device_chooser_open {
+        match key.code {
+            KeyCode::Esc => app.device_chooser_open = false,
+            KeyCode::Up => app.device_sel = app.device_sel.saturating_sub(1),
+            KeyCode::Down => app.device_sel += 1,
+            KeyCode::Enter => {
+                app.device_chooser_open = false;
+                if let Some(name) = app.device_list.get(app.device_sel).cloned() {
+                    let _ = app
+                        .audio_cmd
+                        .send(crate::audio::AudioCommand::SetDevice(Some(name.clone())));
+                    // Remember it; the engine rebuilds the stream on next tick.
+                    app.toast =
+                        Some((format!("Playing through {name}"), std::time::Instant::now()));
+                }
+            }
+            _ => {}
+        }
         return;
     }
     if app.playlist_prompt.is_some() {
@@ -579,6 +603,11 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.settings.theme = next.name.to_string();
             let _ = app.settings.save();
             app.toast = Some((format!("theme: {}", next.name), std::time::Instant::now()));
+        }
+        KeyCode::Char('d') => {
+            app.device_list = crate::audio::output_devices();
+            app.device_sel = 0;
+            app.device_chooser_open = true;
         }
         KeyCode::Char('t') => {
             // Cycle sleep timer off → 15 → 30 → 60 → 90 minutes.

@@ -1,6 +1,6 @@
 //! Playlist prompt: name a new playlist or add a track to an existing one.
 //! One overlay handles create / rename text entry and target choosing.
-use crate::ui::{ACCENT, BG, DIM};
+use crate::ui::{ACCENT, DIM};
 
 use crate::app::{App, PlaylistPrompt};
 use crate::fuzzy::fuzzy_filter;
