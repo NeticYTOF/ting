@@ -2,6 +2,7 @@
 mod art;
 pub mod desktop_pill;
 mod motif;
+pub mod overlays;
 mod pill;
 mod player;
 pub mod splash;
@@ -68,6 +69,12 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         View::Player => player::draw(f, app),
         View::Visualizers => splash::draw_visualizers(f, app),
         View::Streaming => splash::draw_streaming(f, app),
+    }
+    if app.palette_open {
+        overlays::draw_palette(f, app);
+    }
+    if app.search_open {
+        overlays::draw_search(f, app);
     }
     if let Some((msg, at)) = &app.toast {
         if at.elapsed() < std::time::Duration::from_secs(4) {
@@ -140,7 +147,12 @@ fn draw_help(f: &mut ratatui::Frame) {
         hint("s      ", "shuffle the queue"),
         hint("TAB    ", "switch Now Playing / Lyrics / Queue"),
         hint("+ / -  ", "volume up / down"),
-        hint("v      ", "toggle visualizer"),
+        hint("0      ", "mute / unmute"),
+        hint("c      ", "cycle visualizer kind"),
+        hint("e      ", "repeat: off / one / all"),
+        hint("/      ", "instant search"),
+        hint("Ctrl P ", "command palette"),
+        hint("m      ", "mini pill · M desktop pill"),
         hint("F      ", "fetch music from a link"),
         hint("R      ", "rescan your library"),
         hint("?      ", "show this help"),
@@ -186,6 +198,76 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         }
         return;
     }
+    if app.palette_open {
+        match key.code {
+            KeyCode::Esc => {
+                app.palette_open = false;
+                app.palette_query.clear();
+                app.palette_sel = 0;
+            }
+            KeyCode::Enter => {
+                let idx = overlays::action_matches(&app.palette_query, usize::MAX)
+                    .get(app.palette_sel)
+                    .copied();
+                app.palette_open = false;
+                app.palette_query.clear();
+                app.palette_sel = 0;
+                if let Some(action) = idx.map(|i| overlays::ACTIONS[i]) {
+                    run_action(app, action).await;
+                }
+            }
+            KeyCode::Up => app.palette_sel = app.palette_sel.saturating_sub(1),
+            KeyCode::Down => app.palette_sel += 1,
+            KeyCode::Backspace => {
+                app.palette_query.pop();
+                app.palette_sel = 0;
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                app.palette_query.push(c);
+                app.palette_sel = 0;
+            }
+            _ => {}
+        }
+        return;
+    }
+    if app.search_open {
+        match key.code {
+            KeyCode::Esc => {
+                app.search_open = false;
+                app.search_query.clear();
+                app.search_sel = 0;
+                app.search_results.clear();
+            }
+            KeyCode::Enter => {
+                let pick = app.search_results.get(app.search_sel).cloned();
+                app.search_open = false;
+                app.search_query.clear();
+                app.search_sel = 0;
+                if let Some(t) = pick {
+                    crate::audio::play(app, t).await;
+                    app.view = View::Player;
+                }
+            }
+            KeyCode::Char('a') if key.modifiers.is_empty() => {
+                if let Some(t) = app.search_results.get(app.search_sel).cloned() {
+                    crate::audio::queue_track(app, t).await;
+                    app.toast = Some(("Added to queue".into(), std::time::Instant::now()));
+                }
+            }
+            KeyCode::Up => app.search_sel = app.search_sel.saturating_sub(1),
+            KeyCode::Down => app.search_sel += 1,
+            KeyCode::Backspace => {
+                app.search_query.pop();
+                app.search_sel = 0;
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                app.search_query.push(c);
+                app.search_sel = 0;
+            }
+            _ => {}
+        }
+        return;
+    }
     if app.show_fetch_prompt {
         match key.code {
             KeyCode::Esc => {
@@ -222,6 +304,26 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             app.should_quit = true
+        }
+        KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            app.palette_open = true;
+            app.palette_query.clear();
+            app.palette_sel = 0;
+        }
+        KeyCode::Char('/') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            app.search_open = true;
+            app.search_query.clear();
+            app.search_sel = 0;
+        }
+        KeyCode::Char(';') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            app.palette_open = true;
+            app.palette_query.clear();
+            app.palette_sel = 0;
+        }
+        KeyCode::Char('i') if key.modifiers.is_empty() => {
+            app.palette_open = true;
+            app.palette_query.clear();
+            app.palette_sel = 0;
         }
         KeyCode::Char('q') if key.modifiers.is_empty() => {
             if app.view == View::Splash
@@ -267,22 +369,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.show_fetch_prompt = true;
             app.focused_list = FocusList::FetchPrompt;
         }
-        KeyCode::Char('r') | KeyCode::Char('R') => {
-            let lib = app.library.clone();
-            let dirs = app.settings.music_dirs.clone();
-            app.toast = Some(("Rescanning library...".into(), std::time::Instant::now()));
-            tokio::task::spawn_blocking(move || {
-                let scanned = crate::library::scan(&dirs);
-                let mut guard = lib.write();
-                let keep = std::mem::take(&mut *guard);
-                *guard = scanned;
-                guard
-                    .tracks
-                    .extend(keep.tracks.into_iter().filter(|t| !t.is_local()));
-                guard.bump();
-                crate::library::save_cache(&guard);
-            });
-        }
+        KeyCode::Char('r') | KeyCode::Char('R') => rescan_library(app),
         KeyCode::Char('v') | KeyCode::Char('V') => {
             if app.view == View::Visualizers {
                 app.view = View::Player;
@@ -418,4 +505,78 @@ pub fn sync_desktop_pill(app: &App) {
         .unwrap_or_default();
     pill.playing = status.playing;
     pill.spectrum = status.spectrum;
+}
+
+/// Execute a palette action by its stable label.
+async fn run_action(app: &mut App, action: &str) {
+    match action {
+        "Play / pause" => crate::audio::toggle(app).await,
+        "Next track" => crate::audio::skip(app).await,
+        "Previous track" => crate::audio::prev(app).await,
+        "Shuffle queue" => {
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::Shuffle);
+        }
+        "Repeat: cycle off / one / all" => {
+            let next = app.audio_status.borrow().repeat.next();
+            let _ = app
+                .audio_cmd
+                .send(crate::audio::AudioCommand::SetRepeat(next));
+            app.repeat = next;
+        }
+        "Mute / unmute" => {
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::ToggleMute);
+        }
+        "Volume up" => adjust_volume(app, 0.1).await,
+        "Volume down" => adjust_volume(app, -0.1).await,
+        "Open player" => app.view = View::Player,
+        "Open visualizers" => app.view = View::Visualizers,
+        "Open streaming" => app.view = View::Streaming,
+        "Toggle spectrum strip" => app.show_visualizer = !app.show_visualizer,
+        "Cycle visualizer" => app.visualizer = app.visualizer.next(),
+        "Mini pill mode" => app.pill_mode = true,
+        "Desktop pill window" => {
+            if !app.desktop_pill_on {
+                desktop_pill::spawn(app.desktop_pill.clone());
+            }
+            app.desktop_pill_on = !app.desktop_pill_on;
+        }
+        "Fetch a link" => {
+            app.show_fetch_prompt = true;
+            app.focused_list = FocusList::FetchPrompt;
+        }
+        "Rescan library" => rescan_library(app),
+        "Queue panel" => {
+            app.view = View::Player;
+            app.tab = Tab::Queue;
+        }
+        "Lyrics view" => {
+            app.view = View::Player;
+            app.tab = Tab::Lyrics;
+        }
+        "Now playing" => {
+            app.view = View::Player;
+            app.tab = Tab::NowPlaying;
+        }
+        "Help" => app.show_help = true,
+        "Back to home" => app.view = View::Splash,
+        "Quit" => app.should_quit = true,
+        _ => {}
+    }
+}
+
+fn rescan_library(app: &mut App) {
+    let lib = app.library.clone();
+    let dirs = app.settings.music_dirs.clone();
+    app.toast = Some(("Rescanning library...".into(), std::time::Instant::now()));
+    tokio::task::spawn_blocking(move || {
+        let scanned = crate::library::scan(&dirs);
+        let mut guard = lib.write();
+        let keep = std::mem::take(&mut *guard);
+        *guard = scanned;
+        guard
+            .tracks
+            .extend(keep.tracks.into_iter().filter(|t| !t.is_local()));
+        guard.bump();
+        crate::library::save_cache(&guard);
+    });
 }
