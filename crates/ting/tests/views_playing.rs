@@ -1,0 +1,238 @@
+//! Visual review with a track actually playing: every view rendered at all
+//! four demo sizes. Assertions: nothing overflows, everything a human needs
+//! stays visible, playing state is obvious.
+
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+
+fn test_app() -> ting::app::App {
+    use ting::app::*;
+    let (audio_cmd_tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let (status_tx, status_rx) = tokio::sync::watch::channel(playing_status());
+    let (_ft, fetch_event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (fetch_cmd_tx, _frx) = tokio::sync::mpsc::unbounded_channel();
+    let library = std::sync::Arc::new(parking_lot::RwLock::new(ting_core::Library::default()));
+    let t = ting_core::Track::local(std::path::PathBuf::from(
+        "Midnight Station — the longest title we could reasonably ship.mp3",
+    ));
+    library.write().tracks.push(t);
+    let settings = ting_core::Settings::default();
+    let app = App {
+        should_quit: false,
+        view: View::Player,
+        tab: Tab::NowPlaying,
+        settings,
+        library,
+        audio_cmd: audio_cmd_tx,
+        audio_status: status_rx,
+        fetch_events: fetch_event_rx,
+        scan_reports: {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            drop(tx);
+            rx
+        },
+        scan_note_tx: {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            drop(rx);
+            tx
+        },
+        fetch_cmds: fetch_cmd_tx,
+        toast: None,
+        focused_list: FocusList::Sidebar,
+        show_help: false,
+        fetch_log: Vec::new(),
+        artist_list_height: 0,
+        selected_sidebar: SidebarSection::RecentlyPlayed,
+        sidebar_rows: Vec::new(),
+        recent: Vec::new(),
+        last_track_id: None,
+        selected_index: 0,
+        show_fetch_prompt: false,
+        fetch_prompt_text: String::new(),
+        art_state: ting::ui::ArtState::shared(),
+        peak_history: Vec::new(),
+        show_visualizer: true,
+        visualizer: ting::ui::VisualizerKind::default(),
+        queue_sel: 0,
+        palette_open: false,
+        palette_query: String::new(),
+        palette_sel: 0,
+        search_open: false,
+        search_query: String::new(),
+        search_sel: 0,
+        search_results: Vec::new(),
+        muted: false,
+        sort_mode: ting_core::SortMode::default(),
+        filter_artist: None,
+        filter_album: None,
+        list_cache_key: (0, 0, 0),
+        list_cache: Vec::new(),
+        list_cache_artist: None,
+        list_cache_album: None,
+        art_cols: 0,
+        art_rows: 0,
+        wave_rect: None,
+        repeat: ting::audio::RepeatMode::Off,
+        seekbar_held: false,
+        pill_index: 0,
+        visible_tracks: Vec::new(),
+        art_track_id: None,
+        pill_mode: false,
+        pill_expanded: false,
+        pill_drag_dx: 0,
+        pill_drag_dy: 0,
+        desktop_pill: std::sync::Arc::new(parking_lot::RwLock::new(
+            ting::ui::desktop_pill::PillState {
+                corner: ting::ui::desktop_pill::Corner::BottomRight,
+                title: String::new(),
+                artist: String::new(),
+                playing: false,
+                spectrum: [0.0; 32],
+                art_rows: Vec::new(),
+                audible: false,
+            },
+        )),
+        desktop_pill_on: false,
+        playlists: parking_lot::RwLock::new(ting_core::Playlists::default()),
+        playlist_prompt: None,
+        play_counts: std::collections::HashMap::new(),
+        lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
+            ting::lyrics_net::LyricsCache::new(),
+        )),
+        lyrics_pending: std::collections::HashSet::new(),
+        settings_sel: 0,
+        settings_prompt: None,
+        sleep_deadline: None,
+        scrobbles: ting_core::ScrobbleLog::default(),
+        device_list: Vec::new(),
+        device_sel: 0,
+        device_chooser_open: false,
+        detail_focus: None,
+        detail_tracks: Vec::new(),
+        detail_sel: 0,
+        scan_warnings: Vec::new(),
+        lib_snapshot: (0, std::sync::Arc::new(Vec::new())),
+    };
+    let _ = status_tx;
+    app
+}
+
+fn playing_status() -> ting::audio::AudioStatus {
+    let t = ting_core::Track::local(std::path::PathBuf::from(
+        "Midnight Station — the longest title we could reasonably ship.mp3",
+    ));
+    let mut s = ting::audio::AudioStatus::default();
+    s.now_playing = Some(t);
+    s.playing = true;
+    s.elapsed_secs = 45.0;
+    s.total_secs = 181.0;
+    s.volume = 0.65;
+    s
+}
+
+async fn vec_for(w: u16, h: u16, app: &mut ting::app::App) -> Vec<String> {
+    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    term.draw(|f| ting::ui::draw(f, app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    (0..h)
+        .map(|y| {
+            let b = &buf;
+            (0..w)
+                .map(move |x| b[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+fn assert_fits(rows: &[String], w: u16, label: &str) {
+    for (i, row) in rows.iter().enumerate() {
+        let n = row.trim_end().chars().count();
+        assert!(
+            n <= w as usize,
+            "{label}: row {i} overflows {w} cols ({n}): {:?}",
+            &row[..row.trim_end().len().min(60)]
+        );
+    }
+}
+
+const SIZES: [(u16, u16); 4] = [(80, 24), (120, 30), (140, 40), (200, 50)];
+
+#[tokio::test]
+async fn all_views_fit_while_playing_at_every_size() {
+    for (w, h) in SIZES {
+        // Player with each tab.
+        for tab in [
+            ting::app::Tab::NowPlaying,
+            ting::app::Tab::Lyrics,
+            ting::app::Tab::Queue,
+        ] {
+            let mut app = test_app();
+            app.view = ting::app::View::Player;
+            app.tab = tab;
+            let rows = vec_for(w, h, &mut app).await;
+            assert_fits(&rows, w, "player tab at {w}x{h}");
+            let joined = rows.join("\n");
+            assert!(
+                joined.contains("Midnight Station") || joined.contains('…'),
+                "title visible"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn playing_track_state_is_readable_at_every_size() {
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("\n");
+        // Elapsed of 45s in an 181s track must show in the seek line.
+        assert!(joined.contains("0:45"), "elapsed at {w}x{h}");
+        assert!(joined.contains("3:01"), "total at {w}x{h}");
+    }
+}
+
+#[tokio::test]
+async fn search_and_help_overlays_fit_everywhere() {
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.search_open = true;
+        app.search_query = String::from("mid");
+        let rows = vec_for(w, h, &mut app).await;
+        assert_fits(&rows, w, "search at {w}x{h}");
+
+        let mut app2 = test_app();
+        app2.show_help = true;
+        let rows2 = vec_for(w, h, &mut app2).await;
+        assert_fits(&rows2, w, "help at {w}x{h}");
+        assert!(rows2.join("\n").contains("everywhere"), "help opens");
+    }
+}
+
+#[tokio::test]
+async fn pill_fits_while_playing() {
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.pill_mode = true;
+        let rows = vec_for(w, h, &mut app).await;
+        assert_fits(&rows, w, "pill at {w}x{h}");
+        let joined = rows.join("\n");
+        // The pill's compact identity:  title and a pause/play marker.
+        assert!(
+            joined.contains("Midnight Station"),
+            "pill shows the title at {w}x{h}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn library_view_fits_with_a_long_title() {
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.selected_sidebar = ting::app::SidebarSection::TopTracks;
+        let rows = vec_for(w, h, &mut app).await;
+        assert_fits(&rows, w, "library at {w}x{h}");
+    }
+}

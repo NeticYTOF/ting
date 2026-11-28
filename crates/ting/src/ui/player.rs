@@ -323,23 +323,32 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         Tab::NowPlaying => {
             if let Some(t) = &status.now_playing {
                 let w = rows[1].width as usize;
-                vec![
-                    // Title, breathing room, aligned metadata block.
+                let h = rows[1].height as usize;
+                // The seek bar is the one line every terminal must show.
+                // Metadata stays while it fits; the dotted rule is the
+                // first thing to go on short screens.
+                let mut lines = vec![
                     Line::from(Span::styled(
                         t.title.clone(),
                         Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                     )),
                     flourish_line(t.id.as_str(), w),
-                    Line::from(""),
-                    Line::from(vec![
+                ];
+                if h >= 7 {
+                    lines.push(Line::from(""));
+                    lines.push(Line::from(vec![
                         Span::styled("   artist ", Style::new().fg(DIM())),
                         Span::styled(t.artist.clone(), Style::new().fg(Color::Gray)),
-                    ]),
-                    Line::from(vec![
+                    ]));
+                }
+                if h >= 8 {
+                    lines.push(Line::from(vec![
                         Span::styled("   album  ", Style::new().fg(DIM())),
                         Span::styled(t.album.clone(), Style::new().fg(Color::Gray)),
-                    ]),
-                    Line::from(vec![
+                    ]));
+                }
+                if h >= 9 {
+                    lines.push(Line::from(vec![
                         Span::styled("   eq     ", Style::new().fg(DIM())),
                         Span::styled(app.settings.eq.clone(), Style::new().fg(Color::Gray)),
                         Span::styled(" · theme ", Style::new().fg(DIM())),
@@ -347,9 +356,10 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                             crate::ui::THEME.read().name.to_string(),
                             Style::new().fg(Color::Gray),
                         ),
-                    ]),
-                    Line::from(""),
-                    Line::from(vec![
+                    ]));
+                }
+                if h >= 10 {
+                    lines.push(Line::from(vec![
                         Span::styled("   sound  ", Style::new().fg(DIM())),
                         Span::styled(
                             if status.audible {
@@ -363,13 +373,17 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                                 ACCENT()
                             }),
                         ),
-                    ]),
-                    Line::from(Span::styled(
+                    ]));
+                }
+                if h >= 6 {
+                    lines.push(Line::from(""));
+                    lines.push(Line::from(Span::styled(
                         "·".repeat(w.saturating_sub(2)),
                         Style::new().fg(DIM()),
-                    )),
-                    seekbar_line(&status, w, app.muted),
-                ]
+                    )));
+                }
+                lines.push(seekbar_line(&status, w, app.muted));
+                lines
             } else {
                 let w = rows[1].width as usize;
                 // A tight, centered welcome — no stray gaps, sized to the
