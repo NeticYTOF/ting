@@ -2,37 +2,41 @@
 
 ## Done
 - Public GitHub repo: https://github.com/NeticYTOF/ting (all commits authored as NeticYTOF).
-- Rust workspace: `ting-core` (paths, settings, library model/cache), `ting` (TUI + engine),
-  `ting-art` (pluggable cover-art CLI). Compiles clean; engine + decode tests green.
-- Library: recursive scan of music folders, tag metadata, JSON cache, rescan key (R),
-  empty-list fallback so a fresh library is still fully playable.
-- Audio engine: symphonia decode -> 48 kHz stereo resample -> cpal output; play/pause/
-  skip/prev/seek/volume/shuffle/queue/history; preload-next consumed from the queue so
-  gapless swap never drops or repeats a track; 40ms tick drives auto-advance even with
-  zero pending commands; silent-clock fallback when no output device exists so the app
-  stays fully usable headless (progress, skip, seek all verified by tests).
-- End-to-end tests: decode WAV->48k stereo with duration and peak assertions;
-  engine play->clock-advance->queue->skip->pause->freeze->seek integration test.
-- UI: glyph motif shared by every screen — splash (disc branding, block letters, catchline,
-  pills, dotted wave), player (art panel + tabs + spectrum + vim hints), visualizers and
-  streaming screens; pill selection with arrows+enter; toast + help overlay; first-run
-  friendly empty states.
-- Art: art CLI protocol renders half-block truecolor rows; ANSI SGR parsed into styled
-  spans for the panel; per-track refresh.
-- Mini pill mode: `m` collapses the whole TUI into a black one-line pill (cover glyph,
-  live idle pattern/spectrum strip, expand/corner/quit hints); `,`/`.` cycles the parked
-  corner with white flash + persistence to settings.json; desktop floating pill
-  (frameless, always-on-top, true-black, artwork glyph column, live spectrum, title)
-  toggled with `M`, parked by the same persisted corner on the primary monitor.
-
-## In progress
-- Desktop pill artwork feed: stream art rows from the art CLI into the pill state.
+- Rust workspace: `ting-core` (paths, settings, library, playlists), `ting` (TUI + engine),
+  `ting-art` (pluggable cover-art CLI). Workspace compiles clean; 11 tests green.
+- Library: recursive scan, tag metadata, JSON cache, rescan key, empty-list fallback.
+- Audio engine: symphonia decode -> 48 kHz stereo -> cpal; play/pause/skip/prev/seek/volume/
+  mute/shuffle/queue/history; queue reorder + remove commands; repeat off/one/all with
+  history refill; preload-next consumed from queue; 40ms tick drives auto-advance;
+  silent-clock fallback when no device; gapless crossfade (settings-driven 0/2/4/8 s tail
+  mix from the preloaded next track).
+- TUI: glyph motif on every screen — splash, player, visualizers, streaming; overlays
+  render on top of any view.
+- TUI depth (all committed):
+  - Synced lyrics view: LRC `[mm:ss.xx]` parsing, active-line highlight, plain fallback.
+  - Visualizer trio: spectrum bars, dotted/braille waveform, oscilloscope; `c` cycles.
+  - Instant fuzzy search `/`: live-ranked results across the library; ENTER plays, `a` queues.
+  - Command palette `;`/`i`/Ctrl-P: fuzzy action list incl. crossfade and quality setters.
+  - Queue panel: selection, `J`/`K` reorder, `x` remove, shuffle, repeat-one/all.
+  - Playlists: persisted `playlists.json`; `N` create/rename prompt, `P` add current track
+    via fuzzy chooser overlay.
+  - Volume meter `[▪▪⋅]`, mute toggle `0`, always-visible dotted wave with elapsed/total.
+  - Crossfade setting + per-source quality picker (auto/hi/balanced) via palette,
+    persisted to settings; quality flag passed to the fetch engine.
+  - Streaming view: source chips for every supported service, fetch callout,
+  - live fetch log, wave + hints.
+- Mini pill mode: in-TUI collapsed pill (`m`) with corner parking (`,`/`.`) persisted;
+  desktop always-on-top pill (`M`) with artwork glyphs, title, live spectrum.
+- Fetch integration: ratata CLI driven with quality flags; fetch log + toasts;
+  play-after-fetch when idle.
+- Art: half-block truecolor renderer CLI; ANSI SGR parsed into styled spans; per-track refresh.
 
 ## Next
-- Feed real spectrum into desktop pill during playback (already wired; needs live run).
-- Play stats persistence (top tracks/artists survive restarts).
-- Settings screen: music folders, art CLI path, volume, accent, pill start.
-- Streaming polish: per-download progress events piped from the fetch output.
+- Live sweep: run every overlay and panel in a real terminal pass (palette, search,
+  queue ops, playlist prompts) and tighten focus behavior between overlays.
+- Play counts persisted (survive restarts) for Top Tracks / Top Artists.
+- Settings editor screen (music dirs, art CLI path, volume, accent).
+- Lyrics network fetch fallback when tags are missing.
 
 ## Blocked
 - Nothing.

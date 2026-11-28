@@ -39,7 +39,16 @@ that shrinks the whole app to a single line.
 | `s` | shuffle the queue |
 | `TAB` | switch Now Playing / Lyrics / Queue |
 | `+` / `-` | volume up / down |
-| `v` | toggle the spectrum strip |
+| `0` | mute / unmute |
+| `c` | cycle visualizer: spectrum / waveform / oscilloscope |
+| `e` | repeat: off / one / all |
+| `/` | instant fuzzy search |
+| `;` `i` or `Ctrl-P` | command palette |
+| `N` | create / rename a playlist |
+| `P` | add the playing track to a playlist |
+| `J` / `K` | move the selected queue row (Queue tab) |
+| `x` | remove the selected queue row (Queue tab) |
+| `v` | toggle the visualizer strip |
 | `m` | mini pill mode (in-app) |
 | `M` | floating desktop pill window |
 | `,` / `.` | park the pill in another corner |
@@ -65,8 +74,9 @@ Stored in the app data folder (e.g. `AppData/Local/ting/settings.json`):
 - `music_dirs` — folders scanned for music
 - `volume` — 0.0–1.0, restored on start
 - `art_cli` — optional path to a custom art renderer
-- `pill.corner` — remembered pill corner (`top-left`, `top-right`, …)
 - `pill.start_collapsed` — open the app already in pill mode
+- `crossfade_secs` — gapless crossfade length between tracks (0 = off)
+- `quality` — fetch quality from the palette: `auto` / `hi` / `balanced`
 
 ## Art CLI protocol
 
