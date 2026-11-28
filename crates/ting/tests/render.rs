@@ -71,6 +71,7 @@ fn test_app() -> ting::app::App {
         settings_sel: 0,
         settings_prompt: None,
         sleep_deadline: None,
+        scrobbles: ting_core::ScrobbleLog::default(),
         lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
             ting::lyrics_net::LyricsCache::new(),
         )),

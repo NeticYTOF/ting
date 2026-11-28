@@ -72,6 +72,7 @@ pub struct App {
     pub settings_sel: usize,
     pub settings_prompt: Option<String>,
     pub sleep_deadline: Option<std::time::Instant>,
+    pub scrobbles: ting_core::ScrobbleLog,
 }
 
 /// Tiny state machine for the "add to playlist" chooser.
@@ -197,6 +198,7 @@ pub async fn run() -> Result<(), String> {
             settings_sel: 0,
             settings_prompt: None,
             sleep_deadline: None,
+            scrobbles: ting_core::ScrobbleLog::load(),
         },
     )
     .await;

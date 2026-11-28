@@ -133,7 +133,23 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     Style::new().fg(if selected { Color::Black } else { DIM }),
                 ),
                 Span::styled(t.title.clone(), style),
-                Span::styled(format!("  {}", t.artist), Style::new().fg(DIM)),
+                Span::styled(
+                    match app
+                        .scrobbles
+                        .entries
+                        .iter()
+                        .rev()
+                        .find(|e| e.track_id == t.id)
+                    {
+                        Some(e) => format!(
+                            "  {} · {}",
+                            t.artist,
+                            ting_core::ScrobbleLog::relative(e.at)
+                        ),
+                        None => format!("  {}", t.artist),
+                    },
+                    Style::new().fg(DIM),
+                ),
             ]))
         })
         .collect();

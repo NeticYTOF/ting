@@ -593,6 +593,8 @@ pub fn on_status(app: &mut App, status: AudioStatus) {
             // Persist play counts so Top lists survive restarts.
             *app.play_counts.entry(t.id.clone()).or_insert(0) += 1;
             let _ = ting_core::PlayStats::save(&app.play_counts);
+            app.scrobbles.push(&t.title, &t.artist, &t.id);
+            let _ = app.scrobbles.save();
         }
     }
 }
