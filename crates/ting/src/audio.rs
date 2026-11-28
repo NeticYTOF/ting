@@ -659,6 +659,12 @@ pub fn on_status(app: &mut App, status: AudioStatus) {
             let _ = ting_core::PlayStats::save(&app.play_counts);
             app.scrobbles.push(&t.title, &t.artist, &t.id);
             let _ = app.scrobbles.save();
+            // Presence hook when the user configures one.
+            if let Some(url) = app.settings.presence_url.clone() {
+                if url.starts_with("http") {
+                    crate::presence::announce(&url, &t.title, &t.artist, &t.album);
+                }
+            }
         }
     }
 }

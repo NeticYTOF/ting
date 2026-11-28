@@ -957,25 +957,51 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
                 app.settings_prompt = None;
             }
             KeyCode::Enter => {
-                let path = std::path::PathBuf::from(text.trim());
-                let valid = path.is_dir() || text.trim().contains(".exe");
-                if valid {
-                    let is_art_row = matches!(
-                        crate::ui::settings_ui::ROWS.get(app.settings_sel),
-                        Some(crate::ui::settings_ui::Row::ArtCli)
-                    );
-                    if is_art_row {
-                        app.settings.art_cli = Some(path);
-                    } else {
-                        app.settings.music_dirs.push(path);
+                let row = crate::ui::settings_ui::ROWS
+                    .get(app.settings_sel)
+                    .copied()
+                    .unwrap_or(crate::ui::settings_ui::Row::MusicDirs);
+                match row {
+                    crate::ui::settings_ui::Row::Presence => {
+                        let url = text.trim().to_string();
+                        if url.starts_with("http") {
+                            app.settings.presence_url = Some(url);
+                            let _ = app.settings.save();
+                            app.toast =
+                                Some(("Presence hook saved".into(), std::time::Instant::now()));
+                        } else {
+                            app.toast = Some((
+                                "Presence URL must start with http".into(),
+                                std::time::Instant::now(),
+                            ));
+                        }
                     }
-                    let _ = app.settings.save();
-                    app.toast = Some(("Saved".into(), std::time::Instant::now()));
-                } else {
-                    app.toast = Some((
-                        "That folder does not exist yet".into(),
-                        std::time::Instant::now(),
-                    ));
+                    crate::ui::settings_ui::Row::ArtCli => {
+                        let path = std::path::PathBuf::from(text.trim());
+                        if path.is_file() || text.trim().contains(".exe") {
+                            app.settings.art_cli = Some(path);
+                            let _ = app.settings.save();
+                            app.toast = Some(("Saved".into(), std::time::Instant::now()));
+                        } else {
+                            app.toast = Some((
+                                "That file does not exist yet".into(),
+                                std::time::Instant::now(),
+                            ));
+                        }
+                    }
+                    _ => {
+                        let path = std::path::PathBuf::from(text.trim());
+                        if path.is_dir() {
+                            app.settings.music_dirs.push(path);
+                            let _ = app.settings.save();
+                            app.toast = Some(("Saved".into(), std::time::Instant::now()));
+                        } else {
+                            app.toast = Some((
+                                "That folder does not exist yet".into(),
+                                std::time::Instant::now(),
+                            ));
+                        }
+                    }
                 }
                 app.settings_prompt = None;
             }
@@ -1045,6 +1071,25 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
                         (q, _) => q,
                     };
                     app.settings.quality = q.to_string();
+                }
+                Row::Eq => {
+                    let cur =
+                        ting_core::eq_by_name(&app.settings.eq).unwrap_or(ting_core::EQ_PRESETS[0]);
+                    let next = if forward {
+                        cur.next()
+                    } else {
+                        ting_core::EQ_PRESETS[0]
+                    };
+                    app.settings.eq = next.name.to_string();
+                    let _ = app
+                        .audio_cmd
+                        .send(crate::audio::AudioCommand::SetEq(next.name.to_string()));
+                }
+                Row::Presence => {
+                    // Toggle off with ←; A opens the prompt to set it.
+                    if !forward {
+                        app.settings.presence_url = None;
+                    }
                 }
                 Row::PillCorner => {
                     let cur = crate::ui::desktop_pill::Corner::from_str(&app.settings.pill.corner);

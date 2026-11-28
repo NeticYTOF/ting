@@ -26,6 +26,9 @@ pub struct Settings {
     /// Equalizer preset name.
     #[serde(default = "default_eq")]
     pub eq: String,
+    /// Optional URL POSTed on every track change.
+    #[serde(default)]
+    pub presence_url: Option<String>,
 }
 
 fn default_theme() -> String {
@@ -84,6 +87,7 @@ impl Default for Settings {
             quality: "auto".into(),
             theme: "midnight".into(),
             eq: "flat".into(),
+            presence_url: None,
         }
     }
 }

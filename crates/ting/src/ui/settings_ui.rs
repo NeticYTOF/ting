@@ -18,7 +18,9 @@ pub enum Row {
     Volume,
     Crossfade,
     Quality,
+    Eq,
     PillCorner,
+    Presence,
 }
 
 pub const ROWS: &[Row] = &[
@@ -28,7 +30,9 @@ pub const ROWS: &[Row] = &[
     Row::Volume,
     Row::Crossfade,
     Row::Quality,
+    Row::Eq,
     Row::PillCorner,
+    Row::Presence,
 ];
 
 impl Row {
@@ -40,7 +44,9 @@ impl Row {
             Row::Volume => "Volume",
             Row::Crossfade => "Crossfade",
             Row::Quality => "Fetch quality",
+            Row::Eq => "Equalizer",
             Row::PillCorner => "Pill corner",
+            Row::Presence => "Presence URL",
         }
     }
 }
@@ -139,6 +145,20 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 format!(
                     "    {}  (← → cycles auto / hi / balanced)",
                     app.settings.quality
+                ),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::Eq => lines.push(Line::from(Span::styled(
+                format!("    {}  (← → cycles)", app.settings.eq),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::Presence => lines.push(Line::from(Span::styled(
+                format!(
+                    "    {}",
+                    app.settings
+                        .presence_url
+                        .as_deref()
+                        .unwrap_or("off  (A sets the URL)")
                 ),
                 Style::new().fg(Color::Gray),
             ))),
