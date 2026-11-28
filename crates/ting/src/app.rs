@@ -13,6 +13,7 @@ pub enum View {
     Streaming,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     NowPlaying,
     Lyrics,
@@ -55,6 +56,7 @@ pub struct App {
     pub muted: bool,
     pub repeat: crate::audio::RepeatMode,
     pub seekbar_held: bool,
+    pub queue_sel: usize,
     pub pill_index: usize,
     pub visible_tracks: Vec<Track>,
     pub art_track_id: Option<String>,
@@ -151,6 +153,7 @@ pub async fn run() -> Result<(), String> {
             muted: false,
             repeat: crate::audio::RepeatMode::Off,
             seekbar_held: false,
+            queue_sel: 0,
             pill_index: 0,
             visible_tracks: Vec::new(),
             art_track_id: None,

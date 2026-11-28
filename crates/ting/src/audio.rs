@@ -49,6 +49,13 @@ pub enum AudioCommand {
     Shuffle,
     ToggleMute,
     SetRepeat(RepeatMode),
+    /// Move queue row `from` to `to`.
+    QueueMove {
+        from: usize,
+        to: usize,
+    },
+    /// Remove the queue row at `index` (next slot stays untouched).
+    QueueRemove(usize),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -324,6 +331,19 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
         }
         AudioCommand::SetRepeat(mode) => {
             *shared.repeat.lock() = mode;
+        }
+        AudioCommand::QueueMove { from, to } => {
+            let mut q = shared.queue.lock();
+            if from < q.len() && to < q.len() {
+                let item = q.remove(from);
+                q.insert(to, item);
+            }
+        }
+        AudioCommand::QueueRemove(index) => {
+            let mut q = shared.queue.lock();
+            if index < q.len() {
+                q.remove(index);
+            }
         }
     }
 }

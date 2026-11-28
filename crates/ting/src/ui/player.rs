@@ -238,23 +238,48 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         }
         Tab::Queue => {
             if status.queue.is_empty() {
-                vec![Line::from(Span::styled(
-                    "Queue is empty — press A on a track to add it.",
-                    Style::new().fg(DIM),
-                ))]
+                vec![
+                    Line::from(Span::styled(
+                        "Queue is empty — press A on a track to add it.",
+                        Style::new().fg(DIM),
+                    )),
+                    Line::from(Span::styled(
+                        "  s shuffle · e repeat · J/K move · x remove",
+                        Style::new().fg(DIM),
+                    )),
+                ]
             } else {
-                status
+                let sel = app.queue_sel.min(status.queue.len().saturating_sub(1));
+                let mut rows: Vec<Line> = status
                     .queue
                     .iter()
                     .enumerate()
                     .map(|(i, t)| {
+                        let selected = i == sel;
+                        let style = if selected {
+                            Style::new()
+                                .fg(Color::Black)
+                                .bg(ACCENT)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::new().fg(Color::Gray)
+                        };
                         Line::from(vec![
-                            Span::styled(format!("{:>2}. ", i + 1), Style::new().fg(DIM)),
-                            Span::raw(t.title.clone()),
+                            Span::styled(
+                                if selected { "▶ " } else { "  " },
+                                Style::new().fg(if selected { Color::Black } else { DIM }),
+                            ),
+                            Span::styled(format!("{}. ", i + 1), style),
+                            Span::styled(t.title.clone(), style),
                             Span::styled(format!("  — {}", t.artist), Style::new().fg(DIM)),
                         ])
                     })
-                    .collect()
+                    .collect();
+                rows.push(Line::from(Span::styled(
+                    "  J/K move · x remove · s shuffle · e repeat",
+                    Style::new().fg(DIM),
+                )));
+                rows
             }
         }
     };

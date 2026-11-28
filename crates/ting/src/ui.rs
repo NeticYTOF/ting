@@ -396,6 +396,37 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 std::time::Instant::now(),
             ));
         }
+        // Queue panel: J/K move the selected row, x removes it, up/down walk.
+        KeyCode::Char('J') => {
+            let status = app.audio_status.borrow().clone();
+            if app.tab == Tab::Queue && app.queue_sel < status.queue.len().saturating_sub(1) {
+                let from = app.queue_sel;
+                let to = app.queue_sel + 1;
+                let _ = app
+                    .audio_cmd
+                    .send(crate::audio::AudioCommand::QueueMove { from, to });
+                app.queue_sel = to;
+            }
+        }
+        KeyCode::Char('K') => {
+            if app.tab == Tab::Queue && app.queue_sel > 0 {
+                let from = app.queue_sel;
+                let to = app.queue_sel - 1;
+                let _ = app
+                    .audio_cmd
+                    .send(crate::audio::AudioCommand::QueueMove { from, to });
+                app.queue_sel = to;
+            }
+        }
+        KeyCode::Char('x') => {
+            let status = app.audio_status.borrow().clone();
+            if app.tab == Tab::Queue && app.queue_sel < status.queue.len() {
+                let _ = app
+                    .audio_cmd
+                    .send(crate::audio::AudioCommand::QueueRemove(app.queue_sel));
+                app.queue_sel = app.queue_sel.min(status.queue.len().saturating_sub(1));
+            }
+        }
         KeyCode::Left if app.view == View::Splash => {
             app.pill_index = app.pill_index.saturating_sub(1);
         }
@@ -414,6 +445,15 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 },
             )
             .await;
+        }
+        KeyCode::Up if app.tab == Tab::Queue && app.view == View::Player => {
+            app.queue_sel = app.queue_sel.saturating_sub(1);
+        }
+        KeyCode::Down if app.tab == Tab::Queue && app.view == View::Player => {
+            let len = app.audio_status.borrow().queue.len();
+            if app.queue_sel + 1 < len {
+                app.queue_sel += 1;
+            }
         }
         KeyCode::Up => app.selected_index = app.selected_index.saturating_sub(1),
         KeyCode::Down => {
