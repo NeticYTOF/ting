@@ -45,6 +45,18 @@ pub const THEMES: &[Theme] = &[
         dim: (104, 92, 128),
         bg: (14, 10, 20),
     },
+    Theme {
+        name: "sakura",
+        accent: (255, 145, 190),
+        dim: (120, 98, 112),
+        bg: (16, 10, 14),
+    },
+    Theme {
+        name: "tide",
+        accent: (64, 224, 208),
+        dim: (88, 118, 124),
+        bg: (7, 12, 14),
+    },
 ];
 
 pub fn theme_by_name(name: &str) -> Option<Theme> {
