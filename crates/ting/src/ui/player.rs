@@ -207,7 +207,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     Line::from(Span::styled(t.artist.clone(), Style::new().fg(DIM))),
                     Line::from(Span::styled(t.album.clone(), Style::new().fg(DIM))),
                     Line::from(""),
-                    seekbar_line(&status, rows[1].width as usize),
+                    seekbar_line(&status, rows[1].width as usize, app.muted),
                 ]
             } else {
                 vec![
@@ -221,11 +221,9 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         }
         Tab::Lyrics => {
             if let Some(t) = &status.now_playing {
+                let elapsed = status.elapsed_secs;
                 match crate::audio::decode::lyrics_for(t) {
-                    Some(lyrics) => lyrics
-                        .lines()
-                        .map(|l| Line::from(l.to_string()))
-                        .collect::<Vec<_>>(),
+                    Some(raw) => synced_lyrics(&raw, elapsed),
                     None => vec![Line::from(Span::styled(
                         format!("No lyrics found for \"{}\".", t.title),
                         Style::new().fg(DIM),
@@ -266,7 +264,70 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     f.render_widget(Paragraph::new(body).block(block), rows[1]);
 }
 
-fn seekbar_line(status: &crate::audio::AudioStatus, width: usize) -> Line<'static> {
+/// Render lyrics with time tags: the current line is highlighted; before the
+/// first tag everything is shown plain. Plain text falls back to as-is.
+fn synced_lyrics(raw: &str, elapsed: f64) -> Vec<Line<'static>> {
+    let timed = parse_lrc(raw);
+    if timed.is_empty() {
+        return raw
+            .lines()
+            .map(|l| Line::from(Span::styled(l.to_string(), Style::new().fg(Color::Gray))))
+            .collect();
+    }
+    // Index of the active line: last tag <= elapsed.
+    let mut active = None;
+    for (i, (t, _)) in timed.iter().enumerate() {
+        if *t <= elapsed + 0.25 {
+            active = Some(i);
+        }
+    }
+    let mut out = Vec::with_capacity(timed.len() + 2);
+    out.push(Line::from(Span::styled(
+        " ♪ synced lyrics ",
+        Style::new().fg(DIM),
+    )));
+    for (i, (_, text)) in timed.iter().enumerate() {
+        let is_active = active == Some(i);
+        let style = if is_active {
+            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(Color::Rgb(120, 128, 150))
+        };
+        let marker = if is_active { " ▶ " } else { "   " };
+        out.push(Line::from(vec![
+            Span::styled(marker.to_string(), Style::new().fg(ACCENT)),
+            Span::styled(text.clone(), style),
+        ]));
+    }
+    out
+}
+
+/// Extract `(seconds, text)` pairs from `[mm:ss(.xx)]` tags, in order.
+fn parse_lrc(raw: &str) -> Vec<(f64, String)> {
+    let mut out = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix('[') else {
+            continue;
+        };
+        let Some(close) = rest.find(']') else {
+            continue;
+        };
+        let stamp = &rest[..close];
+        let text = rest[close + 1..].trim().to_string();
+        let Some((m, s)) = stamp.split_once(':') else {
+            continue;
+        };
+        let (Ok(m), Ok(s)) = (m.trim().parse::<f64>(), s.trim().parse::<f64>()) else {
+            continue;
+        };
+        out.push((m * 60.0 + s, text));
+    }
+    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
+fn seekbar_line(status: &crate::audio::AudioStatus, width: usize, muted: bool) -> Line<'static> {
     let pct = if status.total_secs > 0.0 {
         (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
     } else {
@@ -279,11 +340,24 @@ fn seekbar_line(status: &crate::audio::AudioStatus, width: usize) -> Line<'stati
         status.total_secs,
         status.elapsed_secs,
     );
+    // Visible volume meter: 8 segments, accent for on, dim for off.
+    let segs = ((status.volume * 8.0).ceil() as usize).min(8);
+    let mut meter = String::from("[");
+    for i in 0..8 {
+        meter.push(if i < segs { '▪' } else { '⋅' });
+    }
+    meter.push(']');
+    let vol_label = if muted {
+        " MUTE".to_string()
+    } else {
+        format!(" {:>3}%", (status.volume * 100.0) as u32)
+    };
     Line::from(vec![
         Span::styled(wave, Style::new().fg(ACCENT)),
+        Span::styled(format!("  {meter}{vol_label}"), Style::new().fg(DIM)),
         Span::styled(
-            format!("  vol {:>3}%", (status.volume * 100.0) as u32),
-            Style::new().fg(DIM),
+            " ⏮ ─ ● ─ ⏭".to_string(),
+            Style::new().fg(if status.playing { ACCENT } else { DIM }),
         ),
     ])
 }
@@ -293,22 +367,61 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
         return;
     }
     let status = app.audio_status.borrow().clone();
-    let mut line = String::with_capacity(area.width as usize);
-    let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    for b in status.spectrum.iter() {
-        let level = (*b * 7.0).round() as usize;
-        let ch = if status.now_playing.is_some() && status.playing {
-            blocks[level.min(7)]
-        } else {
-            '▁'
-        };
-        line.push(ch);
-        line.push(' ');
+    let kind = app.visualizer;
+    let live = status.now_playing.is_some() && status.playing;
+    let mut line = String::with_capacity(area.width as usize * 2);
+    match kind {
+        crate::ui::VisualizerKind::Spectrum => {
+            let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+            for b in status.spectrum.iter() {
+                let level = (*b * 7.0).round() as usize;
+                line.push(if live { blocks[level.min(7)] } else { '▁' });
+                line.push(' ');
+            }
+        }
+        crate::ui::VisualizerKind::Waveform => {
+            // Dotted/braille strip driven by band energy falloff.
+            for (i, b) in status.spectrum.iter().enumerate() {
+                let amp = if live { *b } else { 0.0 };
+                let dots = ['⠄', '⠆', '⠶', '⠾', '⠿', '⡿', '⣿'];
+                let level = (amp * 6.0).round() as usize;
+                let ch = dots[level.min(6)];
+                line.push(if i % 2 == 0 { ch } else { ' ' });
+            }
+        }
+        crate::ui::VisualizerKind::Oscilloscope => {
+            // Trace the mono waveform tail from the band profile.
+            let mid = area.height.saturating_sub(2).max(2) / 2;
+            let _ = mid;
+            let w = area.width.min(120) as usize;
+            for x in 0..w {
+                let t = x as f32 / w.max(1) as f32;
+                let phase = t * std::f32::consts::TAU;
+                let amp = if live {
+                    status.spectrum.iter().sum::<f32>() / status.spectrum.len() as f32
+                } else {
+                    0.0
+                };
+                let v = (amp * (phase * 3.0).sin() * 4.0).round() as i32;
+                line.push(match v {
+                    3.. => '▄',
+                    2 => '▂',
+                    1 => '▁',
+                    -1 => '▔',
+                    -2 => '▒',
+                    -3.. => '▀',
+                    _ => '─',
+                });
+            }
+        }
     }
     let block = Block::new()
         .borders(Borders::TOP)
         .border_style(Style::new().fg(DIM))
-        .title(Span::styled("SPECTRUM", Style::new().fg(DIM)));
+        .title(Span::styled(
+            format!(" {} ", kind.label()),
+            Style::new().fg(DIM),
+        ));
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(line, Style::new().fg(ACCENT)))).block(block),
         area,

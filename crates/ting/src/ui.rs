@@ -21,6 +21,32 @@ pub const ACCENT: Color = Color::Rgb(122, 162, 247);
 pub const DIM: Color = Color::Rgb(96, 104, 128);
 pub const BG: Color = Color::Rgb(18, 20, 28);
 
+/// The visualizer family shown in the strip; cycles with `c`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VisualizerKind {
+    #[default]
+    Spectrum,
+    Waveform,
+    Oscilloscope,
+}
+
+impl VisualizerKind {
+    pub fn next(self) -> Self {
+        match self {
+            VisualizerKind::Spectrum => VisualizerKind::Waveform,
+            VisualizerKind::Waveform => VisualizerKind::Oscilloscope,
+            VisualizerKind::Oscilloscope => VisualizerKind::Spectrum,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            VisualizerKind::Spectrum => "SPECTRUM",
+            VisualizerKind::Waveform => "WAVEFORM",
+            VisualizerKind::Oscilloscope => "OSCILLOSCOPE",
+        }
+    }
+}
+
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     if app.pill_mode {
         // Mini pill mode: everything else hidden behind a black screen.
@@ -215,8 +241,27 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('+') | KeyCode::Char('=') => adjust_volume(app, 0.1).await,
         KeyCode::Char('-') => adjust_volume(app, -0.1).await,
         KeyCode::Tab => app.tab = next_tab(&app.tab),
-        KeyCode::Char('s') => {
-            let _ = app.audio_cmd.send(crate::audio::AudioCommand::Shuffle);
+        KeyCode::Char('c') if key.modifiers.is_empty() => {
+            app.visualizer = app.visualizer.next();
+            app.show_visualizer = true;
+        }
+        KeyCode::Char('e') => {
+            // Cycle repeat off -> one -> all.
+            let status = app.audio_status.borrow().clone();
+            let next = status.repeat.next();
+            let _ = app
+                .audio_cmd
+                .send(crate::audio::AudioCommand::SetRepeat(next));
+            app.repeat = next;
+            app.toast = Some((
+                format!("Repeat: {}", next.label()),
+                std::time::Instant::now(),
+            ));
+        }
+        KeyCode::Char('0') => {
+            let status = app.audio_status.borrow().clone();
+            app.muted = !status.muted;
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::ToggleMute);
         }
         KeyCode::Char('f') | KeyCode::Char('F') => {
             app.show_fetch_prompt = true;

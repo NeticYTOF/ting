@@ -12,6 +12,31 @@ use ting_core::Track;
 
 const RING_FRAMES: usize = 8192;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RepeatMode {
+    #[default]
+    Off,
+    One,
+    All,
+}
+
+impl RepeatMode {
+    pub fn next(self) -> Self {
+        match self {
+            RepeatMode::Off => RepeatMode::One,
+            RepeatMode::One => RepeatMode::All,
+            RepeatMode::All => RepeatMode::Off,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            RepeatMode::Off => "off",
+            RepeatMode::One => "repeat one",
+            RepeatMode::All => "repeat all",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum AudioCommand {
     Play(Track),
@@ -22,6 +47,8 @@ pub enum AudioCommand {
     SetVolume(f32),
     AddToQueue(Track),
     Shuffle,
+    ToggleMute,
+    SetRepeat(RepeatMode),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -31,10 +58,12 @@ pub struct AudioStatus {
     pub elapsed_secs: f64,
     pub total_secs: f64,
     pub volume: f32,
+    pub muted: bool,
     pub queue: Vec<Track>,
     pub history: Vec<Track>,
     pub spectrum: [f32; 32],
     pub shuffle: bool,
+    pub repeat: RepeatMode,
 }
 
 pub struct LoadedTrack {
@@ -51,8 +80,10 @@ struct Shared {
     history: Mutex<Vec<Track>>,
     pos: AtomicU64,
     playing: AtomicBool,
+    muted: AtomicBool,
     volume: AtomicU32,
     shuffle: AtomicBool,
+    repeat: Mutex<RepeatMode>,
     ended: AtomicBool,
     clock: AtomicBool,
     ring: Mutex<Vec<f32>>,
@@ -85,8 +116,10 @@ pub async fn engine_loop(
         history: Mutex::new(Vec::new()),
         pos: AtomicU64::new(0),
         playing: AtomicBool::new(false),
+        muted: AtomicBool::new(false),
         volume: AtomicU32::new(initial_volume.clamp(0.0, 1.0).to_bits()),
         shuffle: AtomicBool::new(false),
+        repeat: Mutex::new(RepeatMode::Off),
         ended: AtomicBool::new(false),
         clock: AtomicBool::new(false),
         ring: Mutex::new(Vec::with_capacity(RING_FRAMES * 2)),
@@ -137,10 +170,12 @@ fn snapshot(shared: &Shared) -> AudioStatus {
             0.0
         },
         volume: shared.volume_f32(),
+        muted: shared.muted.load(Ordering::Relaxed),
         queue: shared.queue.lock().clone(),
         history: shared.history.lock().clone(),
         spectrum: spectrum_from_ring(&shared.ring.lock()),
         shuffle: shared.shuffle.load(Ordering::Relaxed),
+        repeat: *shared.repeat.lock(),
     }
 }
 
@@ -283,6 +318,13 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
                 fastrand::shuffle(&mut *q);
             }
         }
+        AudioCommand::ToggleMute => {
+            let m = !shared.muted.load(Ordering::Relaxed);
+            shared.muted.store(m, Ordering::Relaxed);
+        }
+        AudioCommand::SetRepeat(mode) => {
+            *shared.repeat.lock() = mode;
+        }
     }
 }
 
@@ -297,8 +339,26 @@ fn push_history(shared: &Arc<Shared>, track: &Track) {
 }
 
 fn advance(shared: &Arc<Shared>, manual: bool) {
+    let repeat = *shared.repeat.lock();
+    // Repeat-one: rewind the current track instead of moving on.
+    if repeat == RepeatMode::One && !manual {
+        if shared.cur.lock().is_some() {
+            shared.pos.store(0, Ordering::Relaxed);
+            shared.playing.store(true, Ordering::Relaxed);
+            shared.ended.store(false, Ordering::Relaxed);
+            return;
+        }
+    }
     let next_loaded = shared.next.lock().take();
     let mut queue = shared.queue.lock();
+    if queue.is_empty() && repeat == RepeatMode::All && !manual {
+        // Repeat-all: refill the queue from history (oldest first).
+        let hist = shared.history.lock();
+        let start = hist.len().saturating_sub(1);
+        for t in hist[..start].iter().rev() {
+            queue.push(t.clone());
+        }
+    }
     let pick = if next_loaded.is_some() {
         None
     } else if shared.shuffle.load(Ordering::Relaxed) && !queue.is_empty() {

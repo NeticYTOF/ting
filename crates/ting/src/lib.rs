@@ -2,6 +2,7 @@
 pub mod app;
 pub mod audio;
 pub mod fetch;
+pub mod fuzzy;
 pub mod library;
 pub mod ui;
 
