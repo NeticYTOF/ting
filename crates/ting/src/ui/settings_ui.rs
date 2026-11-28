@@ -1,0 +1,224 @@
+//! Settings screen: keyboard-driven rows for the few things users change.
+//! Every change saves immediately; Esc goes back.
+
+use crate::app::App;
+use crate::ui::motif;
+use crate::ui::{ACCENT, DIM};
+use ratatui::layout::{Constraint, Layout};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::Frame;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Row {
+    MusicDirs,
+    AddMusicDir,
+    ArtCli,
+    Volume,
+    Crossfade,
+    Quality,
+    PillCorner,
+}
+
+pub const ROWS: &[Row] = &[
+    Row::MusicDirs,
+    Row::AddMusicDir,
+    Row::ArtCli,
+    Row::Volume,
+    Row::Crossfade,
+    Row::Quality,
+    Row::PillCorner,
+];
+
+impl Row {
+    fn label(self) -> &'static str {
+        match self {
+            Row::MusicDirs => "Music folders",
+            Row::AddMusicDir => "Add music folder",
+            Row::ArtCli => "Art CLI",
+            Row::Volume => "Volume",
+            Row::Crossfade => "Crossfade",
+            Row::Quality => "Fetch quality",
+            Row::PillCorner => "Pill corner",
+        }
+    }
+}
+
+pub fn draw(f: &mut Frame, app: &mut App) {
+    let area = f.area();
+    let rows = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Length(2),
+        Constraint::Length(2),
+        Constraint::Min(8),
+        Constraint::Length(2),
+    ])
+    .split(area);
+
+    motif::header(f, rows[0], 3, "SETTINGS");
+    motif::header_right(
+        f,
+        rows[0],
+        "↑↓ choose · ←→ change · A add · D remove · Esc back",
+    );
+    let mut pills = motif::pills(3);
+    pills.spans.insert(0, Span::raw(" "));
+    f.render_widget(pills, rows[1]);
+    f.render_widget(
+        motif::dotted_rule(rows[2].width as usize, "SETTINGS"),
+        rows[2],
+    );
+
+    let mut lines = Vec::new();
+    for (i, row) in ROWS.iter().enumerate() {
+        let selected = i == app.settings_sel;
+        let marker = if selected { "▶ " } else { "  " };
+        let head_style = if selected {
+            Style::new()
+                .fg(Color::Black)
+                .bg(ACCENT)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(Color::White)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                marker,
+                Style::new().fg(if selected { Color::Black } else { DIM }),
+            ),
+            Span::styled(format!("{} ", row.label()), head_style),
+        ]));
+        match row {
+            Row::MusicDirs => {
+                if app.settings.music_dirs.is_empty() {
+                    lines.push(Line::from(Span::styled(
+                        "    none yet — press A and type a folder path",
+                        Style::new().fg(DIM),
+                    )));
+                }
+                for dir in &app.settings.music_dirs {
+                    lines.push(Line::from(vec![
+                        Span::styled("      ", Style::new()),
+                        Span::styled(
+                            dir.to_string_lossy().to_string(),
+                            Style::new().fg(Color::Gray),
+                        ),
+                        Span::styled("  (D removes the last one)", Style::new().fg(DIM)),
+                    ]));
+                }
+            }
+            Row::AddMusicDir => lines.push(Line::from(Span::styled(
+                "    press A, then type the folder path",
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::ArtCli => lines.push(Line::from(Span::styled(
+                format!(
+                    "    {}",
+                    app.settings
+                        .art_cli
+                        .as_ref()
+                        .map(|p| p.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "ting-art (default)".into())
+                ),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::Volume => lines.push(meter_line(app.settings.volume)),
+            Row::Crossfade => lines.push(Line::from(Span::styled(
+                format!(
+                    "    {}",
+                    if app.settings.crossfade_secs == 0 {
+                        "off  (← → sets 2 / 4 / 8 / off)"
+                    } else {
+                        "on  (← → cycles)"
+                    }
+                ),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::Quality => lines.push(Line::from(Span::styled(
+                format!(
+                    "    {}  (← → cycles auto / hi / balanced)",
+                    app.settings.quality
+                ),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::PillCorner => lines.push(Line::from(Span::styled(
+                format!("    {}  (← → cycles)", app.settings.pill.corner),
+                Style::new().fg(Color::Gray),
+            ))),
+        }
+        lines.push(Line::from(""));
+    }
+    let block = Block::new()
+        .borders(Borders::NONE)
+        .style(Style::new().bg(crate::ui::BG));
+    f.render_widget(Paragraph::new(lines).block(block), rows[3]);
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            "Every change saves instantly.",
+            Style::new().fg(DIM),
+        ))),
+        rows[4],
+    );
+    if app.settings_prompt.is_some() {
+        draw_prompt(f, app);
+    }
+    let _ = Clear;
+}
+
+fn meter_line(volume: f32) -> Line<'static> {
+    let segs = ((volume * 12.0).ceil() as usize).min(12);
+    let mut m = String::from("    [");
+    for i in 0..12 {
+        m.push(if i < segs { '▪' } else { '⋅' });
+    }
+    m.push(']');
+    Line::from(vec![
+        Span::styled(m, Style::new().fg(ACCENT)),
+        Span::styled(
+            format!("  {:>3}%", (volume * 100.0) as u32),
+            Style::new().fg(DIM),
+        ),
+    ])
+}
+
+fn draw_prompt(f: &mut Frame, app: &App) {
+    let Some(text) = &app.settings_prompt else {
+        return;
+    };
+    let area = centered(f.area(), 56.min(f.area().width), 7);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT))
+        .title(" Type a path or command ")
+        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
+    let lines = vec![
+        Line::from(Span::styled(
+            "Path to a music folder, or art CLI executable:",
+            Style::new().fg(DIM),
+        )),
+        Line::from(vec![
+            Span::styled(" > ", Style::new().fg(ACCENT)),
+            Span::styled(
+                text.clone(),
+                Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("▏", Style::new().fg(ACCENT)),
+        ]),
+        Line::from(Span::styled(
+            "ENTER saves · Esc cancels",
+            Style::new().fg(DIM),
+        )),
+    ];
+    f.render_widget(Clear, area);
+    f.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+fn centered(r: ratatui::layout::Rect, w: u16, h: u16) -> ratatui::layout::Rect {
+    let w = w.min(r.width);
+    let h = h.min(r.height);
+    let x = r.x + (r.width - w) / 2;
+    let y = r.y + (r.height.saturating_sub(h)) / 3;
+    ratatui::layout::Rect::new(x, y, w, h)
+}

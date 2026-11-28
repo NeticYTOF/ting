@@ -11,6 +11,7 @@ pub enum View {
     Player,
     Visualizers,
     Streaming,
+    Settings,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +69,8 @@ pub struct App {
     pub play_counts: std::collections::HashMap<String, u32>,
     pub lyrics_shared: std::sync::Arc<parking_lot::RwLock<crate::lyrics_net::LyricsCache>>,
     pub lyrics_pending: std::collections::HashSet<String>,
+    pub settings_sel: usize,
+    pub settings_prompt: Option<String>,
 }
 
 /// Tiny state machine for the "add to playlist" chooser.
@@ -190,6 +193,8 @@ pub async fn run() -> Result<(), String> {
                 crate::lyrics_net::load_cache(),
             )),
             lyrics_pending: std::collections::HashSet::new(),
+            settings_sel: 0,
+            settings_prompt: None,
         },
     )
     .await;

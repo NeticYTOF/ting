@@ -50,6 +50,16 @@ impl Corner {
             Corner::BottomLeft => Corner::TopLeft,
         }
     }
+
+    /// Cycle counter-clockwise.
+    pub fn prev(self) -> Self {
+        match self {
+            Corner::TopLeft => Corner::BottomLeft,
+            Corner::TopRight => Corner::TopLeft,
+            Corner::BottomRight => Corner::TopRight,
+            Corner::BottomLeft => Corner::BottomRight,
+        }
+    }
 }
 
 /// Snapshot the window thread renders from.

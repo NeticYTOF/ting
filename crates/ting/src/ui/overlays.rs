@@ -22,6 +22,7 @@ pub const ACTIONS: &[&str] = &[
     "Open player",
     "Open visualizers",
     "Open streaming",
+    "Open settings",
     "Toggle spectrum strip",
     "Cycle visualizer",
     "Mini pill mode",

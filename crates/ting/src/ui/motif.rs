@@ -8,8 +8,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 pub fn pills(selected: usize) -> Line<'static> {
+    let labels = ["PLAYER", "VISUALIZERS", "STREAMING", "SETTINGS"];
     let mut spans = Vec::new();
-    for (i, label) in ["PLAYER", "VISUALIZERS", "STREAMING"].iter().enumerate() {
+    for (i, label) in labels.iter().enumerate() {
         if i > 0 {
             spans.push(Span::raw("  "));
         }

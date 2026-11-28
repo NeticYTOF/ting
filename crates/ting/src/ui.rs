@@ -6,6 +6,7 @@ pub mod overlays;
 mod pill;
 mod player;
 mod playlists_ui;
+pub mod settings_ui;
 pub mod splash;
 
 use crate::app::{App, FocusList, Tab, View};
@@ -70,6 +71,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         View::Player => player::draw(f, app),
         View::Visualizers => splash::draw_visualizers(f, app),
         View::Streaming => splash::draw_streaming(f, app),
+        View::Settings => settings_ui::draw(f, app),
     }
     if app.palette_open {
         overlays::draw_palette(f, app);
@@ -200,6 +202,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             KeyCode::Char('q') => app.should_quit = true,
             _ => {}
         }
+        return;
+    }
+    if app.view == View::Settings {
+        handle_settings_key(app, key).await;
         return;
     }
     if app.playlist_prompt.is_some() {
@@ -352,6 +358,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 ));
             }
         }
+        KeyCode::Char('o') => app.view = View::Settings,
         KeyCode::Char('q') if key.modifiers.is_empty() => {
             if app.view == View::Splash
                 || app.view == View::Visualizers
@@ -458,7 +465,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.pill_index = app.pill_index.saturating_sub(1);
         }
         KeyCode::Right if app.view == View::Splash => {
-            app.pill_index = (app.pill_index + 1).min(2);
+            app.pill_index = (app.pill_index + 1).min(3);
         }
         KeyCode::Right | KeyCode::Left
             if matches!(app.view, View::Visualizers | View::Streaming) =>
@@ -494,6 +501,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.view = match app.pill_index {
                     1 => View::Visualizers,
                     2 => View::Streaming,
+                    3 => View::Settings,
                     _ => View::Player,
                 };
             } else {
@@ -598,6 +606,7 @@ async fn run_action(app: &mut App, action: &str) {
         "Open player" => app.view = View::Player,
         "Open visualizers" => app.view = View::Visualizers,
         "Open streaming" => app.view = View::Streaming,
+        "Open settings" => app.view = View::Settings,
         "Toggle spectrum strip" => app.show_visualizer = !app.show_visualizer,
         "Cycle visualizer" => app.visualizer = app.visualizer.next(),
         "Mini pill mode" => app.pill_mode = true,
@@ -739,5 +748,118 @@ async fn handle_playlist_key(app: &mut App, key: KeyEvent) {
         _ => {
             app.playlist_prompt = Some(prompt);
         }
+    }
+}
+
+/// Settings screen input: navigation, in-place edits, and the path prompt.
+async fn handle_settings_key(app: &mut App, key: KeyEvent) {
+    use crate::ui::settings_ui::Row;
+    // Prompt takes precedence when open.
+    if let Some(text) = app.settings_prompt.clone() {
+        match key.code {
+            KeyCode::Esc => {
+                app.settings_prompt = None;
+            }
+            KeyCode::Enter => {
+                let path = std::path::PathBuf::from(text.trim());
+                let valid = path.is_dir() || text.trim().contains(".exe");
+                if valid {
+                    let is_art_row = matches!(
+                        crate::ui::settings_ui::ROWS.get(app.settings_sel),
+                        Some(crate::ui::settings_ui::Row::ArtCli)
+                    );
+                    if is_art_row {
+                        app.settings.art_cli = Some(path);
+                    } else {
+                        app.settings.music_dirs.push(path);
+                    }
+                    let _ = app.settings.save();
+                    app.toast = Some(("Saved".into(), std::time::Instant::now()));
+                } else {
+                    app.toast = Some((
+                        "That folder does not exist yet".into(),
+                        std::time::Instant::now(),
+                    ));
+                }
+                app.settings_prompt = None;
+            }
+            KeyCode::Backspace => {
+                let mut t = text;
+                t.pop();
+                app.settings_prompt = Some(t);
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                app.settings_prompt = Some(text + &c.to_string());
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    let row = crate::ui::settings_ui::ROWS
+        .get(app.settings_sel)
+        .copied()
+        .unwrap_or(Row::Volume);
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q') => app.view = View::Splash,
+        KeyCode::Up => app.settings_sel = app.settings_sel.saturating_sub(1),
+        KeyCode::Down => {
+            if app.settings_sel + 1 < crate::ui::settings_ui::ROWS.len() {
+                app.settings_sel += 1;
+            }
+        }
+        KeyCode::Char('A') => app.settings_prompt = Some(String::new()),
+        KeyCode::Char('D') => {
+            if row == Row::MusicDirs && app.settings.music_dirs.pop().is_some() {
+                let _ = app.settings.save();
+            }
+        }
+        KeyCode::Left | KeyCode::Right => {
+            let forward = key.code == KeyCode::Right;
+            match row {
+                Row::Volume => {
+                    let v =
+                        (app.settings.volume + if forward { 0.1 } else { -0.1 }).clamp(0.0, 1.0);
+                    app.settings.volume = v;
+                    crate::audio::set_volume(app, v).await;
+                }
+                Row::Crossfade => {
+                    let secs = match (app.settings.crossfade_secs, forward) {
+                        (0, true) => 2,
+                        (2, true) => 4,
+                        (4, true) => 8,
+                        (8, false) => 4,
+                        (4, false) => 2,
+                        (2, false) => 0,
+                        (n, _) => n,
+                    };
+                    app.settings.crossfade_secs = secs;
+                    let _ = app
+                        .audio_cmd
+                        .send(crate::audio::AudioCommand::SetCrossfade(secs));
+                }
+                Row::Quality => {
+                    let q = match (app.settings.quality.as_str(), forward) {
+                        ("auto", true) => "hi",
+                        ("hi", true) => "balanced",
+                        ("balanced", true) => "auto",
+                        ("balanced", false) => "hi",
+                        ("hi", false) => "auto",
+                        (_, false) => "balanced",
+                        (q, _) => q,
+                    };
+                    app.settings.quality = q.to_string();
+                }
+                Row::PillCorner => {
+                    let cur = crate::ui::desktop_pill::Corner::from_str(&app.settings.pill.corner);
+                    let next = if forward { cur.next() } else { cur.prev() };
+                    app.settings.pill.corner = next.as_str().to_string();
+                    app.desktop_pill.write().corner = next;
+                }
+                _ => {}
+            }
+            let _ = app.settings.save();
+        }
+        _ => {}
     }
 }
