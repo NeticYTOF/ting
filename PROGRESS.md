@@ -70,6 +70,8 @@
   ~0.78 s. Cache file ~1.88 MB, JSON decode back into memory: ~20 ms.
 - Startup does not rescan: it loads the cache (tens of ms) and scans in the
   background, so the UI opens immediately even on a large library.
+- Click-to-seek is wired to the dotted progress line on both splash and player,
+  with key seek on the arrow keys.
 - Per-frame cost is bounded: cached sorted/filtered lists, one HashMap for
   scrobble lookups, and indexed spectrum/queue rendering.
 
