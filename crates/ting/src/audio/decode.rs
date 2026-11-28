@@ -146,13 +146,12 @@ fn parse_uslt_body(data: &[u8]) -> Option<String> {
     }
     let text = &data[pos..];
     let s = if matches!(enc, 1 | 2) {
-        String::from_utf16(
-            &text
-                .chunks_exact(2)
-                .map(|b| u16::from_le_bytes([b[0], b[1]]))
-                .collect::<Vec<u16>>(),
-        )
-        .unwrap_or_default()
+        #[allow(clippy::chunks_exact_to_as_chunks)]
+        let units: Vec<u16> = text
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .collect();
+        String::from_utf16(&units).unwrap_or_default()
     } else {
         String::from_utf8_lossy(text).to_string()
     };
