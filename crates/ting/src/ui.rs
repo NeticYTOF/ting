@@ -705,7 +705,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                         .duration_since(std::time::UNIX_EPOCH)
                         .unwrap()
                         .as_millis() as u64)
-                        + (mins as u64) * 60_000,
+                        + mins * 60_000,
                 )
             };
             app.sleep_deadline = deadline;
@@ -812,13 +812,8 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             // Album page for the highlighted row's album.
             if let Some(t) = app.visible_tracks.get(app.selected_index) {
                 let album = t.album.clone();
-                let artist = t.artist.clone();
                 if !album.is_empty() && album != "Local files" {
-                    app.detail_focus = Some(if artist.is_empty() {
-                        album
-                    } else {
-                        format!("{album}")
-                    });
+                    app.detail_focus = Some(album);
                     app.detail_tracks.clear();
                     app.detail_sel = 0;
                     app.view = View::AlbumDetail;
@@ -856,7 +851,7 @@ fn next_tab(t: &Tab) -> Tab {
 
 /// Cycle the pill to the next corner and persist the choice.
 fn shift_pill_corner(app: &mut App) {
-    let cur = crate::ui::desktop_pill::Corner::from_str(&app.settings.pill.corner);
+    let cur = crate::ui::desktop_pill::Corner::parse(&app.settings.pill.corner);
     let next = cur.next();
     app.settings.pill.corner = next.as_str().to_string();
     app.desktop_pill.write().corner = next;
@@ -1199,7 +1194,7 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
                     }
                 }
                 Row::PillCorner => {
-                    let cur = crate::ui::desktop_pill::Corner::from_str(&app.settings.pill.corner);
+                    let cur = crate::ui::desktop_pill::Corner::parse(&app.settings.pill.corner);
                     let next = if forward { cur.next() } else { cur.prev() };
                     app.settings.pill.corner = next.as_str().to_string();
                     app.desktop_pill.write().corner = next;

@@ -53,7 +53,7 @@ impl ScrobbleLog {
     pub fn save(&self) -> std::io::Result<()> {
         let dir = ensure_ting_dir()?;
         let bytes = serde_json::to_vec(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
         std::fs::write(dir.join("history.json"), bytes)
     }
 

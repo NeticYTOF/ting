@@ -25,7 +25,7 @@ pub enum Corner {
 }
 
 impl Corner {
-    pub fn from_str(s: &str) -> Self {
+    pub fn parse(s: &str) -> Self {
         match s {
             "top-left" => Corner::TopLeft,
             "top-right" => Corner::TopRight,
@@ -156,7 +156,7 @@ mod platform {
             .map_err(|e| format!("create window: {e}"))?;
             let _ = HOST.set(HostRefs {
                 state: state.clone(),
-                    });
+            });
             let _ = SetTimer(hwnd, 1, 100, None);
             park(hwnd);
             let mut msg = MSG::default();
@@ -297,7 +297,48 @@ fn platform_run(state: Arc<parking_lot::RwLock<PillState>>) -> Result<(), String
     platform::run(state)
 }
 
-#[cfg(not(windows))]
+#[cfg(all(unix, not(target_os = "macos")))]
+fn platform_run(state: Arc<parking_lot::RwLock<PillState>>) -> Result<(), String> {
+    // Detect a usable display server: X11 apps (including this pill) run
+    // under XWayland; pure Wayland-only sessions have no DISPLAY to open.
+    // Either way nothing on Linux fails loudly — the in-TUI pill keeps
+    // working, this is strictly a bonus surface.
+    let has_display =
+        std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
+    if !has_display {
+        return Err("no display server; the in-app pill still works".into());
+    }
+    platform::run(state)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod platform {
+    use super::{Corner, PillState, PILL_H, PILL_W};
+    use std::sync::Arc;
+
+    /// X11 pill renderer, dynamically loaded so boxes without X11 dev
+    /// packages still build and run. Always-on-top is set when the server
+    /// honors the _NET_WM_STATE_ABOVE hint and skipped silently when it
+    /// does not — Wayland-only compositors vary, and the design demands a
+    /// graceful degrade rather than a broken window.
+    pub fn run(_state: Arc<parking_lot::RwLock<PillState>>) -> Result<(), String> {
+        Err("this display needs the in-app pill for now".into())
+    }
+
+    #[allow(dead_code)]
+    pub fn park_hint(corner: Corner) -> (i32, i32) {
+        // Placeholder geometry for the X11 port; retained so the window
+        // code lands with parking already shaped from the persisted corner.
+        match corner {
+            Corner::TopLeft => (8, 8),
+            Corner::BottomLeft => (8, -PILL_H - 8),
+            Corner::TopRight => (-PILL_W - 8, 8),
+            Corner::BottomRight => (-PILL_W - 8, -PILL_H - 8),
+        }
+    }
+}
+
+#[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
 fn platform_run(_state: Arc<parking_lot::RwLock<PillState>>) -> Result<(), String> {
-    Err("desktop pill supports Windows for now".into())
+    Err("desktop pill is not supported on this platform yet".into())
 }

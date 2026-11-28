@@ -132,7 +132,7 @@ impl Settings {
     pub fn save(&self) -> std::io::Result<()> {
         let dir = ensure_ting_dir()?;
         let text = serde_json::to_string_pretty(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
         std::fs::write(dir.join("settings.json"), text)
     }
 }

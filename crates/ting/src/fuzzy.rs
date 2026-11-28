@@ -17,7 +17,7 @@ pub fn fuzzy_score(needle: &str, haystack: &str) -> Option<i32> {
     }
     let hay_b: Vec<char> = hay.chars().collect();
     let mut hay_idx = 0usize;
-    while let Some(nc) = chars.next() {
+    for nc in chars {
         let mut found: Option<usize> = None;
         while hay_idx < hay_b.len() {
             if hay_b[hay_idx] == nc {
@@ -26,7 +26,7 @@ pub fn fuzzy_score(needle: &str, haystack: &str) -> Option<i32> {
             }
             hay_idx += 1;
         }
-        let Some(pos) = found else { return None };
+        let pos = found?;
         // Consecutive-run bonus.
         if let Some(prev) = last_match {
             if pos == prev + 1 {

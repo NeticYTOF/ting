@@ -223,7 +223,7 @@ fn spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
     let sample_rate = 48_000.0f32;
     let f_min = 40.0f32;
     let f_max = (sample_rate / 2.0).min(16_000.0);
-    for b in 0..32 {
+    for (b, band) in out.iter_mut().enumerate() {
         let f0 = f_min * (f_max / f_min).powf(b as f32 / 32.0);
         let f1 = f_min * (f_max / f_min).powf((b + 1) as f32 / 32.0);
         let k = f0.max(1.0) as usize;
@@ -240,7 +240,7 @@ fn spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
             mag = mag.max(((re * re + im * im).sqrt()) / m as f32);
         }
         let db = 20.0 * (mag.max(1e-6)).log10();
-        out[b] = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
+        *band = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
     }
     out
 }
@@ -369,6 +369,9 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
             shared.shuffle.store(sh, Ordering::Relaxed);
             if sh {
                 let mut q = shared.queue.lock();
+                // The explicit deref is required through the MutexGuard;
+                // clippy's auto-deref suggestion does not compile here.
+                #[allow(clippy::explicit_auto_deref)]
                 fastrand::shuffle(&mut *q);
             }
         }
@@ -425,13 +428,11 @@ fn push_history(shared: &Arc<Shared>, track: &Track) {
 fn advance(shared: &Arc<Shared>, manual: bool) {
     let repeat = *shared.repeat.lock();
     // Repeat-one: rewind the current track instead of moving on.
-    if repeat == RepeatMode::One && !manual {
-        if shared.cur.lock().is_some() {
-            shared.pos.store(0, Ordering::Relaxed);
-            shared.playing.store(true, Ordering::Relaxed);
-            shared.ended.store(false, Ordering::Relaxed);
-            return;
-        }
+    if repeat == RepeatMode::One && !manual && shared.cur.lock().is_some() {
+        shared.pos.store(0, Ordering::Relaxed);
+        shared.playing.store(true, Ordering::Relaxed);
+        shared.ended.store(false, Ordering::Relaxed);
+        return;
     }
     let next_loaded = shared.next.lock().take();
     let mut queue = shared.queue.lock();
@@ -631,8 +632,8 @@ fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
             i += 1;
             wrote += 1;
         }
-        for f in wrote * channels..data.len() {
-            data[f] = 0.0;
+        if wrote * channels < data.len() {
+            data[wrote * channels..].fill(0.0);
         }
     } else {
         data.fill(0.0);

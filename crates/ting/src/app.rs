@@ -193,7 +193,7 @@ pub async fn run() -> Result<(), String> {
             pill_mode: settings.pill.start_collapsed,
             desktop_pill: std::sync::Arc::new(parking_lot::RwLock::new(
                 crate::ui::desktop_pill::PillState {
-                    corner: crate::ui::desktop_pill::Corner::from_str(&settings.pill.corner),
+                    corner: crate::ui::desktop_pill::Corner::parse(&settings.pill.corner),
                     title: "Nothing playing".into(),
                     artist: String::new(),
                     playing: false,

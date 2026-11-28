@@ -48,3 +48,19 @@ Put serious work into the TUI; it is the heart of the app. Match and then go wel
 
 Keep everything keyboard-first, fast, and beautiful. Small polish details matter.
 
+
+## Linux support - required
+
+The app must build and run on Linux as a first-class target, not just Windows:
+
+- Audio: cpal (or equivalent) with ALSA/PipeWire/PulseAudio backend handled gracefully; device switching works there too
+- Floating pill: frameless always-on-top window on X11 and Wayland, corner parking, graceful degrade where always-on-top is unavailable
+- Paths: XDG dirs (~/.config/ting, ~/.local/share/ting) instead of Windows-only locations
+- Build + install: cargo build --release on a clean Linux box, plus an install script (and a PKGBUILD-style note or desktop entry) documented in README
+- Verification: check compilation and clippy warnings for linux targets in CI-free form (document the exact commands; run cross-checks where possible)
+- No Windows-only APIs without a cfg-gated Linux equivalent
+
+## Human friendly and polished - the bar
+
+Every screen should feel like it was designed, not generated: consistent spacing rhythm, friendly copy in empty/loading/error states, sane defaults, discoverable keys (help overlay stays accurate), no jarring redraws, no raw paths or jargon shown to the user. When in doubt, choose the kinder option.
+

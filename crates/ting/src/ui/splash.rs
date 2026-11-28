@@ -151,7 +151,7 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
             height: 1,
         };
         f.render_widget(
-            Paragraph::new(format!("Some \"ting\" to listen to music."))
+            Paragraph::new("Some \"ting\" to listen to music.".to_string())
                 .style(Style::new().fg(DIM()).add_modifier(Modifier::ITALIC))
                 .alignment(ratatui::layout::Alignment::Center),
             catch_area,

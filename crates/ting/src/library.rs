@@ -19,7 +19,7 @@ pub fn scan(music_dirs: &[PathBuf]) -> Library {
             walk(root, &mut tracks, &mut seen);
         }
     }
-    tracks.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    tracks.sort_by_key(|t| t.title.to_lowercase());
     Library {
         tracks,
         root: music_dirs.first().cloned().unwrap_or_default(),
@@ -49,32 +49,29 @@ fn walk(dir: &Path, out: &mut Vec<Track>, seen: &mut std::collections::HashSet<P
 
 fn read_track(path: &Path) -> Track {
     let mut track = Track::local(path.to_path_buf());
-    match lofty::probe::Probe::open(path).and_then(|p| p.read()) {
-        Ok(tagged) => {
-            let properties = tagged.properties();
-            track.duration_secs = properties.duration().as_secs_f64();
-            for tag in tagged.tags() {
-                if let Some(title) = tag.title() {
-                    if !title.is_empty() {
-                        track.title = title.to_string();
-                    }
-                }
-                if let Some(artist) = tag.artist() {
-                    if !artist.is_empty() {
-                        track.artist = artist.to_string();
-                    }
-                }
-                if let Some(album) = tag.album() {
-                    if !album.is_empty() {
-                        track.album = album.to_string();
-                    }
-                }
-                if let Some(_pic) = tag.pictures().first() {
-                    track.art_path = Some(path.to_string_lossy().to_string());
+    if let Ok(tagged) = lofty::probe::Probe::open(path).and_then(|p| p.read()) {
+        let properties = tagged.properties();
+        track.duration_secs = properties.duration().as_secs_f64();
+        for tag in tagged.tags() {
+            if let Some(title) = tag.title() {
+                if !title.is_empty() {
+                    track.title = title.to_string();
                 }
             }
+            if let Some(artist) = tag.artist() {
+                if !artist.is_empty() {
+                    track.artist = artist.to_string();
+                }
+            }
+            if let Some(album) = tag.album() {
+                if !album.is_empty() {
+                    track.album = album.to_string();
+                }
+            }
+            if !tag.pictures().is_empty() {
+                track.art_path = Some(path.to_string_lossy().to_string());
+            }
         }
-        Err(_) => {}
     }
     track
 }

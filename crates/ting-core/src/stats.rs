@@ -33,7 +33,7 @@ impl PlayStats {
             counts: counts.clone(),
         };
         let text = serde_json::to_string_pretty(&stats)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
         std::fs::write(dir.join("play-stats.json"), text)
     }
 }

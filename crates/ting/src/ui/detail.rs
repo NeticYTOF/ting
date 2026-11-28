@@ -26,7 +26,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 
     motif::header(f, rows[0], app.pill_index, &format!("{label} · {focus}"));
     motif::header_right(f, rows[0], "ENTER play · a queue · Esc back");
-    f.render_widget(motif::dotted_rule(rows[1].width as usize, &label), rows[1]);
+    f.render_widget(motif::dotted_rule(rows[1].width as usize, label), rows[1]);
 
     // Gather the tracks for this focus from the library, cached in state.
     if app.detail_tracks.is_empty() {
@@ -44,7 +44,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             .cloned()
             .collect();
         app.detail_tracks
-            .sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+            .sort_by_key(|t| t.title.to_lowercase());
     }
     let total = app.detail_tracks.len();
     let total_secs: f64 = app.detail_tracks.iter().map(|t| t.duration_secs).sum();
