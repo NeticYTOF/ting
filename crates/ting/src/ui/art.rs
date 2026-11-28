@@ -1,13 +1,16 @@
 //! Album-art panel: ting calls the configured art CLI (default: ting-art)
 //! and caches its output lines, refreshing whenever the track changes.
+//! Empty and loading states are centered — vertically and horizontally over
+//! the panel's inside — and wrapped to its width so they stay pleasant at
+//! any terminal size from 80 up.
 use crate::ui::{ACCENT, DIM};
 
 use crate::app::App;
 use parking_lot::RwLock;
-use ratatui::layout::Rect;
+use ratatui::layout::{Alignment, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use std::sync::Arc;
 
 /// Last rendered art lines shared with the spawned refresh task.
@@ -25,6 +28,21 @@ impl ArtState {
     }
 }
 
+/// Center a block of text vertically inside `h` rows by padding above
+/// (and one row of slack below so it feels optically centered).
+pub fn centered_in(text: Vec<Line<'static>>, h: u16) -> Vec<Line<'static>> {
+    if h <= text.len() as u16 {
+        return text;
+    }
+    let top = (h.saturating_sub(text.len() as u16)) / 2;
+    let mut out = Vec::with_capacity(h as usize);
+    for _ in 0..top {
+        out.push(Line::from(""));
+    }
+    out.extend(text);
+    out
+}
+
 pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let block = Block::new()
         .borders(Borders::ALL)
@@ -35,23 +53,21 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 
     let status = app.audio_status.borrow().clone();
     let Some(track) = status.now_playing else {
+        let body = vec![
+            Line::from(Span::styled("▛▀▀▜", Style::new().fg(ACCENT()))),
+            Line::from(Span::styled("▌  ▐  cover art", Style::new().fg(DIM()))),
+            Line::from(Span::styled("▙▄▄▟  lives here", Style::new().fg(DIM()))),
+            Line::from(""),
+            Line::from(Span::styled(
+                "play a track and its artwork takes this space",
+                Style::new().fg(DIM()),
+            )),
+        ];
         f.render_widget(
-            Paragraph::new(vec![
-                Line::from(Span::styled(
-                    "▟▙ cover art shows here",
-                    Style::new().fg(ACCENT()),
-                )),
-                Line::from(Span::styled(
-                    "play a track and ting renders its artwork",
-                    Style::new().fg(DIM()),
-                )),
-                Line::from(""),
-                Line::from(Span::styled(
-                    "art comes from the ting-art CLI",
-                    Style::new().fg(DIM()),
-                )),
-            ])
-            .style(Style::new().bg(crate::ui::BG())),
+            Paragraph::new(centered_in(body, inner.height))
+                .alignment(Alignment::Center)
+                .wrap(Wrap { trim: true })
+                .style(Style::new().bg(crate::ui::BG())),
             inner,
         );
         return;
@@ -73,12 +89,15 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let lines = app.art_state.lines.read().clone();
     // While the first render for this track is in flight, show a hint.
     if lines.is_empty() {
+        let body = vec![
+            Line::from(Span::styled(" · · · ", Style::new().fg(ACCENT()))),
+            Line::from(Span::styled("drawing artwork", Style::new().fg(DIM()))),
+        ];
         f.render_widget(
-            Paragraph::new(vec![
-                Line::from(Span::styled(" · · · ", Style::new().fg(ACCENT()))),
-                Line::from(Span::styled("drawing artwork", Style::new().fg(DIM()))),
-            ])
-            .style(Style::new().bg(crate::ui::BG())),
+            Paragraph::new(centered_in(body, inner.height))
+                .alignment(Alignment::Center)
+                .wrap(Wrap { trim: true })
+                .style(Style::new().bg(crate::ui::BG())),
             inner,
         );
         return;
@@ -103,7 +122,6 @@ pub fn ansi_line(raw: &str) -> Line<'static> {
     while let Some(start) = rest.find('\x1b') {
         let (before, after) = rest.split_at(start);
         if !before.is_empty() {
-            // The glyphs before the next escape must survive into the span.
             text.push_str(before);
             spans.push(make_span(&mut text, fg, bg));
         }
@@ -141,21 +159,21 @@ fn apply_sgr(
 ) {
     let nums: Vec<u32> = params.split(';').filter_map(|p| p.parse().ok()).collect();
     let mut i = 0;
-    while i < nums.len() {
-        match nums[i] {
-            38 if i + 3 < nums.len() && nums[i + 1] == 2 => {
+    while i + 2 < nums.len() {
+        match (nums[i], nums[i + 1]) {
+            (38, 2) => {
                 *fg = Some(ratatui::style::Color::Rgb(
                     nums[i + 2] as u8,
                     nums[i + 3] as u8,
-                    *nums.get(i + 4).unwrap_or(&0) as u8,
+                    nums[i + 4] as u8,
                 ));
                 i += 5;
             }
-            48 if i + 3 < nums.len() && nums[i + 1] == 2 => {
+            (48, 2) => {
                 *bg = Some(ratatui::style::Color::Rgb(
                     nums[i + 2] as u8,
                     nums[i + 3] as u8,
-                    *nums.get(i + 4).unwrap_or(&0) as u8,
+                    nums[i + 4] as u8,
                 ));
                 i += 5;
             }

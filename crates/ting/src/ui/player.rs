@@ -101,8 +101,10 @@ pub fn fill_visible_tracks(app: &mut App) {
     // is cached per library version so redraws stay cheap.
     let mut list = if computed.is_empty() {
         let lib = app.library.read();
+        // Trust the snapshot only while it matches the library's current
+        // size AND version — a pushed-but-unbumped track still shows.
         let (ver, snap) = &mut app.lib_snapshot;
-        if *ver != lib.version {
+        if *ver != lib.version || (*snap).len() != lib.tracks.len() {
             *snap = std::sync::Arc::new(lib.tracks.clone());
             *ver = lib.version;
         }
@@ -172,13 +174,23 @@ fn top_artists(app: &App) -> Vec<Track> {
 }
 
 fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    // Column budget: marker 2, title ~40%, artist + heard the rest.
+    // Column budget scales with the sidebar: marker 2, title grows up to
+    // 34 cells on wide terminals (that's where "Midnight Sta..." truncation
+    // bit us), artist + last-heard take the rest with a hard floor.
     let area_w = area.width as usize;
-    let title_w = ((area_w.saturating_sub(6)) * 2 / 5).clamp(10, 28);
-    let sub_w = area_w.saturating_sub(title_w + 6).clamp(8, 40);
-    // One pass over history builds a lookup for this frame instead of a
-    // linear scan per visible row — the difference that keeps 10k-track
-    // lists smooth. Latest entry wins (entries are chronological).
+    let usable = area_w.saturating_sub(2); // marker columns
+    let title_w = if usable >= 64 {
+        34.min(usable * 2 / 5)
+    } else if usable >= 48 {
+        (usable * 2 / 5).clamp(12, 26)
+    } else {
+        (usable * 3 / 5).clamp(8, 18)
+    };
+    let rest = usable.saturating_sub(title_w);
+    let sub_w = rest.saturating_sub(3).clamp(6, 44); // 3 for " · " gap
+                                                     // One pass over history builds a lookup for this frame instead of a
+                                                     // linear scan per visible row — the difference that keeps 10k-track
+                                                     // lists smooth. Latest entry wins (entries are chronological).
     let mut heard_at: std::collections::HashMap<&str, u64> =
         std::collections::HashMap::with_capacity(app.scrobbles.entries.len());
     for e in app.scrobbles.entries.iter() {
@@ -359,24 +371,27 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     seekbar_line(&status, w, app.muted),
                 ]
             } else {
+                let w = rows[1].width as usize;
+                // A tight, centered welcome — no stray gaps, sized to the
+                // panel with narrow steps first.
+                let pad = |n: usize| Span::raw(" ".repeat(n));
+                let center = w / 2;
                 vec![
-                    Line::from(Span::styled(
-                        "nothing playing yet",
-                        Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-                    )),
-                    Line::from(""),
-                    Line::from(Span::styled(
-                        "  ♪ pick a track on the left, or",
-                        Style::new().fg(Color::Gray),
-                    )),
-                    Line::from(Span::styled(
-                        "  ♪ press / to search your library",
-                        Style::new().fg(Color::Gray),
-                    )),
-                    Line::from(Span::styled(
-                        "  ♪ press F to fetch a link",
-                        Style::new().fg(Color::Gray),
-                    )),
+                    Line::from(Span::raw(" ".repeat(center.saturating_sub(10)))),
+                    Line::from(vec![
+                        pad(center.saturating_sub(10)),
+                        Span::styled(
+                            "nothing playing yet",
+                            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+                        ),
+                    ]),
+                    Line::from(vec![
+                        pad(center.saturating_sub(9)),
+                        Span::styled(
+                            "♪ pick a track  ·  / search  ·  F fetch",
+                            Style::new().fg(Color::Gray),
+                        ),
+                    ]),
                 ]
             }
         }
@@ -625,7 +640,10 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
     let kind = app.visualizer;
     let live = status.now_playing.is_some() && status.playing;
-    let mut line = String::with_capacity(area.width as usize * 2);
+    // Every kind fills exactly the strip width — 32 bands with spacing, or
+    // clipped/widened glyphs on unusual sizes — never past the right edge.
+    let cells = area.width.saturating_sub(2) as usize; // 2 for the title gutters
+    let mut line = String::with_capacity(cells * 4);
     // A gentle breathing idle drives all three kinds when nothing plays,
     // so the strip feels alive the instant you glance at it.
     let t = std::time::SystemTime::now()
@@ -636,11 +654,14 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
     match kind {
         crate::ui::VisualizerKind::Spectrum => {
             let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-            for (i, b) in status.spectrum.iter().enumerate() {
+            // 32 bands at 2 cells each = 64; on wider strips we hold at 64
+            // glyphs leaving calm margins, narrower strips drop high bands.
+            let band_pairs = (cells / 2).min(status.spectrum.len());
+            for i in 0..band_pairs {
+                let b = status.spectrum[i];
                 let level = if live {
-                    (*b * 7.0).round() as usize
+                    (b * 7.0).round() as usize
                 } else {
-                    // Idle: low rolling hills one or two glyphs tall.
                     let hill = ((i as f32 * 0.7).sin() + ((i as f32 * 0.31) + t).cos()) * 0.5;
                     ((hill * 0.5 + 0.5) * (1.0 + breath)).round() as usize
                 };
@@ -650,9 +671,11 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
         }
         crate::ui::VisualizerKind::Waveform => {
             let dots = ['⠄', '⠆', '⠶', '⠾', '⠿', '⡿', '⣿'];
-            for (i, b) in status.spectrum.iter().enumerate() {
+            let band_pairs = (cells / 2).min(status.spectrum.len());
+            for i in 0..band_pairs {
+                let b = status.spectrum[i];
                 let (amp, even) = if live {
-                    (*b, i % 2 == 0)
+                    (b, i % 2 == 0)
                 } else {
                     let sway = ((i as f32 * 0.5) + t * 2.0).sin();
                     (((sway * 0.5 + 0.5) * (0.4 + breath * 0.6)), true)
@@ -666,7 +689,7 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
             }
         }
         crate::ui::VisualizerKind::Oscilloscope => {
-            let w = area.width.min(120) as usize;
+            let w = cells; // exact width, never past the edge
             for x in 0..w {
                 let ft = x as f32 / w.max(1) as f32;
                 let phase = ft * std::f32::consts::TAU;
@@ -706,7 +729,18 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
 }
 
 fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
-    let hints = "space play/pause · n next · p prev · ←→ seek · ↑↓ lists · enter play · a queue · s shuffle · tab view · +− vol · f fetch · ? help · ? more · q back";
+    // Hints reflow with the terminal: widest fits 200+ cells, midwidth
+    // keeps the common keys, small stays don't-panic only.
+    let wide = "space play/pause · n next · p prev · ←→ seek · ↑↓ lists · enter play · a queue · s smart shuffle · tab view · +− vol · / search · f fetch · o settings · ? help · q back";
+    let medium = "space play/pause · n next · p prev · ←→ seek · enter play · a queue · s shuffle · tab view · +− vol · ? help · q back";
+    let small = "space play/pause · n next · p prev · ←→ seek · ? help · q back";
+    let hints = if area.width as usize >= wide.chars().count() {
+        wide
+    } else if area.width as usize >= medium.chars().count() {
+        medium
+    } else {
+        small
+    };
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(hints, Style::new().fg(DIM()))))
             .style(Style::new().bg(BG())),
