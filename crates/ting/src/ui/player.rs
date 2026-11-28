@@ -772,7 +772,7 @@ fn flourish_line(track_id: &str, width: usize) -> Line<'static> {
     let _ = alpha; // density conveyed by glyph choice below
     let strong = if age_ms < total_ms / 2 { '▁' } else { '▂' };
     let mut s = String::new();
-    s.extend(std::iter::repeat(' ').take(3));
-    s.extend(std::iter::repeat(strong).take(sweep.max(1)));
+    s.extend(std::iter::repeat_n(' ', 3));
+    s.extend(std::iter::repeat_n(strong, sweep.max(1)));
     Line::from(Span::styled(s, Style::new().fg(ACCENT())))
 }

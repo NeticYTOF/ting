@@ -36,30 +36,39 @@ that shrinks the whole app to a single line.
 | `↑` / `↓` | move through the list |
 | `ENTER` | play the selected track |
 | `a` | add the selected track to the queue |
-| `s` | shuffle the queue |
+| `s` | smart shuffle — songs you haven't heard lately play first |
 | `TAB` | switch Now Playing / Lyrics / Queue |
 | `+` / `-` | volume up / down |
 | `0` | mute / unmute |
 | `c` | cycle visualizer: spectrum / waveform / oscilloscope |
 | `e` | repeat: off / one / all |
-| `/` | instant fuzzy search |
+| `/` | search everything: music, playlists, commands |
+| `j` | jump straight to any song |
 | `;` `i` or `Ctrl-P` | command palette |
 | `N` | create / rename a playlist |
 | `P` | add the playing track to a playlist |
 | `J` / `K` | move the selected queue row (Queue tab) |
 | `x` | remove the selected queue row (Queue tab) |
+| `C` | clear the queue (Queue tab) |
+| `L` | save the queue as a playlist (Queue tab) |
+| `>` | change sort: name / artist / newest |
+| `G` / `B` | filter the list to this artist / album |
+| `!` | clear all filters |
+| `g` | open this track's album |
 | `v` | toggle the visualizer strip |
 | `m` | mini pill mode (in-app) |
 | `M` | floating desktop pill window |
 | `,` / `.` | park the pill in another corner |
 | `F` | fetch music from a link |
 | `R` | rescan the library |
-| `T` | cycle theme (midnight / amoled / magma / moss / orchid) |
+| `T` | cycle theme (six presets, saved) |
 | `t` | sleep timer: off → 15 → 30 → 60 → 90 min |
 | `d` | switch the output device |
 | `E` | cycle EQ preset (flat / bass boost / vocal / treble / late night) |
+| `S` | listening stats |
 | `o` | settings screen |
 | `q` | leave the screen / quit |
+| mouse | click the dotted wave to seek; wheel changes volume |
 
 ## Build
 

@@ -186,7 +186,7 @@ pub async fn run() -> Result<(), String> {
             audio_status: status_rx,
             fetch_events: fetch_event_rx,
             scan_reports: scan_note_rx,
-            scan_note_tx: scan_note_tx,
+            scan_note_tx,
             art_cols: 0,
             art_rows: 0,
             wave_rect: None,
