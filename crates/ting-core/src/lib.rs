@@ -2,8 +2,10 @@
 
 pub mod library;
 pub mod paths;
+pub mod playlists;
 pub mod settings;
 
 pub use library::{format_mmss, Library, LibraryEntry, MediaKind, Track};
 pub use paths::ting_dir;
+pub use playlists::Playlists;
 pub use settings::Settings;

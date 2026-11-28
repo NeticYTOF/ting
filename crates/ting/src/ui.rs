@@ -5,6 +5,7 @@ mod motif;
 pub mod overlays;
 mod pill;
 mod player;
+mod playlists_ui;
 pub mod splash;
 
 use crate::app::{App, FocusList, Tab, View};
@@ -75,6 +76,9 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     }
     if app.search_open {
         overlays::draw_search(f, app);
+    }
+    if app.playlist_prompt.is_some() {
+        playlists_ui::draw(f, app);
     }
     if let Some((msg, at)) = &app.toast {
         if at.elapsed() < std::time::Duration::from_secs(4) {
@@ -196,6 +200,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             KeyCode::Char('q') => app.should_quit = true,
             _ => {}
         }
+        return;
+    }
+    if app.playlist_prompt.is_some() {
+        handle_playlist_key(app, key).await;
         return;
     }
     if app.palette_open {
@@ -324,6 +332,25 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.palette_open = true;
             app.palette_query.clear();
             app.palette_sel = 0;
+        }
+        KeyCode::Char('N') => {
+            app.playlist_prompt = Some(crate::app::PlaylistPrompt::Name(
+                "create".into(),
+                String::new(),
+            ));
+        }
+        KeyCode::Char('P') => {
+            let status = app.audio_status.borrow().clone();
+            if let Some(t) = status.now_playing {
+                app.search_query.clear();
+                app.palette_sel = 0;
+                app.playlist_prompt = Some(crate::app::PlaylistPrompt::Choose(t));
+            } else {
+                app.toast = Some((
+                    "Nothing playing to add yet".into(),
+                    std::time::Instant::now(),
+                ));
+            }
         }
         KeyCode::Char('q') if key.modifiers.is_empty() => {
             if app.view == View::Splash
@@ -619,4 +646,71 @@ fn rescan_library(app: &mut App) {
         guard.bump();
         crate::library::save_cache(&guard);
     });
+}
+
+/// Input for the playlist overlay: name entry or chooser navigation.
+async fn handle_playlist_key(app: &mut App, key: KeyEvent) {
+    use crate::app::PlaylistPrompt;
+    let Some(prompt) = app.playlist_prompt.take() else {
+        return;
+    };
+    match (&prompt, key.code) {
+        (PlaylistPrompt::Name(_, _), KeyCode::Esc) => {}
+        (PlaylistPrompt::Name(action, text), KeyCode::Enter) => {
+            let name = text.trim().to_string();
+            if !name.is_empty() {
+                let mut pls = app.playlists.write();
+                if action == "create" {
+                    pls.create(&name);
+                } else {
+                    pls.rename(action.trim_start_matches("rename:"), &name);
+                }
+                if let Err(e) = pls.save() {
+                    app.toast = Some((
+                        format!("Could not save playlists: {e}"),
+                        std::time::Instant::now(),
+                    ));
+                } else {
+                    app.toast = Some((format!("Saved “{name}”"), std::time::Instant::now()));
+                }
+            }
+        }
+        (PlaylistPrompt::Name(_, text), KeyCode::Backspace) => {
+            let mut t = text.clone();
+            t.pop();
+            app.playlist_prompt = Some(PlaylistPrompt::Name("create".into(), t));
+        }
+        (PlaylistPrompt::Name(action, text), KeyCode::Char(c))
+            if !key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            let mut t = text.clone();
+            t.push(c);
+            app.playlist_prompt = Some(PlaylistPrompt::Name(action.clone(), t));
+        }
+        (PlaylistPrompt::Choose(_), KeyCode::Esc) => {}
+        (PlaylistPrompt::Choose(track), KeyCode::Enter) => {
+            let name = app.playlist_choose_target();
+            if let Some(name) = name {
+                let mut pls = app.playlists.write();
+                pls.add(&name, &track.id);
+                let _ = pls.save();
+                app.toast = Some((format!("Added to “{name}”"), std::time::Instant::now()));
+            }
+        }
+        (PlaylistPrompt::Choose(_), KeyCode::Up) => {
+            app.palette_sel = app.palette_sel.saturating_sub(1);
+            app.playlist_prompt = Some(prompt.clone());
+        }
+        (PlaylistPrompt::Choose(_), KeyCode::Down) => {
+            app.palette_sel += 1;
+            app.playlist_prompt = Some(prompt.clone());
+        }
+        (PlaylistPrompt::Choose(_), KeyCode::Char('n') | KeyCode::Char('N')) => {
+            app.palette_sel = 0;
+            app.playlist_prompt = Some(PlaylistPrompt::Name("create".into(), String::new()));
+        }
+        _ => {
+            app.playlist_prompt = Some(prompt);
+        }
+    }
 }

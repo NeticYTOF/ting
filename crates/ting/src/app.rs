@@ -46,6 +46,7 @@ pub struct App {
     pub art_state: std::sync::Arc<crate::ui::ArtState>,
     pub show_visualizer: bool,
     pub visualizer: crate::ui::VisualizerKind,
+    pub queue_sel: usize,
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_sel: usize,
@@ -56,13 +57,23 @@ pub struct App {
     pub muted: bool,
     pub repeat: crate::audio::RepeatMode,
     pub seekbar_held: bool,
-    pub queue_sel: usize,
     pub pill_index: usize,
     pub visible_tracks: Vec<Track>,
     pub art_track_id: Option<String>,
     pub pill_mode: bool,
     pub desktop_pill: std::sync::Arc<parking_lot::RwLock<crate::ui::desktop_pill::PillState>>,
     pub desktop_pill_on: bool,
+    pub playlists: parking_lot::RwLock<ting_core::Playlists>,
+    pub playlist_prompt: Option<PlaylistPrompt>,
+}
+
+/// Tiny state machine for the "add to playlist" chooser.
+#[derive(Clone, Debug)]
+pub enum PlaylistPrompt {
+    /// Text entry for a new/renamed playlist.
+    Name(String, String),
+    /// Track pending assignment, choosing among existing playlists.
+    Choose(Track),
 }
 
 pub enum FocusList {
@@ -169,6 +180,8 @@ pub async fn run() -> Result<(), String> {
                 },
             )),
             desktop_pill_on: false,
+            playlists: parking_lot::RwLock::new(ting_core::Playlists::load()),
+            playlist_prompt: None,
         },
     )
     .await;
@@ -214,4 +227,14 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
         }
     }
     Ok(())
+}
+
+impl App {
+    /// The highlighted playlist name in the chooser, if any.
+    pub fn playlist_choose_target(&mut self) -> Option<String> {
+        let names = self.playlists.read().names();
+        let hits =
+            crate::fuzzy::fuzzy_filter(&self.search_query, names.iter().map(|s| s.as_str()), 8);
+        hits.get(self.palette_sel).map(|i| names[*i].clone())
+    }
 }
