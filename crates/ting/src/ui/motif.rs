@@ -26,7 +26,7 @@ pub fn pills(selected: usize) -> Line<'static> {
     Line::from(spans)
 }
 
-pub fn header(f: &mut ratatui::Frame, area: Rect, selected_pill: usize, screen: &str) {
+pub fn header(f: &mut ratatui::Frame, area: Rect, _selected_pill: usize, screen: &str) {
     let left = Line::from(vec![
         Span::styled("  ▛▀▖ ", Style::new().fg(ACCENT)),
         Span::styled("ting", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)),

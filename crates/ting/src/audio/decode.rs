@@ -127,3 +127,76 @@ fn push_frame(out: &mut Vec<f32>, src: &[f32], ch: usize, pos: f32) {
     out.push(l);
     out.push(r);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Write a minimal 16-bit stereo PCM WAV at the given rate.
+    fn write_test_wav(path: &std::path::Path, rate: u32, seconds: f64) {
+        let frames = (rate as f64 * seconds) as usize;
+        let mut data = Vec::with_capacity(frames * 4);
+        for i in 0..frames {
+            let t = i as f32 / rate as f32;
+            let v = 12000.0 * (2.0 * std::f32::consts::PI * 440.0 * t).sin();
+            let v = v as i16;
+            data.extend_from_slice(&v.to_le_bytes());
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut wav = Vec::with_capacity(44 + data.len());
+        wav.extend_from_slice(b"RIFF");
+        let size = (36 + data.len()) as u32;
+        wav.extend_from_slice(&size.to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&2u16.to_le_bytes()); // stereo
+        wav.extend_from_slice(&rate.to_le_bytes());
+        let byte_rate = rate * 4;
+        wav.extend_from_slice(&byte_rate.to_le_bytes());
+        wav.extend_from_slice(&4u16.to_le_bytes()); // block align
+        wav.extend_from_slice(&16u16.to_le_bytes()); // bits
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&data);
+        std::fs::write(path, wav).unwrap();
+    }
+
+    #[test]
+    fn decodes_wav_to_48k_stereo() {
+        let dir = std::env::temp_dir().join("ting-decode-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sine-44k.wav");
+        write_test_wav(&path, 44_100, 1.0);
+        let (samples, rate) = decode_file(&path).expect("decode failed");
+        assert_eq!(rate, 48_000);
+        assert_eq!(samples.len() % 2, 0, "must be interleaved stereo");
+        let seconds = samples.len() / 2 / rate as usize;
+        assert!(
+            (seconds as i64 - 1).abs() <= 1,
+            "expected ~1s, got {seconds}s"
+        );
+        assert!(samples.iter().all(|s| s.is_finite()));
+        let peak = samples.iter().fold(0.0f32, |a, s| a.max(s.abs()));
+        assert!(peak > 0.1, "signal vanished after decode, peak {peak}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decodes_48k_passthrough_without_dupes() {
+        let dir = std::env::temp_dir().join("ting-decode-passthrough");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sine-48k.wav");
+        write_test_wav(&path, 48_000, 0.5);
+        let (samples, rate) = decode_file(&path).expect("decode failed");
+        assert_eq!(rate, 48_000);
+        let expected = (48_000.0 * 0.5) as usize;
+        let frames = samples.len() / 2;
+        assert!(
+            (frames as i64 - expected as i64).abs() <= 2,
+            "passthrough resampler changed length: {frames} vs {expected}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -37,7 +37,7 @@ pub struct AudioStatus {
     pub shuffle: bool,
 }
 
-pub(crate) struct LoadedTrack {
+pub struct LoadedTrack {
     pub track: Track,
     /// Interleaved stereo f32 at the device sample rate.
     pub samples: Arc<Vec<f32>>,
@@ -54,6 +54,7 @@ struct Shared {
     volume: AtomicU32,
     shuffle: AtomicBool,
     ended: AtomicBool,
+    clock: AtomicBool,
     ring: Mutex<Vec<f32>>,
 }
 
@@ -87,6 +88,7 @@ pub async fn engine_loop(
         volume: AtomicU32::new(initial_volume.clamp(0.0, 1.0).to_bits()),
         shuffle: AtomicBool::new(false),
         ended: AtomicBool::new(false),
+        clock: AtomicBool::new(false),
         ring: Mutex::new(Vec::with_capacity(RING_FRAMES * 2)),
     });
 
@@ -180,15 +182,15 @@ fn spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
 }
 
 fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
-    let stream = match open_stream(&shared) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("ting audio: {e}");
-            return;
-        }
-    };
-    // Keep the stream alive forever inside this thread.
+    // Try a real output stream; if the machine has none, keep running on a
+    // software clock so the app still plays, seeks and advances tracks.
+    let stream = open_stream(&shared).ok();
+    if stream.is_none() {
+        eprintln!("ting audio: no output device; using silent clock");
+        shared.clock.store(true, Ordering::Relaxed);
+    }
     let _guard = stream;
+    let mut last_tick = std::time::Instant::now();
     loop {
         match msg_rx.recv_timeout(std::time::Duration::from_millis(40)) {
             Ok(Msg::Quit) => break,
@@ -196,8 +198,36 @@ fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
+        if shared.clock.load(Ordering::Relaxed) {
+            tick_silent_clock(&shared, last_tick.elapsed());
+        }
+        last_tick = std::time::Instant::now();
         drive_advance(&shared);
         preload_next(&shared);
+    }
+}
+
+/// Advance the play position by wall-clock time when no device consumes
+/// samples. Spectrum stays flat (silent), but progress works.
+fn tick_silent_clock(shared: &Arc<Shared>, delta: std::time::Duration) {
+    if !shared.playing.load(Ordering::Relaxed) {
+        return;
+    }
+    let cur = shared.cur.lock();
+    let Some(loaded) = cur.as_ref() else { return };
+    let rate = loaded.rate as u64;
+    if rate == 0 {
+        return;
+    }
+    let advance = (delta.as_secs_f64() * rate as f64) as u64;
+    let total = loaded.samples.len() as u64 / 2;
+    let pos = shared.pos.load(Ordering::Relaxed);
+    let new_pos = pos.saturating_add(advance);
+    if new_pos >= total {
+        shared.pos.store(total, Ordering::Relaxed);
+        shared.ended.store(true, Ordering::SeqCst);
+    } else {
+        shared.pos.store(new_pos, Ordering::Relaxed);
     }
 }
 
@@ -335,7 +365,7 @@ fn open_stream(shared: &Arc<Shared>) -> Result<cpal::Stream, String> {
     let cfg = device
         .default_output_config()
         .map_err(|e| format!("audio config: {e}"))?;
-    let rate = cfg.sample_rate().0;
+    let _rate = cfg.sample_rate().0;
     let channels = cfg.channels() as usize;
     let stream_cfg: cpal::StreamConfig = cfg.into();
     let shared_cb = shared.clone();

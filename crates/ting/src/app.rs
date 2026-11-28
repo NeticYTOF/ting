@@ -46,6 +46,10 @@ pub struct App {
     pub show_visualizer: bool,
     pub pill_index: usize,
     pub visible_tracks: Vec<Track>,
+    pub art_track_id: Option<String>,
+    pub pill_mode: bool,
+    pub desktop_pill: std::sync::Arc<parking_lot::RwLock<crate::ui::desktop_pill::PillState>>,
+    pub desktop_pill_on: bool,
 }
 
 pub enum FocusList {
@@ -127,6 +131,19 @@ pub async fn run() -> Result<(), String> {
             show_visualizer: true,
             pill_index: 0,
             visible_tracks: Vec::new(),
+            art_track_id: None,
+            pill_mode: settings.pill.start_collapsed,
+            desktop_pill: std::sync::Arc::new(parking_lot::RwLock::new(
+                crate::ui::desktop_pill::PillState {
+                    corner: crate::ui::desktop_pill::Corner::from_str(&settings.pill.corner),
+                    title: "Nothing playing".into(),
+                    artist: String::new(),
+                    playing: false,
+                    spectrum: [0.0; 32],
+                    art_rows: Vec::new(),
+                },
+            )),
+            desktop_pill_on: false,
         },
     )
     .await;

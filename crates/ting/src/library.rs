@@ -69,7 +69,7 @@ fn read_track(path: &Path) -> Track {
                         track.album = album.to_string();
                     }
                 }
-                if let Some(pic) = tag.pictures().first() {
+                if let Some(_pic) = tag.pictures().first() {
                     track.art_path = Some(path.to_string_lossy().to_string());
                 }
             }

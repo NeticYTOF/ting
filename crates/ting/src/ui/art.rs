@@ -44,8 +44,8 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     };
 
     // Kick a refresh when the track changed and not already in-flight.
-    if app.last_track_id.as_deref() != Some(track.id.as_str()) {
-        app.last_track_id = Some(track.id.clone());
+    if app.art_track_id.as_deref() != Some(track.id.as_str()) {
+        app.art_track_id = Some(track.id.clone());
         spawn_refresh(app, &track);
     }
 
@@ -53,10 +53,89 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let art: Vec<Line> = lines
         .iter()
         .take(inner.height as usize)
-        .map(|l| Line::from(l.as_str()))
+        .map(|l| ansi_line(l))
         .collect();
     let para = Paragraph::new(art).style(Style::new().bg(crate::ui::BG));
     f.render_widget(para, inner);
+}
+
+/// Convert the art CLI's SGR sequence stream into styled spans.
+/// ting-art emits `ESC[38;2;r;g;b;48;2;r;g;bm` + glyph + `ESC[0m` cells.
+fn ansi_line(raw: &str) -> Line<'static> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut fg: Option<ratatui::style::Color> = None;
+    let mut bg: Option<ratatui::style::Color> = None;
+    let mut text = String::new();
+    let mut rest = raw;
+    while let Some(start) = rest.find('\x1b') {
+        let (before, after) = rest.split_at(start);
+        if !before.is_empty() {
+            spans.push(make_span(&mut text, fg, bg));
+        }
+        rest = &after[1..];
+        if !rest.starts_with('[') {
+            continue;
+        }
+        let Some(end) = rest.find('m') else { break };
+        let params = &rest[1..end];
+        rest = &rest[end + 1..];
+        if params == "0" {
+            fg = None;
+            bg = None;
+        } else {
+            apply_sgr(params, &mut fg, &mut bg);
+        }
+    }
+    if !rest.is_empty() {
+        spans.push(make_span(&mut text, fg, bg));
+    }
+    Line::from(spans)
+}
+
+fn apply_sgr(
+    params: &str,
+    fg: &mut Option<ratatui::style::Color>,
+    bg: &mut Option<ratatui::style::Color>,
+) {
+    let nums: Vec<u32> = params.split(';').filter_map(|p| p.parse().ok()).collect();
+    let mut i = 0;
+    while i < nums.len() {
+        match nums[i] {
+            38 if i + 3 < nums.len() && nums[i + 1] == 2 => {
+                *fg = Some(ratatui::style::Color::Rgb(
+                    nums[i + 2] as u8,
+                    nums[i + 3] as u8,
+                    *nums.get(i + 4).unwrap_or(&0) as u8,
+                ));
+                i += 5;
+            }
+            48 if i + 3 < nums.len() && nums[i + 1] == 2 => {
+                *bg = Some(ratatui::style::Color::Rgb(
+                    nums[i + 2] as u8,
+                    nums[i + 3] as u8,
+                    *nums.get(i + 4).unwrap_or(&0) as u8,
+                ));
+                i += 5;
+            }
+            _ => i += 1,
+        }
+    }
+}
+
+fn make_span(
+    text: &mut String,
+    fg: Option<ratatui::style::Color>,
+    bg: Option<ratatui::style::Color>,
+) -> Span<'static> {
+    let content = std::mem::take(text);
+    let mut style = ratatui::style::Style::new();
+    if let Some(c) = fg {
+        style = style.fg(c);
+    }
+    if let Some(c) = bg {
+        style = style.bg(c);
+    }
+    Span::styled(content, style)
 }
 
 fn spawn_refresh(app: &App, track: &ting_core::Track) {

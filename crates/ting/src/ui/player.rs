@@ -43,10 +43,17 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 /// Rebuild the on-screen list for the active sidebar section. The selection
 /// index always refers to this list, so Enter plays exactly what's highlighted.
 pub fn fill_visible_tracks(app: &mut App) {
-    app.visible_tracks = match app.selected_sidebar {
+    let computed = match app.selected_sidebar {
         SidebarSection::RecentlyPlayed => app.recent.clone(),
         SidebarSection::TopTracks => top_tracks(app),
         SidebarSection::TopArtists => top_artists(app),
+    };
+    // Friendly first-run: any empty list falls back to the whole library
+    // so there is always something to select and play.
+    app.visible_tracks = if computed.is_empty() {
+        app.library.read().tracks.clone()
+    } else {
+        computed
     };
     if app.selected_index >= app.visible_tracks.len() {
         app.selected_index = app.visible_tracks.len().saturating_sub(1);

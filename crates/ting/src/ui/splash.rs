@@ -96,43 +96,55 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
     // Right half: disc + block title + catchline.
     let half =
         Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)]).split(area);
+    let right = half[1];
+    if right.height < 4 || right.width < 8 {
+        return;
+    }
+    let disc_rows = (DISC.len() as u16).min(right.height / 2);
     let disc_block = Rect {
-        x: half[1].x,
-        y: half[1].y,
-        width: half[1].width.min(60),
-        height: DISC.len() as u16,
+        x: right.x,
+        y: right.y,
+        width: right.width.min(60),
+        height: disc_rows,
     };
     let disc_text = DISC
         .iter()
+        .take(disc_rows as usize)
         .map(|l| Line::from(Span::styled(*l, Style::new().fg(ACCENT))))
         .collect::<Vec<_>>();
     f.render_widget(Paragraph::new(disc_text), disc_block);
 
     // Block letters centered over remaining right width.
-    let title_y = disc_block.y + disc_block.height + 1;
+    let title_rows = (TITLE.len() as u16).min(right.height.saturating_sub(disc_rows + 1));
     let title_area = Rect {
-        x: half[1].x,
-        y: title_y,
-        width: half[1].width,
-        height: TITLE.len() as u16 + 1,
+        x: right.x,
+        y: right.y + disc_rows,
+        width: right.width,
+        height: title_rows,
     };
-    let title: Vec<Line> = TITLE.iter().map(|l| Line::from(*l)).collect();
+    let title: Vec<Line> = TITLE
+        .iter()
+        .take(title_rows as usize)
+        .map(|l| Line::from(*l))
+        .collect();
     let title_par = Paragraph::new(title).alignment(ratatui::layout::Alignment::Center);
     f.render_widget(title_par, title_area);
 
-    let catch_y = (title_y + TITLE.len() as u16 + 1).min(area.bottom().saturating_sub(2));
-    let catch_area = Rect {
-        x: half[1].x,
-        y: catch_y,
-        width: half[1].width,
-        height: 1,
-    };
-    f.render_widget(
-        Paragraph::new(format!("Some \"ting\" to listen to music."))
-            .style(Style::new().fg(DIM).add_modifier(Modifier::ITALIC))
-            .alignment(ratatui::layout::Alignment::Center),
-        catch_area,
-    );
+    let catch_y = title_area.y + title_rows;
+    if catch_y < right.bottom() {
+        let catch_area = Rect {
+            x: right.x,
+            y: catch_y,
+            width: right.width,
+            height: 1,
+        };
+        f.render_widget(
+            Paragraph::new(format!("Some \"ting\" to listen to music."))
+                .style(Style::new().fg(DIM).add_modifier(Modifier::ITALIC))
+                .alignment(ratatui::layout::Alignment::Center),
+            catch_area,
+        );
+    }
 }
 
 fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &mut App, area: Rect) {

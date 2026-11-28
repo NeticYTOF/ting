@@ -12,6 +12,27 @@ pub struct Settings {
     pub lyrics: LyricsPrefs,
     #[serde(default = "default_art_cli")]
     pub art_cli: Option<PathBuf>,
+    #[serde(default)]
+    pub pill: PillPrefs,
+}
+
+/// Mini pill mode: collapsed one-line player and desktop pill window.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PillPrefs {
+    /// Preferred corner: "top-left" | "top-right" | "bottom-left" | "bottom-right".
+    pub corner: String,
+    /// Start the TUI collapsed into the pill.
+    #[serde(default)]
+    pub start_collapsed: bool,
+}
+
+impl Default for PillPrefs {
+    fn default() -> Self {
+        Self {
+            corner: "bottom-right".into(),
+            start_collapsed: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -36,6 +57,7 @@ impl Default for Settings {
                 alignment: "center".into(),
             },
             art_cli: None,
+            pill: PillPrefs::default(),
         }
     }
 }

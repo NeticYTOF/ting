@@ -27,3 +27,6 @@ B. Main player: dark theme with one strong accent color. Left sidebar with libra
 
 ## Commits rule (from Aarav)
 - All commits must be authored by NeticYTOF (name: Netic, email: 179470117+NeticYTOF@users.noreply.github.com). Never change the git author config away from this identity.
+
+## Mini pill mode
+A floating mini-player "pill" mode: a slim, frameless, always-on-top desktop pill with a true-black (AMOLED) background, a small live visualizer strip in the middle, and a small album cover at one end. Toggle it with a key/command; it can be parked in any screen corner and remembers the spot. Keep the matching collapsed one-line pill view inside the TUI too, same look. The pill shows now-playing state at a glance (playing/paused) and stays beautiful and minimal.

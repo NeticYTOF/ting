@@ -1,8 +1,10 @@
 //! Terminal UI: splash (A) + player (B) layouts, input, art integration.
 mod art;
+pub mod desktop_pill;
 mod motif;
+mod pill;
 mod player;
-mod splash;
+pub mod splash;
 
 use crate::app::{App, FocusList, Tab, View};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -20,6 +22,19 @@ pub const DIM: Color = Color::Rgb(96, 104, 128);
 pub const BG: Color = Color::Rgb(18, 20, 28);
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
+    if app.pill_mode {
+        // Mini pill mode: everything else hidden behind a black screen.
+        f.render_widget(Block::new().style(Style::new().bg(Color::Black)), f.area());
+        pill::draw(f, app);
+        if let Some((msg, at)) = &app.toast {
+            if at.elapsed() < std::time::Duration::from_secs(3) {
+                draw_toast(f, msg);
+            } else {
+                app.toast = None;
+            }
+        }
+        return;
+    }
     let bg = Block::new().style(Style::new().bg(BG));
     f.render_widget(bg, f.area());
     match app.view {
@@ -132,6 +147,19 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         app.show_help = false;
         return;
     }
+    if app.pill_mode {
+        match key.code {
+            KeyCode::Char('m') => app.pill_mode = false,
+            KeyCode::Char(',') => shift_pill_corner(app),
+            KeyCode::Char('.') => shift_pill_corner(app),
+            KeyCode::Char(' ') => crate::audio::toggle(app).await,
+            KeyCode::Char('n') => crate::audio::skip(app).await,
+            KeyCode::Char('p') => crate::audio::prev(app).await,
+            KeyCode::Char('q') => app.should_quit = true,
+            _ => {}
+        }
+        return;
+    }
     if app.show_fetch_prompt {
         match key.code {
             KeyCode::Esc => {
@@ -218,6 +246,24 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.pill_index = 1;
             }
         }
+        KeyCode::Char('m') if key.modifiers.is_empty() => app.pill_mode = !app.pill_mode,
+        KeyCode::Char('M') => {
+            if app.desktop_pill_on {
+                app.desktop_pill_on = false;
+            } else {
+                crate::ui::desktop_pill::spawn(app.desktop_pill.clone());
+                app.desktop_pill_on = true;
+            }
+            app.toast = Some((
+                if app.desktop_pill_on {
+                    "Desktop pill on"
+                } else {
+                    "Desktop pill off"
+                }
+                .into(),
+                std::time::Instant::now(),
+            ));
+        }
         KeyCode::Left if app.view == View::Splash => {
             app.pill_index = app.pill_index.saturating_sub(1);
         }
@@ -296,4 +342,35 @@ fn next_tab(t: &Tab) -> Tab {
         Tab::Lyrics => Tab::Queue,
         Tab::Queue => Tab::NowPlaying,
     }
+}
+
+/// Cycle the pill to the next corner and persist the choice.
+fn shift_pill_corner(app: &mut App) {
+    let cur = crate::ui::desktop_pill::Corner::from_str(&app.settings.pill.corner);
+    let next = cur.next();
+    app.settings.pill.corner = next.as_str().to_string();
+    app.desktop_pill.write().corner = next;
+    let _ = app.settings.save();
+    app.toast = Some((
+        format!("Pill parked {}", next.as_str()),
+        std::time::Instant::now(),
+    ));
+}
+
+/// Push fresh playback info into the desktop pill window state.
+pub fn sync_desktop_pill(app: &App) {
+    let status = app.audio_status.borrow().clone();
+    let mut pill = app.desktop_pill.write();
+    pill.title = status
+        .now_playing
+        .as_ref()
+        .map(|t| t.title.clone())
+        .unwrap_or_else(|| "Nothing playing".into());
+    pill.artist = status
+        .now_playing
+        .as_ref()
+        .map(|t| t.artist.clone())
+        .unwrap_or_default();
+    pill.playing = status.playing;
+    pill.spectrum = status.spectrum;
 }
