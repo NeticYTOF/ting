@@ -791,6 +791,28 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.toast = Some(("Added to queue".into(), std::time::Instant::now()));
             }
         }
+        KeyCode::Char('g') => {
+            // Album page for the highlighted row's album.
+            if let Some(t) = app.visible_tracks.get(app.selected_index) {
+                let album = t.album.clone();
+                let artist = t.artist.clone();
+                if !album.is_empty() && album != "Local files" {
+                    app.detail_focus = Some(if artist.is_empty() {
+                        album
+                    } else {
+                        format!("{album}")
+                    });
+                    app.detail_tracks.clear();
+                    app.detail_sel = 0;
+                    app.view = View::AlbumDetail;
+                } else {
+                    app.toast = Some((
+                        "No album tag on that track".into(),
+                        std::time::Instant::now(),
+                    ));
+                }
+            }
+        }
         _ => {}
     }
 }
