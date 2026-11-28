@@ -1,0 +1,215 @@
+//! The full-screen visualizer must fit at all four sizes, show the
+//! wordmark and tabs, keep the seek row readable, and hide the sidebar
+//! below ~90 columns.
+
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+
+fn viz_app() -> ting::app::App {
+    use ting::app::*;
+    let (audio_cmd_tx, _audio_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut st = ting::audio::AudioStatus::default();
+    st.now_playing = Some(ting_core::Track::local(std::path::PathBuf::from(
+        "Midnight Station.mp3",
+    )));
+    st.playing = true;
+    st.elapsed_secs = 14.0;
+    st.total_secs = 185.0;
+    st.volume = 1.0;
+    let (_status_tx, status_rx) = tokio::sync::watch::channel(st);
+    let (_fetch_tx, fetch_event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (fetch_cmd_tx, _fetch_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let library = std::sync::Arc::new(parking_lot::RwLock::new(ting_core::Library::default()));
+    let settings = ting_core::Settings::default();
+    let t1 = ting_core::Track::local(std::path::PathBuf::from("Midnight Station.mp3"));
+    let t2 = ting_core::Track::local(std::path::PathBuf::from("Paper Boats.mp3"));
+    library.write().tracks.extend([t1.clone(), t2]);
+    let recent = vec![t1.clone(), t1.clone(), t1];
+    let app = App {
+        should_quit: false,
+        view: View::Splash,
+        tab: Tab::NowPlaying,
+        settings,
+        library,
+        audio_cmd: audio_cmd_tx,
+        audio_status: status_rx,
+        fetch_events: fetch_event_rx,
+        fetch_cmds: fetch_cmd_tx,
+        toast: None,
+        focused_list: FocusList::Sidebar,
+        show_help: false,
+        fetch_log: Vec::new(),
+        artist_list_height: 0,
+        selected_sidebar: SidebarSection::RecentlyPlayed,
+        sidebar_rows: Vec::new(),
+        recent,
+        last_track_id: None,
+        selected_index: 0,
+        show_fetch_prompt: false,
+        fetch_prompt_text: String::new(),
+        art_state: ting::ui::ArtState::shared(),
+        peak_history: Vec::new(),
+        show_visualizer: true,
+        visualizer: ting::ui::VisualizerKind::default(),
+        queue_sel: 0,
+        palette_open: false,
+        palette_query: String::new(),
+        palette_sel: 0,
+        search_open: false,
+        search_query: String::new(),
+        search_sel: 0,
+        search_results: Vec::new(),
+        muted: false,
+        sort_mode: ting_core::SortMode::default(),
+        filter_artist: None,
+        filter_album: None,
+        list_cache_key: (0, 0, 0),
+        list_cache: Vec::new(),
+        list_cache_artist: None,
+        list_cache_album: None,
+        repeat: ting::audio::RepeatMode::Off,
+        seekbar_held: false,
+        pill_index: 0,
+        visible_tracks: Vec::new(),
+        art_track_id: None,
+        pill_mode: false,
+        pill_expanded: false,
+        pill_drag_dx: 0,
+        viz_sidebar_sel: 0,
+        visualizer_tab: 0,
+        pill_drag_dy: 0,
+        desktop_pill: std::sync::Arc::new(parking_lot::RwLock::new(
+            ting::ui::desktop_pill::PillState {
+                corner: ting::ui::desktop_pill::Corner::BottomRight,
+                title: String::new(),
+                artist: String::new(),
+                playing: false,
+                spectrum: [0.0; 32],
+                art_rows: Vec::new(),
+                audible: false,
+            },
+        )),
+        desktop_pill_on: false,
+        playlists: parking_lot::RwLock::new(ting_core::Playlists::default()),
+        playlist_prompt: None,
+        play_counts: std::collections::HashMap::new(),
+        settings_sel: 0,
+        settings_prompt: None,
+        sleep_deadline: None,
+        scrobbles: ting_core::ScrobbleLog::default(),
+        device_list: Vec::new(),
+        device_sel: 0,
+        device_chooser_open: false,
+        lib_snapshot: (0, std::sync::Arc::new(Vec::new())),
+        detail_focus: None,
+        detail_tracks: Vec::new(),
+        detail_sel: 0,
+        art_cols: 0,
+        wave_rect: None,
+        art_rows: 0,
+        scan_warnings: Vec::new(),
+        scan_reports: {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            drop(tx);
+            rx
+        },
+        scan_note_tx: {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            drop(rx);
+            tx
+        },
+        lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
+            ting::lyrics_net::LyricsCache::new(),
+        )),
+        lyrics_pending: std::collections::HashSet::new(),
+    };
+    app
+}
+fn rows_at(w: u16, h: u16, app: &mut ting::app::App) -> Vec<String> {
+    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    term.draw(|f| ting::ui::viznow::draw(f, app)).unwrap();
+    let buf = term.backend().buffer().clone();
+    (0..h)
+        .map(|y| {
+            let b = &buf;
+            (0..w)
+                .map(move |x| b[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+#[test]
+fn visualizer_fits_and_shows_chrome_at_all_sizes() {
+    for (w, h) in [(80u16, 24u16), (120, 30), (140, 40), (200, 50)] {
+        let mut app = viz_app();
+        let rows = rows_at(w, h, &mut app);
+        for (i, row) in rows.iter().enumerate() {
+            let n = row.trim_end().chars().count();
+            assert!(n <= w as usize, "{w}x{h} row {i} overflows: {n}");
+        }
+        let joined = rows.join("\n");
+        assert!(joined.contains("t i n g"), "wordmark at {w}x{h}");
+        // Tabs: Now Playing highlight first.
+        assert!(joined.contains("Now Playing"), "tab label at {w}x{h}");
+        assert!(joined.contains("Lyrics"), "tab label at {w}x{h}");
+        assert!(joined.contains("Queue"), "tab label at {w}x{h}");
+    }
+}
+
+#[test]
+fn sidebar_hides_on_narrow_and_shows_on_wide() {
+    let mut app = viz_app();
+    let narrow = rows_at(80, 24, &mut app);
+    assert!(
+        !narrow.join("\n").contains("Your Top Tracks"),
+        "no sidebar under 90 cols"
+    );
+    let mut app2 = viz_app();
+    let wide = rows_at(140, 40, &mut app2);
+    assert!(
+        wide.join("\n").contains("Your Top Tracks"),
+        "sidebar visible at 140 cols"
+    );
+}
+
+#[test]
+fn spectrum_is_big_and_shaped_with_bass_peak() {
+    let mut app = viz_app();
+    let rows = rows_at(200, 50, &mut app);
+    // Filled columns: solid blocks must dominate the lower rows.
+    let solid: usize = rows.iter().map(|r| r.matches('█').count()).sum();
+    assert!(solid > 400, "big filled spectrum, got {solid} solid cells");
+    // Bass-biased: the left third of the lowest spectrum row is fuller
+    // than the right third.
+    // The spectrum lives right of the sidebar; skip the sidebar columns.
+    let cut = (200.0 * 0.4) as usize;
+    let bottom_area_row = rows
+        .iter()
+        .rfind(|r| r.chars().skip(cut).filter(|c| *c == '█').count() > 10);
+    let Some(bottom) = bottom_area_row else {
+        panic!("no filled spectrum row");
+    };
+    let bottom_chars: Vec<char> = bottom.chars().collect();
+    let spec_chars: Vec<char> = bottom_chars[cut..].to_vec();
+    let third = spec_chars.len() / 3;
+    let left: usize = spec_chars[..third].iter().filter(|c| **c == '█').count();
+    let right: usize = spec_chars[2 * third..]
+        .iter()
+        .filter(|c| **c == '█')
+        .count();
+    assert!(
+        left >= right,
+        "bass on the left dominates: left {left} vs right {right}"
+    );
+}
+
+#[test]
+fn volume_wedge_and_progress_render() {
+    let mut app = viz_app();
+    let rows = rows_at(140, 40, &mut app);
+    let joined = rows.join("\n");
+    assert!(joined.contains('▮') || joined.contains('▯'), "volume wedge");
+    assert!(joined.contains("0:14"), "elapsed in progress line");
+    assert!(joined.contains("3:05"), "total in progress line");
+}

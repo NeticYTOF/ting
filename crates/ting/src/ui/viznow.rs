@@ -4,81 +4,75 @@
 //! half, a small volume wedge with its percent, then progress and hints.
 //! Sidebar hides under ~90 columns; everything scales to the terminal.
 
-use crate::app::{App, SidebarSection};
+use crate::app::App;
 use crate::ui::art;
-use crate::ui::motif;
 use crate::ui::{ACCENT, BG, DIM};
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
-use ting_core::Track;
-
-/// Weights for the big spectrum's shaped falloff: tall bass on the left,
-/// quick drop to a low plateau. Gravity easing animates toward these.
-
+use ting_core::{format_mmss, Track};
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
     let show_sidebar = area.width >= 90;
+    // Row 0 is chrome (wordmark + tabs); content lives below it.
+    let content = Rect::new(
+        area.x,
+        area.y + 1,
+        area.width,
+        area.height.saturating_sub(1),
+    );
     let cols = Layout::horizontal(if show_sidebar {
-        [
-            Constraint::Percentage(30),
-            Constraint::Percentage(70),
-        ]
+        [Constraint::Percentage(30), Constraint::Percentage(70)]
     } else {
         [Constraint::Percentage(0), Constraint::Percentage(100)]
     })
-    .split(area);
+    .split(content);
 
     draw_top_row(f, app, area);
     if show_sidebar {
         draw_sidebar(f, app, cols[0]);
     }
-    let right = if show_sidebar { cols[1] } else { area };
+    let right = if show_sidebar { cols[1] } else { content };
     draw_center_column(f, app, right);
     draw_footer(f, app, area);
 }
 
 fn draw_top_row(f: &mut ratatui::Frame, app: &App, area: Rect) {
-    let left = Line::from(vec![
-        Span::styled("t i n g", Style::new().fg(DIM())),
-    ]);
-    let _ = left;
-    // wordmark far left
     f.render_widget(
-        Paragraph::new(Line::from(vec![Span::styled(
+        Paragraph::new(Line::from(Span::styled(
             "t i n g",
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-        )]))
+        )))
         .style(Style::new().bg(BG())),
         Rect::new(area.x, area.y, 12.min(area.width), 1),
     );
-    // tabs far right: first tab highlighted
-    let tabs_text = if app.visualizer_tab == 0 {
-        Line::from(vec![
-            Span::styled("Now Playing", Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)),
-            Span::styled(" · ", Style::new().fg(DIM())),
-            Span::styled("Lyrics", Style::new().fg(DIM())),
-            Span::styled(" · ", Style::new().fg(DIM())),
-            Span::styled("Queue", Style::new().fg(DIM())),
-        ])
-    } else if app.visualizer_tab == 1 {
-        Line::from(vec![
-            Span::styled("Now Playing", Style::new().fg(DIM())),
-            Span::styled(" · ", Style::new().fg(DIM())),
-            Span::styled("Lyrics", Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)),
-            Span::styled(" · ", Style::new().fg(DIM())),
-            Span::styled("Queue", Style::new().fg(DIM())),
-        ])
-    } else {
-        Line::from(vec![
-            Span::styled("Now Playing", Style::new().fg(DIM())),
-            Span::styled(" · ", Style::new().fg(DIM())),
-            Span::styled("Lyrics", Style::new().fg(DIM())),
-            Span::styled(" · ", Style::new().fg(DIM())),
-            Span::styled("Queue", Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)),
-        ])
+    let (np, ly, qu) = ("Now Playing", "Lyrics", "Queue");
+    let hi = Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD);
+    let lo = Style::new().fg(DIM());
+    let tabs_text = match app.visualizer_tab {
+        0 => Line::from(vec![
+            Span::styled(np, hi),
+            Span::styled(" · ", lo),
+            Span::styled(ly, lo),
+            Span::styled(" · ", lo),
+            Span::styled(qu, lo),
+        ]),
+        1 => Line::from(vec![
+            Span::styled(np, lo),
+            Span::styled(" · ", lo),
+            Span::styled(ly, hi),
+            Span::styled(" · ", lo),
+            Span::styled(qu, lo),
+        ]),
+        _ => Line::from(vec![
+            Span::styled(np, lo),
+            Span::styled(" · ", lo),
+            Span::styled(ly, lo),
+            Span::styled(" · ", lo),
+            Span::styled(qu, hi),
+        ]),
     };
     let tab_w = (tabs_text.width() as u16 + 1).min(area.width.saturating_sub(12));
     f.render_widget(
@@ -100,12 +94,11 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let title_w = ((w.saturating_sub(4)) * 3 / 5).clamp(8, 30);
     let sub_w = w.saturating_sub(title_w + 2).clamp(4, 30);
 
-    let groups: [(&str, &[Track]); 3] = [
-        ("Recently Played", &app.recent),
-        ("Your Top Tracks", &app.visible_tracks),
-        ("Your Top Artists", &app.visible_tracks),
+    let groups: [(&str, Vec<Track>); 3] = [
+        ("Recently Played", app.recent.clone()),
+        ("Your Top Tracks", app.recent.clone()),
+        ("Your Top Artists", app.recent.clone()),
     ];
-    // For ARTISTS group show one entry per artist (dedup).
     let mut artists_seen: Vec<String> = Vec::new();
     let mut lines: Vec<Line> = Vec::new();
     lines.push(Line::from(Span::styled(
@@ -129,17 +122,21 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             }
             let is_sel = app.viz_sidebar_sel == lines.len() as i16;
             let style = if is_sel {
-                Style::new().fg(Color::Black).bg(ACCENT()).add_modifier(Modifier::BOLD)
+                Style::new()
+                    .fg(Color::Black)
+                    .bg(ACCENT())
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::new().fg(Color::White)
             };
             let bar = if is_sel { "▎" } else { " " };
-            let t_txt = clip(&t.title, title_w);
-            let a_txt = clip(&t.artist, sub_w);
             lines.push(Line::from(vec![
                 Span::styled(format!("{bar} "), Style::new().fg(ACCENT())),
-                Span::styled(t_txt, style),
-                Span::styled(format!(" {a_txt}"), Style::new().fg(DIM())),
+                Span::styled(clip(&t.title, title_w), style),
+                Span::styled(
+                    format!(" {}", clip(&t.artist, sub_w)),
+                    Style::new().fg(DIM()),
+                ),
             ]));
             shown += 1;
             if shown >= 6 {
@@ -162,44 +159,38 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    // rows: art + labels (top 40%), spectrum (lower ~45%), vol + stats
     let head_h = (area.height * 2 / 5).max(6);
-    let spec_h = (area.height.saturating_sub(head_h)).saturating_sub(4).max(3);
+    let spec_h = area.height.saturating_sub(head_h).saturating_sub(4).max(3);
     let rows = Layout::vertical([
         Constraint::Length(head_h),
         Constraint::Length(spec_h),
         Constraint::Length(4),
     ])
     .split(area);
-
     draw_art_and_labels(f, app, rows[0]);
     draw_big_spectrum(f, app, rows[1]);
     draw_volume_wedge(f, app, rows[2]);
 }
 
 fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    // Block art ~12x6 centered; below: title, artist, album centered.
-    let art_cols = 12u16.min(area.width / 2);
+    let art_cols = 12u16;
     let art_rows = 6u16;
     let labels_h = 3;
     let total_h = art_rows + 1 + labels_h;
-    let top = area.height.saturating_sub(total_h as u16) / 2;
+    let top = area.height.saturating_sub(total_h) / 2;
 
     let status = app.audio_status.borrow().clone();
     let lines = app.art_state.lines.read().clone();
+    let x = area.x + (area.width.saturating_sub(art_cols)) / 2;
+    let art_rect = Rect::new(x, area.y + top, art_cols, art_rows);
     if !lines.is_empty() {
         let art: Vec<Line> = lines
             .iter()
             .take(art_rows as usize)
             .map(|l| art::ansi_line(l))
             .collect();
-        let x = area.x + (area.width.saturating_sub(art_cols.max(12))) / 2;
-        f.render_widget(
-            Paragraph::new(art).style(Style::new().bg(BG())),
-            Rect::new(x, area.y + top, art_cols.max(12), art_rows),
-        );
+        f.render_widget(Paragraph::new(art).style(Style::new().bg(BG())), art_rect);
     } else {
-        let x = area.x + (area.width.saturating_sub(art_cols.max(12))) / 2;
         let glyph: Vec<Line> = (0..art_rows)
             .map(|i| {
                 Line::from(Span::styled(
@@ -212,20 +203,12 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 ))
             })
             .collect();
-        f.render_widget(
-            Paragraph::new(glyph).style(Style::new().bg(BG())),
-            Rect::new(x, area.y + top, 12, art_rows),
-        );
+        f.render_widget(Paragraph::new(glyph).style(Style::new().bg(BG())), art_rect);
     }
 
     let label_y = area.y + top + art_rows + 1;
+    let label_area = Rect::new(area.x, label_y, area.width, labels_h);
     if let Some(t) = &status.now_playing {
-        let label_area = Rect::new(
-            area.x,
-            label_y,
-            area.width,
-            3,
-        );
         let l = vec![
             Line::from(Span::styled(
                 clip(&t.title, area.width as usize),
@@ -251,9 +234,9 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 
 fn draw_big_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
-    let n_bars = area.width.min(64) as usize;
-    let h = area.height as usize;
-    // Target shape: tall bass left, falling quickly to a plateau.
+    let n_bars = area.width as usize;
+    let rows_out = area.height as usize;
+    // Shape: tall bass on the far left, quick falloff to a low plateau.
     let shaped = |b: usize| -> f32 {
         let x = b as f32 / n_bars.max(1) as f32;
         if x < 0.08 {
@@ -261,33 +244,33 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
         } else if x < 0.2 {
             0.6 - (x - 0.08) / 0.12 * 0.45
         } else {
-            0.15 + (x * 0.05)
+            0.15 + x * 0.05
         }
     };
     let living = status.now_playing.is_some() && status.playing;
-    // Half-block pairs: two glyph rows per cell-row of screen.
-    let rows_out = h;
     let mut out: Vec<String> = vec![String::new(); rows_out];
     for b in 0..n_bars {
         let target = shaped(b);
-        let live_lvl = if living { (status.spectrum[b % 32]) } else { 0.0 };
-        let lvl = (target * 0.6 + live_lvl * 0.6).clamp(0.0, 1.0);
-        let col_h = ((lvl) * (rows_out as f32)).round() as usize;
-        for row in 0..rows_out {
-            let from_top = rows_out - 1 - row;
+        let live_lvl = if living { status.spectrum[b % 32] } else { 0.0 };
+        let lvl = (target * 0.7 + live_lvl * 0.7).clamp(0.0, 1.0);
+        let col_h = (lvl * rows_out as f32).round() as usize;
+        for (row_idx, row_line) in out.iter_mut().enumerate() {
+            let from_top = rows_out - 1 - row_idx;
             let ch = if from_top < col_h {
-                if from_top == col_h - 1 && col_h > 0 { '▀' } else { '█' }
+                if from_top == col_h.saturating_sub(1) && col_h > 0 {
+                    '▀'
+                } else {
+                    '█'
+                }
             } else {
                 ' '
             };
-            out[row].push(ch);
+            row_line.push(ch);
         }
     }
     let lines: Vec<Line> = out
         .iter()
-        .map(|s| {
-            Line::from(Span::styled(s.clone(), Style::new().fg(ACCENT())))
-        })
+        .map(|s| Line::from(Span::styled(s.clone(), Style::new().fg(ACCENT()))))
         .collect();
     f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
 }
@@ -297,25 +280,16 @@ fn draw_volume_wedge(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let v = status.volume;
     let pct = (v * 100.0).round() as u16;
     let blocks = (v * 6.0).round() as usize;
-    let wedge = (0..6)
-        .map(|i| {
-            if (6 - 1 - i) < blocks {
-                "▮"
-            } else {
-                "▯"
-            }
-        })
-        .collect::<String>();
+    let wedge: String = (0..6)
+        .map(|i| if (6 - 1 - i) < blocks { "▮" } else { "▯" })
+        .collect();
     let x = area.right().saturating_sub(14);
     let lines = vec![
         Line::from(Span::styled(
             format!("  {wedge}"),
             Style::new().fg(ACCENT()),
         )),
-        Line::from(Span::styled(
-            format!("  {pct}%"),
-            Style::new().fg(DIM()),
-        )),
+        Line::from(Span::styled(format!("  {pct}%"), Style::new().fg(DIM()))),
     ];
     f.render_widget(
         Paragraph::new(lines)
@@ -327,10 +301,8 @@ fn draw_volume_wedge(f: &mut ratatui::Frame, app: &App, area: Rect) {
 
 fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
-    let h = area.height;
-    let progress_y = area.y + h.saturating_sub(2);
-    let w = area.width as usize;
-    bar(f, &status, progress_y, w);
+    let progress_y = area.y + area.height.saturating_sub(2);
+    bar(f, &status, progress_y);
     let hints = [
         ("←→", "view"),
         ("/", "search"),
@@ -348,16 +320,26 @@ fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
         if i > 0 {
             spans.push(Span::raw("   "));
         }
-        spans.push(Span::styled(*k, Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)));
+        spans.push(Span::styled(
+            *k,
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+        ));
         spans.push(Span::styled(format!(" {l}"), Style::new().fg(DIM())));
     }
     f.render_widget(
         Paragraph::new(Line::from(spans)).style(Style::new().bg(BG())),
-        Rect::new(area.x, area.y + h.saturating_sub(1), area.width, 1),
+        Rect::new(
+            area.x,
+            area.y + area.height.saturating_sub(1),
+            area.width,
+            1,
+        ),
     );
 }
 
-fn bar(f: &mut ratatui::Frame, status: &crate::audio::AudioStatus, y: u16, w: usize) {
+fn bar(f: &mut ratatui::Frame, status: &crate::audio::AudioStatus, y: u16) {
+    let wide = f.area();
+    let w = wide.width as usize;
     let pct = if status.total_secs > 0.0 {
         (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
     } else {
@@ -375,8 +357,12 @@ fn bar(f: &mut ratatui::Frame, status: &crate::audio::AudioStatus, y: u16, w: us
             dots.push('─');
         }
     }
-    let e = ting_core::format_mmss(status.elapsed_secs);
-    let t = if status.total_secs > 0.0 { ting_core::format_mmss(status.total_secs) } else { "--:--".into() };
+    let e = format_mmss(status.elapsed_secs);
+    let t = if status.total_secs > 0.0 {
+        format_mmss(status.total_secs)
+    } else {
+        "--:--".to_string()
+    };
     let line = Line::from(vec![
         Span::styled(format!(" {e} "), Style::new().fg(DIM())),
         Span::styled(dots, Style::new().fg(ACCENT())),
@@ -384,6 +370,6 @@ fn bar(f: &mut ratatui::Frame, status: &crate::audio::AudioStatus, y: u16, w: us
     ]);
     f.render_widget(
         Paragraph::new(line).style(Style::new().bg(BG())),
-        Rect::new(f.area().x, y, f.area().width, 1),
+        Rect::new(wide.x, y, wide.width, 1),
     );
 }
