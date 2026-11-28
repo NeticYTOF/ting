@@ -703,8 +703,7 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
             // 32 bands at 2 cells each = 64; on wider strips we hold at 64
             // glyphs leaving calm margins, narrower strips drop high bands.
             let band_pairs = (cells / 2).min(status.spectrum.len());
-            for i in 0..band_pairs {
-                let b = status.spectrum[i];
+            for (i, b) in status.spectrum.iter().enumerate().take(band_pairs) {
                 let level = if live {
                     (b * 7.0).round() as usize
                 } else {
@@ -718,10 +717,9 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
         crate::ui::VisualizerKind::Waveform => {
             let dots = ['⠄', '⠆', '⠶', '⠾', '⠿', '⡿', '⣿'];
             let band_pairs = (cells / 2).min(status.spectrum.len());
-            for i in 0..band_pairs {
-                let b = status.spectrum[i];
+            for (i, b) in status.spectrum.iter().enumerate().take(band_pairs) {
                 let (amp, even) = if live {
-                    (b, i % 2 == 0)
+                    (*b, i % 2 == 0)
                 } else {
                     let sway = ((i as f32 * 0.5) + t * 2.0).sin();
                     (((sway * 0.5 + 0.5) * (0.4 + breath * 0.6)), true)
