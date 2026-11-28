@@ -20,9 +20,32 @@ use std::pin::Pin;
 
 pub use art::ArtState;
 
-pub const ACCENT: Color = Color::Rgb(122, 162, 247);
-pub const DIM: Color = Color::Rgb(96, 104, 128);
-pub const BG: Color = Color::Rgb(18, 20, 28);
+/// Live theme; apply_theme swaps it and every screen follows.
+pub static THEME: std::sync::LazyLock<parking_lot::RwLock<ting_core::Theme>> =
+    std::sync::LazyLock::new(|| {
+        parking_lot::RwLock::new(ting_core::theme_by_name("midnight").unwrap())
+    });
+
+pub fn apply_theme(name: &str) {
+    if let Some(t) = ting_core::theme_by_name(name) {
+        *THEME.write() = t;
+    }
+}
+
+pub fn ACCENT() -> Color {
+    let (r, g, b) = THEME.read().accent;
+    Color::Rgb(r, g, b)
+}
+
+pub fn DIM() -> Color {
+    let (r, g, b) = THEME.read().dim;
+    Color::Rgb(r, g, b)
+}
+
+pub fn BG() -> Color {
+    let (r, g, b) = THEME.read().bg;
+    Color::Rgb(r, g, b)
+}
 
 /// The visualizer family shown in the strip; cycles with `c`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -64,7 +87,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         }
         return;
     }
-    let bg = Block::new().style(Style::new().bg(BG));
+    let bg = Block::new().style(Style::new().bg(BG()));
     f.render_widget(bg, f.area());
     match app.view {
         View::Splash => splash::draw(f, app),
@@ -102,7 +125,7 @@ fn draw_toast(f: &mut ratatui::Frame, msg: &str) {
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT))
+        .border_style(Style::new().fg(ACCENT()))
         .style(Style::new().bg(Color::Rgb(28, 30, 44)));
     let text = Paragraph::new(Line::from(Span::styled(msg, Style::new().fg(Color::White))))
         .block(block)
@@ -116,18 +139,18 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT))
+        .border_style(Style::new().fg(ACCENT()))
         .title(" Fetch a link ")
         .style(Style::new().bg(Color::Rgb(28, 30, 44)));
     let lines = vec![
         Line::from(Span::styled(
             "Paste a music link and press ENTER (Esc cancels):",
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         )),
         Line::from(vec![
             Span::raw("  > "),
             Span::styled(app.fetch_prompt_text.clone(), Style::new().fg(Color::White)),
-            Span::styled("_", Style::new().fg(ACCENT)),
+            Span::styled("_", Style::new().fg(ACCENT())),
         ]),
     ];
     f.render_widget(Clear, area);
@@ -139,7 +162,7 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT))
+        .border_style(Style::new().fg(ACCENT()))
         .title(" Keys — any key closes ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
     let mut lines = vec![section(" everywhere ")];
@@ -245,12 +268,15 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
 }
 fn section(label: &str) -> Line<'static> {
     Line::from(vec![
-        Span::styled(" ▛▀ ", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            " ▛▀ ",
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+        ),
         Span::styled(
             label.to_string(),
-            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         ),
-        Span::styled(" ▀▜", Style::new().fg(DIM)),
+        Span::styled(" ▀▜", Style::new().fg(DIM())),
     ])
 }
 
@@ -258,7 +284,7 @@ fn hint(key: &str, what: &str) -> Line<'static> {
     Line::from(vec![
         Span::styled(
             format!("  {key:<9}"),
-            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         ),
         Span::styled(what.to_string(), Style::new().fg(Color::Gray)),
     ])
@@ -546,6 +572,13 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     .send(crate::audio::AudioCommand::QueueRemove(app.queue_sel));
                 app.queue_sel = app.queue_sel.min(status.queue.len().saturating_sub(1));
             }
+        }
+        KeyCode::Char('T') => {
+            let next = crate::ui::THEME.read().next();
+            crate::ui::apply_theme(next.name);
+            app.settings.theme = next.name.to_string();
+            let _ = app.settings.save();
+            app.toast = Some((format!("theme: {}", next.name), std::time::Instant::now()));
         }
         KeyCode::Char('t') => {
             // Cycle sleep timer off → 15 → 30 → 60 → 90 minutes.

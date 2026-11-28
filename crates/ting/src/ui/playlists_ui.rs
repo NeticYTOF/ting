@@ -1,9 +1,9 @@
 //! Playlist prompt: name a new playlist or add a track to an existing one.
 //! One overlay handles create / rename text entry and target choosing.
+use crate::ui::{ACCENT, BG, DIM};
 
 use crate::app::{App, PlaylistPrompt};
 use crate::fuzzy::fuzzy_filter;
-use crate::ui::{ACCENT, DIM};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -28,20 +28,20 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 } else {
                     "Rename this playlist (ENTER saves, Esc cancels):"
                 },
-                Style::new().fg(DIM),
+                Style::new().fg(DIM()),
             )));
             lines.push(Line::from(vec![
-                Span::styled(" > ", Style::new().fg(ACCENT)),
+                Span::styled(" > ", Style::new().fg(ACCENT())),
                 Span::styled(
                     text,
                     Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled("▏", Style::new().fg(ACCENT)),
+                Span::styled("▏", Style::new().fg(ACCENT())),
             ]));
             let block = Block::new()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::new().fg(ACCENT))
+                .border_style(Style::new().fg(ACCENT()))
                 .title(title)
                 .style(Style::new().bg(Color::Rgb(24, 26, 38)));
             f.render_widget(Clear, area);
@@ -55,7 +55,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                     "Add ",
                     Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(track.title.clone(), Style::new().fg(ACCENT)),
+                Span::styled(track.title.clone(), Style::new().fg(ACCENT())),
                 Span::styled(
                     " to:",
                     Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
@@ -64,7 +64,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             if hits.is_empty() {
                 lines.push(Line::from(Span::styled(
                     "  No playlists yet — press N to name a new one",
-                    Style::new().fg(DIM),
+                    Style::new().fg(DIM()),
                 )));
             }
             for (row, idx) in hits.iter().enumerate() {
@@ -72,7 +72,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 let style = if selected {
                     Style::new()
                         .fg(Color::Black)
-                        .bg(ACCENT)
+                        .bg(ACCENT())
                         .add_modifier(Modifier::BOLD)
                 } else {
                     Style::new().fg(Color::Gray)
@@ -81,12 +81,12 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             }
             lines.push(Line::from(Span::styled(
                 " N new playlist · ENTER add · Esc cancel",
-                Style::new().fg(DIM),
+                Style::new().fg(DIM()),
             )));
             let block = Block::new()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
-                .border_style(Style::new().fg(ACCENT))
+                .border_style(Style::new().fg(ACCENT()))
                 .title(" Playlists ")
                 .style(Style::new().bg(Color::Rgb(24, 26, 38)));
             f.render_widget(Clear, area);

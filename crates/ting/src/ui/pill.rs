@@ -1,9 +1,9 @@
 //! Mini pill mode: a collapsed one-line player parked in a screen corner.
 //! True-black background, tiny cover glyphs at one end, a live spectrum
 //! strip in the middle, inline controls. The corner choice persists.
+use crate::ui::{ACCENT, BG, DIM};
 
 use crate::app::App;
-use crate::ui::{ACCENT, DIM};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -56,13 +56,13 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         .unwrap_or_default();
     let controls = if status.playing { "⏸" } else { "▶" };
     let row0 = Line::from(vec![
-        Span::styled(" ▟▙ ", Style::new().fg(ACCENT)),
+        Span::styled(" ▟▙ ", Style::new().fg(ACCENT())),
         Span::styled(
             title,
             Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
         ),
-        Span::styled(format!(" — {artist}"), Style::new().fg(DIM)),
-        Span::styled(format!("   {controls}  ⏭  ⏹",), Style::new().fg(ACCENT)),
+        Span::styled(format!(" — {artist}"), Style::new().fg(DIM())),
+        Span::styled(format!("   {controls}  ⏭  ⏹",), Style::new().fg(ACCENT())),
     ]);
 
     // Row 1: live spectrum strip between dotted rails.
@@ -72,15 +72,15 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         status.playing,
     );
     let row1 = Line::from(vec![
-        Span::styled(" ·", Style::new().fg(DIM)),
-        Span::styled(strip, Style::new().fg(ACCENT)),
-        Span::styled("· ", Style::new().fg(DIM)),
+        Span::styled(" ·", Style::new().fg(DIM())),
+        Span::styled(strip, Style::new().fg(ACCENT())),
+        Span::styled("· ", Style::new().fg(DIM())),
     ]);
 
     // Row 2: hints.
     let row2 = Line::from(Span::styled(
         " m expand · , . corner · q quit",
-        Style::new().fg(DIM),
+        Style::new().fg(DIM()),
     ));
 
     let para = Paragraph::new(vec![row0, row1, row2]).style(Style::new().bg(Color::Black));

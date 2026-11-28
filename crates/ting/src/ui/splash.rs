@@ -1,9 +1,9 @@
 //! Splash / home screen (layout A): branding right, info left,
 //! menu pills bottom-left, braille waveform progress across the bottom.
+use crate::ui::{ACCENT, BG, DIM};
 
 use crate::app::App;
 use crate::ui::motif;
-use crate::ui::{ACCENT, BG, DIM};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -29,18 +29,18 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let lines = match &status.now_playing {
         Some(t) => vec![
             Line::from(vec![
-                Span::styled("now playing  ", Style::new().fg(DIM)),
+                Span::styled("now playing  ", Style::new().fg(DIM())),
                 Span::styled(
                     &t.title,
-                    Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+                    Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
                 ),
             ]),
             Line::from(vec![
-                Span::styled("artist       ", Style::new().fg(DIM)),
+                Span::styled("artist       ", Style::new().fg(DIM())),
                 Span::raw(&t.artist),
             ]),
             Line::from(vec![
-                Span::styled("type         ", Style::new().fg(DIM)),
+                Span::styled("type         ", Style::new().fg(DIM())),
                 Span::raw("local track"),
             ]),
         ],
@@ -51,19 +51,19 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
                     "{} tracks ready — press ENTER or P to open the player",
                     lib.tracks.len()
                 ),
-                Style::new().fg(DIM),
+                Style::new().fg(DIM()),
             )),
         ],
         None => vec![
             Line::from(""),
             Line::from(Span::styled(
                 "No music yet — press F to fetch a link, or drop files into your Music folder",
-                Style::new().fg(DIM),
+                Style::new().fg(DIM()),
             )),
         ],
     };
     drop(lib);
-    f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG)), area);
+    f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
 }
 
 const DISC: &[&str] = &[
@@ -110,7 +110,7 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
     let disc_text = DISC
         .iter()
         .take(disc_rows as usize)
-        .map(|l| Line::from(Span::styled(*l, Style::new().fg(ACCENT))))
+        .map(|l| Line::from(Span::styled(*l, Style::new().fg(ACCENT()))))
         .collect::<Vec<_>>();
     f.render_widget(Paragraph::new(disc_text), disc_block);
 
@@ -140,7 +140,7 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
         };
         f.render_widget(
             Paragraph::new(format!("Some \"ting\" to listen to music."))
-                .style(Style::new().fg(DIM).add_modifier(Modifier::ITALIC))
+                .style(Style::new().fg(DIM()).add_modifier(Modifier::ITALIC))
                 .alignment(ratatui::layout::Alignment::Center),
             catch_area,
         );
@@ -179,7 +179,7 @@ fn draw_progress(f: &mut ratatui::Frame, app: &App, area: Rect) {
         status.elapsed_secs,
     );
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(line, Style::new().fg(ACCENT)))),
+        Paragraph::new(Line::from(Span::styled(line, Style::new().fg(ACCENT())))),
         area,
     );
 }
@@ -210,8 +210,8 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
             glyphs.push(' ');
         }
         lines.push(Line::from(vec![
-            Span::styled(format!(" {:>2} ", band + 1), Style::new().fg(DIM)),
-            Span::styled(glyphs, Style::new().fg(ACCENT)),
+            Span::styled(format!(" {:>2} ", band + 1), Style::new().fg(DIM())),
+            Span::styled(glyphs, Style::new().fg(ACCENT())),
         ]));
     }
     let rule = motif::dotted_rule(rows[2].width as usize, "SPECTRUM");
@@ -231,13 +231,13 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
         status.elapsed_secs,
     );
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT)))),
+        Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT())))),
         rows[3],
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
             "Press F to fetch a link, or open PLAYER to browse your library.",
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         ))),
         rows[4],
     );
@@ -272,23 +272,23 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         "Direct files",
         "Any link",
     ];
-    let mut chips = vec![Span::styled("  sources: ", Style::new().fg(DIM))];
+    let mut chips = vec![Span::styled("  sources: ", Style::new().fg(DIM()))];
     for (i, s) in sources.iter().enumerate() {
         if i > 0 {
-            chips.push(Span::styled(" · ", Style::new().fg(DIM)));
+            chips.push(Span::styled(" · ", Style::new().fg(DIM())));
         }
-        chips.push(Span::styled(*s, Style::new().fg(ACCENT)));
+        chips.push(Span::styled(*s, Style::new().fg(ACCENT())));
     }
     f.render_widget(Paragraph::new(Line::from(chips)), rows[2]);
 
     let lines = vec![
         Line::from(Span::styled(
             "Fetch music from a link",
-            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
             "Press F, paste a URL, then press ENTER. Music arrives in your library and plays.",
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         )),
     ];
     f.render_widget(Paragraph::new(lines), rows[3]);
@@ -310,12 +310,12 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
             crate::fetch::FetchEvent::Done { title, .. } => format!("✓ {title}"),
             crate::fetch::FetchEvent::Failed { url, .. } => format!("! {url} (failed)"),
         };
-        log_lines.push(Line::from(Span::styled(label, Style::new().fg(DIM))));
+        log_lines.push(Line::from(Span::styled(label, Style::new().fg(DIM()))));
     }
     if log_lines.is_empty() {
         log_lines.push(Line::from(Span::styled(
             "  Nothing fetched yet. Your download history will appear here.",
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         )));
     }
     f.render_widget(Paragraph::new(log_lines), rows[4]);
@@ -334,13 +334,13 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         status.elapsed_secs,
     );
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT)))),
+        Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT())))),
         rows[5],
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
             "F fetch a link  ·  v visualizers  ·  q quit",
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         ))),
         rows[6],
     );

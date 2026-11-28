@@ -20,8 +20,14 @@ pub struct Settings {
     /// Fetch quality: "auto" | "hi" | "balanced".
     #[serde(default = "default_quality")]
     pub quality: String,
+    /// Theme preset name.
+    #[serde(default = "default_theme")]
+    pub theme: String,
 }
 
+fn default_theme() -> String {
+    "midnight".into()
+}
 fn default_quality() -> String {
     "auto".into()
 }
@@ -70,6 +76,7 @@ impl Default for Settings {
             pill: PillPrefs::default(),
             crossfade_secs: 0,
             quality: "auto".into(),
+            theme: "midnight".into(),
         }
     }
 }

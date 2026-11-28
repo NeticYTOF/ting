@@ -1,9 +1,9 @@
 //! Settings screen: keyboard-driven rows for the few things users change.
 //! Every change saves immediately; Esc goes back.
+use crate::ui::{ACCENT, BG, DIM};
 
 use crate::app::App;
 use crate::ui::motif;
-use crate::ui::{ACCENT, DIM};
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -77,7 +77,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         let head_style = if selected {
             Style::new()
                 .fg(Color::Black)
-                .bg(ACCENT)
+                .bg(ACCENT())
                 .add_modifier(Modifier::BOLD)
         } else {
             Style::new().fg(Color::White)
@@ -85,7 +85,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         lines.push(Line::from(vec![
             Span::styled(
                 marker,
-                Style::new().fg(if selected { Color::Black } else { DIM }),
+                Style::new().fg(if selected { Color::Black } else { DIM() }),
             ),
             Span::styled(format!("{} ", row.label()), head_style),
         ]));
@@ -94,7 +94,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 if app.settings.music_dirs.is_empty() {
                     lines.push(Line::from(Span::styled(
                         "    none yet — press A and type a folder path",
-                        Style::new().fg(DIM),
+                        Style::new().fg(DIM()),
                     )));
                 }
                 for dir in &app.settings.music_dirs {
@@ -104,7 +104,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                             dir.to_string_lossy().to_string(),
                             Style::new().fg(Color::Gray),
                         ),
-                        Span::styled("  (D removes the last one)", Style::new().fg(DIM)),
+                        Span::styled("  (D removes the last one)", Style::new().fg(DIM())),
                     ]));
                 }
             }
@@ -151,12 +151,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     let block = Block::new()
         .borders(Borders::NONE)
-        .style(Style::new().bg(crate::ui::BG));
+        .style(Style::new().bg(crate::ui::BG()));
     f.render_widget(Paragraph::new(lines).block(block), rows[3]);
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
             "Every change saves instantly.",
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         ))),
         rows[4],
     );
@@ -174,10 +174,10 @@ fn meter_line(volume: f32) -> Line<'static> {
     }
     m.push(']');
     Line::from(vec![
-        Span::styled(m, Style::new().fg(ACCENT)),
+        Span::styled(m, Style::new().fg(ACCENT())),
         Span::styled(
             format!("  {:>3}%", (volume * 100.0) as u32),
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         ),
     ])
 }
@@ -190,25 +190,25 @@ fn draw_prompt(f: &mut Frame, app: &App) {
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT))
+        .border_style(Style::new().fg(ACCENT()))
         .title(" Type a path or command ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
     let lines = vec![
         Line::from(Span::styled(
             "Path to a music folder, or art CLI executable:",
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         )),
         Line::from(vec![
-            Span::styled(" > ", Style::new().fg(ACCENT)),
+            Span::styled(" > ", Style::new().fg(ACCENT())),
             Span::styled(
                 text.clone(),
                 Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
             ),
-            Span::styled("▏", Style::new().fg(ACCENT)),
+            Span::styled("▏", Style::new().fg(ACCENT())),
         ]),
         Line::from(Span::styled(
             "ENTER saves · Esc cancels",
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         )),
     ];
     f.render_widget(Clear, area);

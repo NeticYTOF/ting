@@ -1,7 +1,7 @@
 //! Shared visual motif: glyph pills, dotted progress, glyph separators.
 //! Every screen uses these so the app reads as one piece.
-
 use crate::ui::{ACCENT, BG, DIM};
+
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -17,10 +17,10 @@ pub fn pills(selected: usize) -> Line<'static> {
         let style = if i == selected {
             Style::new()
                 .fg(ratatui::style::Color::Black)
-                .bg(ACCENT)
+                .bg(ACCENT())
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::new().fg(DIM)
+            Style::new().fg(DIM())
         };
         spans.push(Span::styled(format!("[{label}]"), style));
     }
@@ -29,19 +29,19 @@ pub fn pills(selected: usize) -> Line<'static> {
 
 pub fn header(f: &mut ratatui::Frame, area: Rect, _selected_pill: usize, screen: &str) {
     let left = Line::from(vec![
-        Span::styled("  ▛▀▖ ", Style::new().fg(ACCENT)),
-        Span::styled("ting", Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)),
-        Span::styled("  ·  ", Style::new().fg(DIM)),
-        Span::styled(screen, Style::new().fg(DIM)),
+        Span::styled("  ▛▀▖ ", Style::new().fg(ACCENT())),
+        Span::styled("ting", Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)),
+        Span::styled("  ·  ", Style::new().fg(DIM())),
+        Span::styled(screen, Style::new().fg(DIM())),
     ]);
-    f.render_widget(Paragraph::new(left).style(Style::new().bg(BG)), area);
+    f.render_widget(Paragraph::new(left).style(Style::new().bg(BG())), area);
 }
 
 pub fn header_right(f: &mut ratatui::Frame, area: Rect, text: &str) {
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(text, Style::new().fg(DIM))))
+        Paragraph::new(Line::from(Span::styled(text, Style::new().fg(DIM()))))
             .alignment(Alignment::Right)
-            .style(Style::new().bg(BG)),
+            .style(Style::new().bg(BG())),
         area,
     );
 }
@@ -78,7 +78,7 @@ pub fn dotted_rule(width: usize, label: &str) -> Line<'static> {
     let used = label.chars().count() + 2;
     let n = width.saturating_sub(used);
     Line::from(vec![
-        Span::styled(format!(" {label} "), Style::new().fg(ACCENT)),
-        Span::styled("·".repeat(n), Style::new().fg(DIM)),
+        Span::styled(format!(" {label} "), Style::new().fg(ACCENT())),
+        Span::styled("·".repeat(n), Style::new().fg(DIM())),
     ])
 }

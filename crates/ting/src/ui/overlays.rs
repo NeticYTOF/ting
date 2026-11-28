@@ -1,9 +1,9 @@
 //! Overlays: the command palette (Ctrl+P) and the instant fuzzy search (/).
 //! Both filter live as you type using the shared fuzzy matcher.
+use crate::ui::{ACCENT, BG, DIM};
 
 use crate::app::App;
 use crate::fuzzy::fuzzy_filter;
-use crate::ui::{ACCENT, BG, DIM};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -55,17 +55,17 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
         app.palette_sel = hits.len().saturating_sub(1);
     }
     let mut lines = vec![Line::from(vec![
-        Span::styled(" / ", Style::new().fg(ACCENT)),
+        Span::styled(" / ", Style::new().fg(ACCENT())),
         Span::styled(
             app.palette_query.clone(),
             Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
         ),
-        Span::styled("▏", Style::new().fg(ACCENT)),
+        Span::styled("▏", Style::new().fg(ACCENT())),
     ])];
     if hits.is_empty() {
         lines.push(Line::from(Span::styled(
             "  No matching command — keep typing or Esc to close",
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         )));
     }
     for (row, idx) in hits.iter().enumerate() {
@@ -73,7 +73,7 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
         let style = if selected {
             Style::new()
                 .fg(Color::Black)
-                .bg(ACCENT)
+                .bg(ACCENT())
                 .add_modifier(Modifier::BOLD)
         } else {
             Style::new().fg(Color::Gray)
@@ -82,12 +82,12 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
     }
     lines.push(Line::from(Span::styled(
         " ↑↓ choose · ENTER run · Esc close",
-        Style::new().fg(DIM),
+        Style::new().fg(DIM()),
     )));
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT))
+        .border_style(Style::new().fg(ACCENT()))
         .title(" Commands ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
     f.render_widget(Clear, area);
@@ -119,12 +119,12 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
     }
 
     let mut lines = vec![Line::from(vec![
-        Span::styled(" / ", Style::new().fg(ACCENT)),
+        Span::styled(" / ", Style::new().fg(ACCENT())),
         Span::styled(
             app.search_query.clone(),
             Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
         ),
-        Span::styled("▏", Style::new().fg(ACCENT)),
+        Span::styled("▏", Style::new().fg(ACCENT())),
     ])];
     if app.search_results.is_empty() {
         lines.push(Line::from(Span::styled(
@@ -133,7 +133,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             } else {
                 "  Nothing matched — try fewer letters"
             },
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         )));
     }
     for (i, t) in app.search_results.iter().enumerate() {
@@ -141,7 +141,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         let style = if selected {
             Style::new()
                 .fg(Color::Black)
-                .bg(ACCENT)
+                .bg(ACCENT())
                 .add_modifier(Modifier::BOLD)
         } else {
             Style::new().fg(Color::Gray)
@@ -149,24 +149,24 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         lines.push(Line::from(vec![
             Span::styled(
                 if selected { "▶ " } else { "♪ " },
-                Style::new().fg(if selected { Color::Black } else { DIM }),
+                Style::new().fg(if selected { Color::Black } else { DIM() }),
             ),
             Span::styled(format!("{} — {}", t.title, t.artist), style),
         ]));
     }
     lines.push(Line::from(Span::styled(
         " ↑↓ choose · ENTER play · a queue · Esc close",
-        Style::new().fg(DIM),
+        Style::new().fg(DIM()),
     )));
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT))
+        .border_style(Style::new().fg(ACCENT()))
         .title(" Search ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
     f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
-    let _ = BG;
+    let _ = BG();
 }
 
 fn overlay_rect(r: Rect, w: u16, h: u16) -> Rect {

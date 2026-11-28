@@ -1,11 +1,11 @@
 //! Main player screen (layout B): sidebar lists left, now playing right,
 //! spectrum strip bottom, vim-style key hints footer, tabbed views.
 //! Same glyph/dotted/pill language as the splash screen.
+use crate::ui::{ACCENT, BG, DIM};
 
 use crate::app::{App, SidebarSection, Tab};
 use crate::ui::art;
 use crate::ui::motif;
-use crate::ui::{ACCENT, BG, DIM};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -122,7 +122,7 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             let style = if selected {
                 Style::new()
                     .fg(Color::Black)
-                    .bg(ACCENT)
+                    .bg(ACCENT())
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::new().fg(Color::Gray)
@@ -130,7 +130,7 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             ListItem::new(Line::from(vec![
                 Span::styled(
                     if selected { "▶ " } else { "♪ " },
-                    Style::new().fg(if selected { Color::Black } else { DIM }),
+                    Style::new().fg(if selected { Color::Black } else { DIM() }),
                 ),
                 Span::styled(t.title.clone(), style),
                 Span::styled(
@@ -148,7 +148,7 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         ),
                         None => format!("  {}", t.artist),
                     },
-                    Style::new().fg(DIM),
+                    Style::new().fg(DIM()),
                 ),
             ]))
         })
@@ -160,10 +160,10 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     };
     let block = Block::new()
         .borders(Borders::TOP)
-        .border_style(Style::new().fg(DIM))
+        .border_style(Style::new().fg(DIM()))
         .title(Span::styled(
             label,
-            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD),
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         ));
     let list = List::new(items).block(block);
     let mut state = ListState::default();
@@ -178,7 +178,7 @@ fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let mut spans = Vec::new();
     for (i, name) in names.iter().enumerate() {
         if i > 0 {
-            spans.push(Span::styled(" · ", Style::new().fg(DIM)));
+            spans.push(Span::styled(" · ", Style::new().fg(DIM())));
         }
         let active = matches!(
             (app.selected_sidebar, i),
@@ -189,15 +189,15 @@ fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
         spans.push(Span::styled(
             *name,
             if active {
-                Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+                Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)
             } else {
-                Style::new().fg(DIM)
+                Style::new().fg(DIM())
             },
         ));
     }
-    spans.push(Span::styled("   ←→ switch", Style::new().fg(DIM)));
+    spans.push(Span::styled("   ←→ switch", Style::new().fg(DIM())));
     f.render_widget(
-        Paragraph::new(Line::from(spans)).style(Style::new().bg(BG)),
+        Paragraph::new(Line::from(spans)).style(Style::new().bg(BG())),
         area,
     );
 }
@@ -214,7 +214,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     };
     let tabs = Tabs::new(titles)
         .select(tab_idx)
-        .highlight_style(Style::new().fg(ACCENT).add_modifier(Modifier::BOLD));
+        .highlight_style(Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD));
     f.render_widget(tabs, rows[0]);
 
     let body = match app.tab {
@@ -225,17 +225,17 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         t.title.clone(),
                         Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                     )),
-                    Line::from(Span::styled(t.artist.clone(), Style::new().fg(DIM))),
-                    Line::from(Span::styled(t.album.clone(), Style::new().fg(DIM))),
+                    Line::from(Span::styled(t.artist.clone(), Style::new().fg(DIM()))),
+                    Line::from(Span::styled(t.album.clone(), Style::new().fg(DIM()))),
                     Line::from(""),
                     seekbar_line(&status, rows[1].width as usize, app.muted),
                 ]
             } else {
                 vec![
-                    Line::from(Span::styled("Nothing playing yet", Style::new().fg(DIM))),
+                    Line::from(Span::styled("Nothing playing yet", Style::new().fg(DIM()))),
                     Line::from(Span::styled(
                         "Pick something from the lists on the left and press ENTER.",
-                        Style::new().fg(DIM),
+                        Style::new().fg(DIM()),
                     )),
                 ]
             }
@@ -260,11 +260,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                                 vec![
                                     Line::from(Span::styled(
                                         format!("Searching lyrics for \"{}\"...", t.title),
-                                        Style::new().fg(DIM),
+                                        Style::new().fg(DIM()),
                                     )),
                                     Line::from(Span::styled(
                                         "Loved this track? Check back in a moment.",
-                                        Style::new().fg(DIM),
+                                        Style::new().fg(DIM()),
                                     )),
                                 ]
                             }
@@ -274,7 +274,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             } else {
                 vec![Line::from(Span::styled(
                     "Play a track to see its lyrics here.",
-                    Style::new().fg(DIM),
+                    Style::new().fg(DIM()),
                 ))]
             }
         }
@@ -283,11 +283,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 vec![
                     Line::from(Span::styled(
                         "Queue is empty — press A on a track to add it.",
-                        Style::new().fg(DIM),
+                        Style::new().fg(DIM()),
                     )),
                     Line::from(Span::styled(
                         "  s shuffle · e repeat · J/K move · x remove",
-                        Style::new().fg(DIM),
+                        Style::new().fg(DIM()),
                     )),
                 ]
             } else {
@@ -301,7 +301,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         let style = if selected {
                             Style::new()
                                 .fg(Color::Black)
-                                .bg(ACCENT)
+                                .bg(ACCENT())
                                 .add_modifier(Modifier::BOLD)
                         } else {
                             Style::new().fg(Color::Gray)
@@ -309,17 +309,17 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Line::from(vec![
                             Span::styled(
                                 if selected { "▶ " } else { "  " },
-                                Style::new().fg(if selected { Color::Black } else { DIM }),
+                                Style::new().fg(if selected { Color::Black } else { DIM() }),
                             ),
                             Span::styled(format!("{}. ", i + 1), style),
                             Span::styled(t.title.clone(), style),
-                            Span::styled(format!("  — {}", t.artist), Style::new().fg(DIM)),
+                            Span::styled(format!("  — {}", t.artist), Style::new().fg(DIM())),
                         ])
                     })
                     .collect();
                 rows.push(Line::from(Span::styled(
                     "  J/K move · x remove · s shuffle · e repeat",
-                    Style::new().fg(DIM),
+                    Style::new().fg(DIM()),
                 )));
                 rows
             }
@@ -327,7 +327,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     };
     let block = Block::new()
         .borders(Borders::NONE)
-        .style(Style::new().bg(BG));
+        .style(Style::new().bg(BG()));
     f.render_widget(Paragraph::new(body).block(block), rows[1]);
 }
 
@@ -351,18 +351,18 @@ fn synced_lyrics(raw: &str, elapsed: f64) -> Vec<Line<'static>> {
     let mut out = Vec::with_capacity(timed.len() + 2);
     out.push(Line::from(Span::styled(
         " ♪ synced lyrics ",
-        Style::new().fg(DIM),
+        Style::new().fg(DIM()),
     )));
     for (i, (_, text)) in timed.iter().enumerate() {
         let is_active = active == Some(i);
         let style = if is_active {
-            Style::new().fg(ACCENT).add_modifier(Modifier::BOLD)
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)
         } else {
             Style::new().fg(Color::Rgb(120, 128, 150))
         };
         let marker = if is_active { " ▶ " } else { "   " };
         out.push(Line::from(vec![
-            Span::styled(marker.to_string(), Style::new().fg(ACCENT)),
+            Span::styled(marker.to_string(), Style::new().fg(ACCENT())),
             Span::styled(text.clone(), style),
         ]));
     }
@@ -420,11 +420,11 @@ fn seekbar_line(status: &crate::audio::AudioStatus, width: usize, muted: bool) -
         format!(" {:>3}%", (status.volume * 100.0) as u32)
     };
     Line::from(vec![
-        Span::styled(wave, Style::new().fg(ACCENT)),
-        Span::styled(format!("  {meter}{vol_label}"), Style::new().fg(DIM)),
+        Span::styled(wave, Style::new().fg(ACCENT())),
+        Span::styled(format!("  {meter}{vol_label}"), Style::new().fg(DIM())),
         Span::styled(
             " ⏮ ─ ● ─ ⏭".to_string(),
-            Style::new().fg(if status.playing { ACCENT } else { DIM }),
+            Style::new().fg(if status.playing { ACCENT() } else { DIM() }),
         ),
     ])
 }
@@ -484,13 +484,13 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
     }
     let block = Block::new()
         .borders(Borders::TOP)
-        .border_style(Style::new().fg(DIM))
+        .border_style(Style::new().fg(DIM()))
         .title(Span::styled(
             format!(" {} ", kind.label()),
-            Style::new().fg(DIM),
+            Style::new().fg(DIM()),
         ));
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(line, Style::new().fg(ACCENT)))).block(block),
+        Paragraph::new(Line::from(Span::styled(line, Style::new().fg(ACCENT())))).block(block),
         area,
     );
 }
@@ -498,8 +498,8 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
 fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
     let hints = "space play/pause · n next · p prev · ←→ seek · ↑↓ lists · enter play · a queue · s shuffle · tab view · +− vol · f fetch · ? help · q home";
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(hints, Style::new().fg(DIM))))
-            .style(Style::new().bg(BG)),
+        Paragraph::new(Line::from(Span::styled(hints, Style::new().fg(DIM()))))
+            .style(Style::new().bg(BG())),
         area,
     );
 }

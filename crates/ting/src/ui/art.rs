@@ -1,8 +1,8 @@
 //! Album-art panel: ting calls the configured art CLI (default: ting-art)
 //! and caches its output lines, refreshing whenever the track changes.
+use crate::ui::{ACCENT, BG, DIM};
 
 use crate::app::App;
-use crate::ui::{ACCENT, DIM};
 use parking_lot::RwLock;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -28,8 +28,8 @@ impl ArtState {
 pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let block = Block::new()
         .borders(Borders::ALL)
-        .border_style(Style::new().fg(DIM))
-        .title(Span::styled(" ALBUM ART ", Style::new().fg(ACCENT)));
+        .border_style(Style::new().fg(DIM()))
+        .title(Span::styled(" ALBUM ART ", Style::new().fg(ACCENT())));
     let inner = block.inner(area);
     f.render_widget(block, area);
 
@@ -37,7 +37,7 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let Some(track) = status.now_playing else {
         f.render_widget(
             Paragraph::new("No art yet — play something to see its cover here.")
-                .style(Style::new().fg(DIM)),
+                .style(Style::new().fg(DIM())),
             inner,
         );
         return;
@@ -55,7 +55,7 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         .take(inner.height as usize)
         .map(|l| ansi_line(l))
         .collect();
-    let para = Paragraph::new(art).style(Style::new().bg(crate::ui::BG));
+    let para = Paragraph::new(art).style(Style::new().bg(crate::ui::BG()));
     f.render_widget(para, inner);
 }
 

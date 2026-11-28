@@ -99,6 +99,7 @@ pub enum SidebarSection {
 
 pub async fn run() -> Result<(), String> {
     let settings = Settings::load();
+    crate::ui::apply_theme(&settings.theme);
     let lib_cache = crate::library::load_cached();
     let initial_lib = lib_cache.unwrap_or_default();
 
