@@ -1,6 +1,6 @@
 //! Overlays: the command palette (Ctrl+P) and the instant fuzzy search (/).
 //! Both filter live as you type using the shared fuzzy matcher.
-use crate::ui::{ACCENT, BG, DIM};
+use crate::ui::{ACCENT, DIM};
 
 use crate::app::App;
 use crate::fuzzy::fuzzy_filter;
@@ -95,28 +95,72 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
 }
 
 pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
-    let area = overlay_rect(f.area(), 62.min(f.area().width), 18);
+    let area = overlay_rect(f.area(), 64.min(f.area().width), 20);
+    // One combined row set across everything ting knows: tracks, playlists,
+    // and commands. Each row knows what it is so Enter does the right thing.
+    #[derive(Clone)]
+    enum Hit {
+        Track(ting_core::Track),
+        Playlist(String),
+        Command(String),
+    }
+
     let lib = app.library.read();
-    let labels: Vec<String> = lib
+    let track_labels: Vec<String> = lib
         .tracks
         .iter()
         .map(|t| format!("{} — {}", t.title, t.artist))
         .collect();
-    let hits = fuzzy_filter(
-        &app.search_query,
-        labels.iter().map(|s| s.as_str()),
-        area.height as usize - 3,
-    );
-    // Materialize the actual Track rows for the hits.
-    let results: Vec<ting_core::Track> = hits
-        .iter()
-        .filter_map(|i| lib.tracks.get(*i).cloned())
-        .collect();
     drop(lib);
-    app.search_results = results;
-    if app.search_sel >= app.search_results.len() {
-        app.search_sel = app.search_results.len().saturating_sub(1);
+    let playlist_names = app.playlists.read().names();
+    let playlist_labels: Vec<String> = playlist_names
+        .iter()
+        .map(|n| format!("{n} — playlist"))
+        .collect();
+    let commands: Vec<String> = ACTIONS.iter().map(|a| a.to_string()).collect();
+
+    let budget = area.height as usize - 5;
+    let take_tracks = budget;
+    let track_hits = fuzzy_filter(
+        &app.search_query,
+        track_labels.iter().map(|s| s.as_str()),
+        take_tracks,
+    );
+    let playlist_hits = fuzzy_filter(
+        &app.search_query,
+        playlist_labels.iter().map(|s| s.as_str()),
+        3,
+    );
+    let command_hits = fuzzy_filter(&app.search_query, commands.iter().map(|s| s.as_str()), 3);
+
+    let mut rows: Vec<Hit> = Vec::new();
+    for i in track_hits {
+        if let Some(t) = app.library.read().tracks.get(i).cloned() {
+            rows.push(Hit::Track(t));
+        }
     }
+    for i in playlist_hits {
+        if let Some(n) = playlist_names.get(i) {
+            rows.push(Hit::Playlist(n.clone()));
+        }
+    }
+    for i in command_hits {
+        if let Some(c) = commands.get(i) {
+            rows.push(Hit::Command(c.clone()));
+        }
+    }
+
+    if app.search_sel >= rows.len() {
+        app.search_sel = rows.len().saturating_sub(1);
+    }
+    // Keep the track list in the old field so Enter elsewhere still works.
+    app.search_results = rows
+        .iter()
+        .filter_map(|h| match h {
+            Hit::Track(t) => Some(t.clone()),
+            _ => None,
+        })
+        .collect();
 
     let mut lines = vec![Line::from(vec![
         Span::styled(" / ", Style::new().fg(ACCENT())),
@@ -126,11 +170,11 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         ),
         Span::styled("▏", Style::new().fg(ACCENT())),
     ])];
-    if app.search_results.is_empty() {
+    if rows.is_empty() {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             if app.search_query.is_empty() {
-                "start typing — every track, artist and album is one keystroke away".to_string()
+                "searches your music, playlists and every command at once".to_string()
             } else {
                 format!(
                     "nothing for “{}” yet — a few letters usually finds it",
@@ -140,7 +184,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )));
     }
-    for (i, t) in app.search_results.iter().enumerate() {
+    for (i, hit) in rows.iter().enumerate() {
         let selected = i == app.search_sel;
         let style = if selected {
             Style::new()
@@ -150,16 +194,21 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         } else {
             Style::new().fg(Color::Gray)
         };
+        let (marker, text) = match hit {
+            Hit::Track(t) => ("♪ ", format!("{} — {}", t.title, t.artist)),
+            Hit::Playlist(n) => ("≡ ", format!("{n} — playlist")),
+            Hit::Command(c) => ("→ ", c.clone()),
+        };
         lines.push(Line::from(vec![
             Span::styled(
-                if selected { "▶ " } else { "♪ " },
+                if selected { "▶ " } else { marker },
                 Style::new().fg(if selected { Color::Black } else { DIM() }),
             ),
-            Span::styled(format!("{} — {}", t.title, t.artist), style),
+            Span::styled(text, style),
         ]));
     }
     lines.push(Line::from(Span::styled(
-        " ↑↓ choose · ENTER play · a queue · Esc close",
+        " ↑↓ choose · ENTER plays, opens or runs · Esc close",
         Style::new().fg(DIM()),
     )));
     let block = Block::new()
@@ -170,7 +219,6 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
     f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
-    let _ = BG();
 }
 
 fn overlay_rect(r: Rect, w: u16, h: u16) -> Rect {
