@@ -284,13 +284,13 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     motif::header_right(f, rows[0], "F new link · ENTER play · q back");
     f.render_widget(motif::pills(app.pill_index), rows[1]);
 
-    // Source chips: every service the fetch engine understands, one pill row.
+    // Source chips: generic descriptions of what the fetch engine accepts.
     let sources = [
-        "YouTube",
-        "Music",
-        "Spotify links",
-        "SoundCloud",
-        "Bandcamp pages",
+        "Video",
+        "Audio",
+        "Shared links",
+        "Cloud tracks",
+        "Artist pages",
         "Mixes",
         "Podcasts",
         "Direct files",
