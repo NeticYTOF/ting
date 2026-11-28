@@ -1930,7 +1930,7 @@ dependencies = [
 
 [[package]]
 name = "ting"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "crossterm",
@@ -1952,7 +1952,7 @@ dependencies = [
 
 [[package]]
 name = "ting-art"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "image",
@@ -1961,7 +1961,7 @@ dependencies = [
 
 [[package]]
 name = "ting-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "serde",
