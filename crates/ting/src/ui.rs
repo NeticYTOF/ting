@@ -547,6 +547,44 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.queue_sel = app.queue_sel.min(status.queue.len().saturating_sub(1));
             }
         }
+        KeyCode::Char('t') => {
+            // Cycle sleep timer off → 15 → 30 → 60 → 90 minutes.
+            let mins = app.sleep_deadline.map(|d| {
+                let left = d
+                    .saturating_duration_since(std::time::Instant::now())
+                    .as_secs()
+                    / 60;
+                match left {
+                    0..=15 => 30,
+                    16..=30 => 60,
+                    31..=60 => 90,
+                    _ => 0,
+                }
+            });
+            let mins = mins.unwrap_or(15);
+            let (deadline, ms) = if mins == 0 {
+                (None, 0)
+            } else {
+                (
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(mins * 60)),
+                    (std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_millis() as u64)
+                        + (mins as u64) * 60_000,
+                )
+            };
+            app.sleep_deadline = deadline;
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::SetSleep(ms));
+            app.toast = Some((
+                if mins == 0 {
+                    "Sleep timer off".into()
+                } else {
+                    format!("Sleep in {mins} minutes")
+                },
+                std::time::Instant::now(),
+            ));
+        }
         KeyCode::Left if app.view == View::Splash => {
             app.pill_index = app.pill_index.saturating_sub(1);
         }

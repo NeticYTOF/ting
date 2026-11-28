@@ -32,6 +32,25 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 
     fill_visible_tracks(app);
     motif::header(f, left_rows[0], app.pill_index, "PLAYER");
+    if let Some(deadline) = app.sleep_deadline {
+        let left = deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .as_secs();
+        if left == 0 {
+            app.sleep_deadline = None;
+        } else {
+            motif::header_right(
+                f,
+                Rect::new(
+                    left_rows[0].right().saturating_sub(22).max(left_rows[0].x),
+                    left_rows[0].y,
+                    22.min(right_rows[1].width),
+                    1,
+                ),
+                &format!("sleep {}:{:02}", left / 60, left % 60),
+            );
+        }
+    }
     draw_sidebar(f, app, left_rows[1]);
     draw_library_switcher(f, app, left_rows[2]);
     art::draw_art(f, app, right_rows[0]);

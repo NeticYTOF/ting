@@ -70,6 +70,7 @@ fn test_app() -> ting::app::App {
         play_counts: std::collections::HashMap::new(),
         settings_sel: 0,
         settings_prompt: None,
+        sleep_deadline: None,
         lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
             ting::lyrics_net::LyricsCache::new(),
         )),

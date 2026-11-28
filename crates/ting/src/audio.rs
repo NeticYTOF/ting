@@ -58,6 +58,8 @@ pub enum AudioCommand {
     QueueRemove(usize),
     /// Crossfade length between tracks, seconds (0 = off).
     SetCrossfade(u32),
+    /// Auto-pause at this UNIX ms timestamp (0 = off).
+    SetSleep(u64),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -73,6 +75,7 @@ pub struct AudioStatus {
     pub spectrum: [f32; 32],
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    pub sleep_ms: u64,
 }
 
 pub struct LoadedTrack {
@@ -96,6 +99,8 @@ struct Shared {
     ended: AtomicBool,
     clock: AtomicBool,
     crossfade_secs: AtomicU32,
+    /// UNIX milliseconds when playback should auto-pause (0 = off).
+    sleep_at_ms: AtomicU64,
     ring: Mutex<Vec<f32>>,
 }
 
@@ -133,6 +138,7 @@ pub async fn engine_loop(
         ended: AtomicBool::new(false),
         clock: AtomicBool::new(false),
         crossfade_secs: AtomicU32::new(0),
+        sleep_at_ms: AtomicU64::new(0),
         ring: Mutex::new(Vec::with_capacity(RING_FRAMES * 2)),
     });
 
@@ -187,6 +193,7 @@ fn snapshot(shared: &Shared) -> AudioStatus {
         spectrum: spectrum_from_ring(&shared.ring.lock()),
         shuffle: shared.shuffle.load(Ordering::Relaxed),
         repeat: *shared.repeat.lock(),
+        sleep_ms: shared.sleep_at_ms.load(Ordering::Relaxed),
     }
 }
 
@@ -243,6 +250,18 @@ fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
             Ok(Msg::Cmd(cmd)) => apply_cmd(&shared, cmd),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        // Sleep timer: auto-pause once, then clear.
+        let deadline_ms = shared.sleep_at_ms.load(Ordering::Relaxed);
+        if deadline_ms > 0 {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            if now_ms >= deadline_ms && shared.playing.load(Ordering::Relaxed) {
+                shared.playing.store(false, Ordering::Relaxed);
+                shared.sleep_at_ms.store(0, Ordering::Relaxed);
+            }
         }
         if shared.clock.load(Ordering::Relaxed) {
             tick_silent_clock(&shared, last_tick.elapsed());
@@ -351,6 +370,9 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
         }
         AudioCommand::SetCrossfade(secs) => {
             shared.crossfade_secs.store(secs, Ordering::Relaxed);
+        }
+        AudioCommand::SetSleep(at_ms) => {
+            shared.sleep_at_ms.store(at_ms, Ordering::Relaxed);
         }
     }
 }

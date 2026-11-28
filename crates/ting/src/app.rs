@@ -71,6 +71,7 @@ pub struct App {
     pub lyrics_pending: std::collections::HashSet<String>,
     pub settings_sel: usize,
     pub settings_prompt: Option<String>,
+    pub sleep_deadline: Option<std::time::Instant>,
 }
 
 /// Tiny state machine for the "add to playlist" chooser.
@@ -195,6 +196,7 @@ pub async fn run() -> Result<(), String> {
             lyrics_pending: std::collections::HashSet::new(),
             settings_sel: 0,
             settings_prompt: None,
+            sleep_deadline: None,
         },
     )
     .await;
