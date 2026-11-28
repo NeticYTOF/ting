@@ -218,8 +218,9 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                     ("TAB", "Now Playing / Lyrics / Queue"),
                     ("c", "cycle visualizer kind"),
                     ("e", "repeat off / one / all"),
-                    ("s", "shuffle the queue"),
                     ("v", "toggle the visualizer strip"),
+                    ("s", "smart shuffle — unheard first"),
+                    ("j", "jump straight to any song"),
                 ],
                 Tab::Lyrics => &[
                     ("TAB", "Now Playing / Lyrics / Queue"),
@@ -572,6 +573,12 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char(' ') => crate::audio::toggle(app).await,
         KeyCode::Char('n') => crate::audio::skip(app).await,
         KeyCode::Char('p') => crate::audio::prev(app).await,
+        // j: jump straight to any song — same instant search, one keystroke.
+        KeyCode::Char('j') => {
+            app.search_open = true;
+            app.search_query.clear();
+            app.search_sel = 0;
+        }
         KeyCode::Char('s') => {
             let _ = app.audio_cmd.send(crate::audio::AudioCommand::SmartShuffle);
             let queued = app.audio_status.borrow().queue.len();
