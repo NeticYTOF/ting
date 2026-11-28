@@ -255,3 +255,17 @@ fn viz_style_setting_persists() {
     let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
     assert_eq!(back.viz_style, "mirrored");
 }
+
+#[tokio::test]
+async fn progress_shows_remaining_and_fits_everywhere() {
+    for (w, h) in [(80u16, 24u16), (120, 30), (140, 40), (200, 50)] {
+        let mut app = viz_app();
+        let rows = rows_at(w, h, &mut app);
+        let joined = rows.join("
+");
+        assert!(joined.contains("-2:51"), "remaining at {w}x{h}");
+        for row in &rows {
+            assert!(row.trim_end().chars().count() <= w as usize, "overflow at {w}x{h}");
+        }
+    }
+}

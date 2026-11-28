@@ -433,7 +433,7 @@ fn bar(f: &mut ratatui::Frame, status: &crate::audio::AudioStatus, y: u16) {
     } else {
         0.0
     };
-    let dots_n = w.saturating_sub(14).max(4);
+    let dots_n = w.saturating_sub(22).max(4);
     let filled = (pct * dots_n as f64).round() as usize;
     let mut dots = String::new();
     for i in 0..dots_n {
@@ -446,14 +446,18 @@ fn bar(f: &mut ratatui::Frame, status: &crate::audio::AudioStatus, y: u16) {
         }
     }
     let e = format_mmss(status.elapsed_secs);
-    let t = if status.total_secs > 0.0 {
-        format_mmss(status.total_secs)
+    let (t, remaining) = if status.total_secs > 0.0 {
+        (
+            format_mmss(status.total_secs),
+            format!("-{}", format_mmss(status.total_secs - status.elapsed_secs)),
+        )
     } else {
-        "--:--".to_string()
+        ("--:--".to_string(), String::new())
     };
     let line = Line::from(vec![
         Span::styled(format!(" {e} "), Style::new().fg(DIM())),
         Span::styled(dots, Style::new().fg(ACCENT())),
+        Span::styled(format!(" {remaining} "), Style::new().fg(DIM())),
         Span::styled(format!(" {t} "), Style::new().fg(DIM())),
     ]);
     f.render_widget(
