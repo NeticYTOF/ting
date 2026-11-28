@@ -227,22 +227,56 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let body = match app.tab {
         Tab::NowPlaying => {
             if let Some(t) = &status.now_playing {
+                let w = rows[1].width as usize;
                 vec![
+                    // Title, breathing room, aligned metadata block.
                     Line::from(Span::styled(
                         t.title.clone(),
                         Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                     )),
-                    Line::from(Span::styled(t.artist.clone(), Style::new().fg(DIM()))),
-                    Line::from(Span::styled(t.album.clone(), Style::new().fg(DIM()))),
                     Line::from(""),
-                    seekbar_line(&status, rows[1].width as usize, app.muted),
+                    Line::from(vec![
+                        Span::styled("   artist ", Style::new().fg(DIM())),
+                        Span::styled(t.artist.clone(), Style::new().fg(Color::Gray)),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("   album  ", Style::new().fg(DIM())),
+                        Span::styled(t.album.clone(), Style::new().fg(Color::Gray)),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("   eq     ", Style::new().fg(DIM())),
+                        Span::styled(app.settings.eq.clone(), Style::new().fg(Color::Gray)),
+                        Span::styled(" · theme ", Style::new().fg(DIM())),
+                        Span::styled(
+                            crate::ui::THEME.read().name.to_string(),
+                            Style::new().fg(Color::Gray),
+                        ),
+                    ]),
+                    Line::from(""),
+                    Line::from(Span::styled(
+                        "·".repeat(w.saturating_sub(2)),
+                        Style::new().fg(DIM()),
+                    )),
+                    seekbar_line(&status, w, app.muted),
                 ]
             } else {
                 vec![
-                    Line::from(Span::styled("Nothing playing yet", Style::new().fg(DIM()))),
                     Line::from(Span::styled(
-                        "Pick something from the lists on the left and press ENTER.",
-                        Style::new().fg(DIM()),
+                        "nothing playing yet",
+                        Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+                    )),
+                    Line::from(""),
+                    Line::from(Span::styled(
+                        "  ♪ pick a track on the left, or",
+                        Style::new().fg(Color::Gray),
+                    )),
+                    Line::from(Span::styled(
+                        "  ♪ press / to search your library",
+                        Style::new().fg(Color::Gray),
+                    )),
+                    Line::from(Span::styled(
+                        "  ♪ press F to fetch a link",
+                        Style::new().fg(Color::Gray),
                     )),
                 ]
             }

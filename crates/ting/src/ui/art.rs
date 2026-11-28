@@ -36,8 +36,22 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let status = app.audio_status.borrow().clone();
     let Some(track) = status.now_playing else {
         f.render_widget(
-            Paragraph::new("No art yet — play something to see its cover here.")
-                .style(Style::new().fg(DIM())),
+            Paragraph::new(vec![
+                Line::from(Span::styled(
+                    "▟▙ cover art shows here",
+                    Style::new().fg(ACCENT()),
+                )),
+                Line::from(Span::styled(
+                    "play a track and ting renders its artwork",
+                    Style::new().fg(DIM()),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "art comes from the ting-art CLI",
+                    Style::new().fg(DIM()),
+                )),
+            ])
+            .style(Style::new().bg(crate::ui::BG())),
             inner,
         );
         return;
@@ -50,6 +64,18 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     }
 
     let lines = app.art_state.lines.read().clone();
+    // While the first render for this track is in flight, show a hint.
+    if lines.is_empty() {
+        f.render_widget(
+            Paragraph::new(vec![
+                Line::from(Span::styled(" · · · ", Style::new().fg(ACCENT()))),
+                Line::from(Span::styled("drawing artwork", Style::new().fg(DIM()))),
+            ])
+            .style(Style::new().bg(crate::ui::BG())),
+            inner,
+        );
+        return;
+    }
     let art: Vec<Line> = lines
         .iter()
         .take(inner.height as usize)
@@ -186,4 +212,3 @@ impl ArtDims {
         (cols, rows)
     }
 }
-
