@@ -36,3 +36,22 @@ fn ten_thousand_tracks_rescan_is_fast() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ten_thousand_track_cache_roundtrip_is_fast() {
+    let mut lib = ting_core::Library::default();
+    for i in 0..10_000 {
+        let t = ting_core::Track::local(std::path::PathBuf::from(format!("/music/t{i:05}.mp3")));
+        lib.tracks.push(t);
+    }
+    let json = serde_json::to_string(&lib).unwrap();
+    let t0 = std::time::Instant::now();
+    let back: ting_core::Library = serde_json::from_str(&json).unwrap();
+    let elapsed = t0.elapsed();
+    assert_eq!(back.tracks.len(), 10_000);
+    println!("10k cache decode: {elapsed:?} ({} bytes)", json.len());
+    assert!(
+        elapsed.as_millis() < 2_000,
+        "startup cache decode took {elapsed:?}"
+    );
+}

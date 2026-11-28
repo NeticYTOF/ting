@@ -61,6 +61,14 @@
   cached sorted/filtered lists, indexed per-frame lookups — guarded by a
   10k-track rescan test.
 
+## Performance notes (10k-track library, measured on this workstation)
+- Cold scan of 10k fake files: ~2.32 s; warm rescan through the tag cache:
+  ~0.78 s. Cache file ~1.88 MB, JSON decode back into memory: ~20 ms.
+- Startup does not rescan: it loads the cache (tens of ms) and scans in the
+  background, so the UI opens immediately even on a large library.
+- Per-frame cost is bounded: cached sorted/filtered lists, one HashMap for
+  scrobble lookups, and indexed spectrum/queue rendering.
+
 ## Next
 - Real waveform visualizer from ring-buffer samples (currently band-derived).
 - X11 desktop pill drawing beyond the current graceful stub.
