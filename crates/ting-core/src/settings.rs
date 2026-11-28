@@ -35,6 +35,9 @@ pub struct Settings {
     /// Show cover art in the player; turn off for pure text-only speed.
     #[serde(default = "default_true")]
     pub show_art: bool,
+    /// The first-run tour only shows until it has been completed once.
+    #[serde(default)]
+    pub tour_seen: bool,
 }
 
 fn default_true() -> bool {
@@ -102,6 +105,7 @@ impl Default for Settings {
             eq: "flat".into(),
             presence_url: None,
             show_art: true,
+            tour_seen: false,
         }
     }
 }

@@ -38,6 +38,8 @@ fn viz_app() -> ting::app::App {
         toast: None,
         focused_list: FocusList::Sidebar,
         show_help: false,
+        tour_step: None,
+        tour_at: None,
         fetch_log: Vec::new(),
         artist_list_height: 0,
         selected_sidebar: SidebarSection::RecentlyPlayed,

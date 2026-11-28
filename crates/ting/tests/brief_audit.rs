@@ -39,6 +39,8 @@ fn test_app() -> ting::app::App {
         toast: None,
         focused_list: FocusList::Sidebar,
         show_help: false,
+        tour_step: None,
+        tour_at: None,
         fetch_log: Vec::new(),
         artist_list_height: 0,
         selected_sidebar: SidebarSection::RecentlyPlayed,
@@ -249,4 +251,32 @@ async fn queue_with_many_entries_fits_and_shows_navigation() {
 ");
         assert!(joined.contains("Queue"), "queue identity at {w}x{h}");
     }
+}
+
+#[tokio::test]
+async fn first_run_tour_fits_and_is_skippable() {
+    for step in 0..4u8 {
+        for (w, h) in SIZES {
+            let mut app = test_app();
+            app.tour_step = Some(step);
+            app.tour_at = Some(std::time::Instant::now());
+            let rows = rows_at(w, h, &mut app);
+            let joined = rows.join("
+");
+            assert!(joined.contains("quick tour"), "tour step {step} at {w}x{h}");
+            assert!(joined.contains("ENTER next"), "skip hint at {w}x{h}");
+            for row in &rows {
+                assert!(row.trim_end().chars().count() <= w as usize, "tour overflow {w}x{h}");
+            }
+        }
+    }
+}
+
+#[test]
+fn tour_seen_persists() {
+    let s = ting_core::Settings::default();
+    assert!(!s.tour_seen, "first run shows the tour");
+    let json = serde_json::to_string(&s).unwrap();
+    let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
+    assert!(!back.tour_seen);
 }

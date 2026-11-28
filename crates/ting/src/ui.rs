@@ -196,6 +196,9 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         View::AlbumDetail => detail::draw(f, app),
         View::Stats => stats_ui::draw(f, app),
     }
+    if app.tour_step.is_some() {
+        draw_tour(f, app);
+    }
     if app.palette_open {
         overlays::draw_palette(f, app);
     }
@@ -221,6 +224,72 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     if app.show_help {
         draw_help(f, app);
     }
+}
+
+/// A four-step, twenty-second first-run tour. Plain language, one idea per
+/// screen, always skippable; finishing it is remembered in settings.
+fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
+    let Some(step) = app.tour_step else {
+        return;
+    };
+    let (title, body): (&str, &[&str]) = match step {
+        0 => (
+            "Welcome to ting",
+            &[
+                "Pick a song on the left, then press Enter to play.",
+                "Space pauses. n and p skip. That's enough to start.",
+            ],
+        ),
+        1 => (
+            "Find anything, fast",
+            &[
+                "Press / and type a few letters — title, artist or album.",
+                "Paste a link there and press Enter to fetch it.",
+            ],
+        ),
+        2 => (
+            "Keep the good ones",
+            &[
+                "Press a to queue a track, P to add it to a playlist.",
+                "Tab switches Now Playing, Lyrics and Queue.",
+            ],
+        ),
+        _ => (
+            "Make it yours",
+            &[
+                "T changes colors, o opens settings, V changes the visuals.",
+                "Press ? whenever you want the full key list.",
+            ],
+        ),
+    };
+    let w = 60.min(f.area().width.saturating_sub(2));
+    let h = 10.min(f.area().height.saturating_sub(2));
+    let area = center_rect(f.area(), w, h);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT()))
+        .title(format!(" A quick tour · {}/4 ", step + 1))
+        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
+    let mut lines = vec![
+        Line::from(Span::styled(
+            title,
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+    ];
+    for row in body {
+        lines.push(Line::from(Span::styled(
+            *row,
+            Style::new().fg(Color::White),
+        )));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "ENTER next  ·  Esc skip  ·  fades away on its own",
+        Style::new().fg(DIM()),
+    )));
+    f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
 fn draw_toast(f: &mut ratatui::Frame, msg: &str) {
@@ -438,6 +507,34 @@ pub fn is_fetch_url(s: &str) -> bool {
 }
 
 pub async fn on_key(app: &mut App, key: KeyEvent) {
+    if app.tour_step.is_some() {
+        match key.code {
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                let step = app.tour_step.unwrap_or(0) + 1;
+                if step >= 4 {
+                    app.tour_step = None;
+                    app.tour_at = None;
+                    app.settings.tour_seen = true;
+                    let _ = app.settings.save();
+                    app.toast = Some((
+                        "You're all set — press ? for every key".into(),
+                        std::time::Instant::now(),
+                    ));
+                } else {
+                    app.tour_step = Some(step);
+                    app.tour_at = Some(std::time::Instant::now());
+                }
+            }
+            KeyCode::Esc | KeyCode::Char('q') => {
+                app.tour_step = None;
+                app.tour_at = None;
+                app.settings.tour_seen = true;
+                let _ = app.settings.save();
+            }
+            _ => {}
+        }
+        return;
+    }
     if matches!(app.view, View::ArtistDetail | View::AlbumDetail) {
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => {
@@ -460,7 +557,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             KeyCode::Char('a') => {
                 if let Some(t) = app.detail_tracks.get(app.detail_sel).cloned() {
                     crate::audio::queue_track(app, t).await;
-                    app.toast = Some(("Added to queue".into(), std::time::Instant::now()));
+                    app.toast = Some(("Queued — it will play in a bit".into(), std::time::Instant::now()));
                 }
             }
             _ => {}
@@ -577,7 +674,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             KeyCode::Char('a') if key.modifiers.is_empty() => {
                 if let Some(t) = app.search_results.get(app.search_sel).cloned() {
                     crate::audio::queue_track(app, t).await;
-                    app.toast = Some(("Added to queue".into(), std::time::Instant::now()));
+                    app.toast = Some(("Queued — it will play in a bit".into(), std::time::Instant::now()));
                 }
             }
             KeyCode::Up => app.search_sel = app.search_sel.saturating_sub(1),
@@ -756,7 +853,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             let _ = app
                 .audio_cmd
                 .send(crate::audio::AudioCommand::SetEq(next.name.to_string()));
-            app.toast = Some((format!("EQ: {}", next.name), std::time::Instant::now()));
+            app.toast = Some((format!("Sound shape: {}", next.name), std::time::Instant::now()));
         }
         KeyCode::Char('0') => {
             let status = app.audio_status.borrow().clone();
@@ -825,7 +922,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.settings.viz_style = styles[(cur + 1) % styles.len()].to_string();
             let _ = app.settings.save();
             app.toast = Some((
-                format!("Visualizer: {}", app.settings.viz_style),
+                format!("Visuals: {}", app.settings.viz_style),
                 std::time::Instant::now(),
             ));
         }
@@ -1110,7 +1207,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             let track = app.visible_tracks.get(app.selected_index).cloned();
             if let Some(t) = track {
                 crate::audio::queue_track(app, t).await;
-                app.toast = Some(("Added to queue".into(), std::time::Instant::now()));
+                app.toast = Some(("Queued — it will play in a bit".into(), std::time::Instant::now()));
             }
         }
         KeyCode::Char('g') => {

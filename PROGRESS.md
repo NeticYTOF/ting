@@ -76,6 +76,8 @@
 - Per-frame cost is bounded: cached sorted/filtered lists, one HashMap for
   scrobble lookups, and indexed spectrum/queue rendering.
 
+- First-run tour with skippable, remembered 20-second overlay.
+
 ## Next
 - Real waveform visualizer from ring-buffer samples (currently band-derived).
 - X11 desktop pill drawing beyond the current graceful stub.

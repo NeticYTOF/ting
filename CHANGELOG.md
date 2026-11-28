@@ -5,7 +5,8 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 
 ## Unreleased
 
-- No changes yet.
+- First-run 20-second tour, skippable and remembered.
+- Warmer toast copy across queue, EQ and visualizer changes.
 
 ## 0.2.0
 

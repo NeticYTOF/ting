@@ -39,6 +39,10 @@ pub struct App {
     pub toast: Option<(String, std::time::Instant)>,
     pub focused_list: FocusList,
     pub show_help: bool,
+    /// First-run tour: current step (0..4) or None when closed.
+    pub tour_step: Option<u8>,
+    /// When the tour appeared, for the gentle 20-second auto-close.
+    pub tour_at: Option<std::time::Instant>,
     pub fetch_log: Vec<FetchEvent>,
     pub artist_list_height: u16,
     pub selected_sidebar: SidebarSection,
@@ -140,6 +144,11 @@ pub async fn run() -> Result<(), String> {
     } else {
         crate::ui::apply_theme(&settings.theme);
     }
+    let start_tour = !settings.tour_seen;
+    let mut tour_at = None;
+    if start_tour {
+        tour_at = Some(std::time::Instant::now());
+    }
     let lib_cache = crate::library::load_cached();
     let initial_lib = lib_cache.unwrap_or_default();
 
@@ -204,6 +213,8 @@ pub async fn run() -> Result<(), String> {
             toast: None,
             focused_list: FocusList::Sidebar,
             show_help: false,
+            tour_step: if start_tour { Some(0) } else { None },
+            tour_at,
             fetch_log: Vec::new(),
             artist_list_height: 0,
             selected_sidebar: SidebarSection::RecentlyPlayed,
@@ -303,6 +314,16 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
         }
         while let Ok(report) = app.scan_reports.try_recv() {
             app.scan_warnings = report.warnings;
+        }
+
+        // The tour fades away on its own after twenty seconds.
+        if let Some(at) = app.tour_at {
+            if at.elapsed() >= std::time::Duration::from_secs(20) {
+                app.tour_step = None;
+                app.tour_at = None;
+                app.settings.tour_seen = true;
+                let _ = app.settings.save();
+            }
         }
 
         // Album theme: ease the lerp toward the freshly derived palette.

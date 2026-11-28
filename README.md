@@ -50,6 +50,8 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
   a preloaded next track for true gapless transitions (default). Set Crossfade
   in settings (`o`) to 2/4/8 s for smooth blends; keeps working even with no audio
   device (silent clock) so the UI never blocks.
+- **First-run tour** — four friendly steps on first launch, skippable with Esc,
+  remembered afterwards, and quietly gone after twenty seconds.
 - **Mini pill mode** — press `m` to collapse the whole app into a one-line black pill
   with a mini spectrum and cover glyph; park it in any corner with `,` / `.` (it
   remembers). Press `M` for a separate always-on-top desktop pill window with the
