@@ -27,6 +27,8 @@
   art via a weighted quantized histogram, 500 ms smoothstep transition, WCAG
   4.5:1 contrast floor, fallback palette without art. Settings screen rows for
   theme, visualizer style, cover art on/off; all persisted in `settings.json`.
+- Search: live fuzzy matching across title, artist and album text plus
+  playlists and commands, with URL links handled as fetch requests.
 - Robustness: 7 tests covering missing/broken files, 250-file bad-tag library,
   offline lyrics, missing fetch binary, and hot device change to a nonexistent
   output. Clippy clean across all targets and tests.

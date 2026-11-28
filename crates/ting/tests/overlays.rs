@@ -34,3 +34,11 @@ fn search_links_are_detected_as_fetch_requests() {
     assert!(!ting::ui::is_fetch_url("midnight station"));
     assert!(!ting::ui::is_fetch_url(""));
 }
+
+#[test]
+fn fuzzy_search_matches_album_and_artist_text() {
+    let label = "Moon River — The Singers — Quiet Evenings";
+    assert!(ting::fuzzy::fuzzy_score("quiet", label).is_some());
+    assert!(ting::fuzzy::fuzzy_score("singers", label).is_some());
+    assert!(ting::fuzzy::fuzzy_score("moon", label).is_some());
+}

@@ -106,10 +106,23 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
     }
 
     let lib = app.library.read();
+    // Include artist and album in each track's searchable text so one
+    // query finds songs by any of the three, live as you type.
     let track_labels: Vec<String> = lib
         .tracks
         .iter()
-        .map(|t| format!("{} — {}", t.title, t.artist))
+        .map(|t| {
+            format!(
+                "{} — {} — {}",
+                t.title,
+                if t.artist.is_empty() {
+                    "—"
+                } else {
+                    &t.artist
+                },
+                if t.album.is_empty() { "—" } else { &t.album }
+            )
+        })
         .collect();
     drop(lib);
     let playlist_names = app.playlists.read().names();
