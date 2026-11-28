@@ -1434,6 +1434,46 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
                         .audio_cmd
                         .send(crate::audio::AudioCommand::SetEq(next.name.to_string()));
                 }
+                Row::Theme => {
+                    // Same cycle as T: presets then album colors.
+                    if album_theme_on() {
+                        let back = disable_album_theme();
+                        apply_theme(back);
+                        app.settings.theme = back.to_string();
+                    } else if (THEME.read().name == "tide" && forward)
+                        || THEME.read().name == "album"
+                    {
+                        start_album_theme_fallback();
+                        app.settings.theme = "album".into();
+                    } else {
+                        let next = if forward {
+                            THEME.read().next().name
+                        } else {
+                            "midnight"
+                        };
+                        apply_theme(next);
+                        app.settings.theme = next.to_string();
+                    }
+                }
+                Row::Visualizer => {
+                    let styles = ["spectrum", "waveform", "oscilloscope"];
+                    let cur = styles
+                        .iter()
+                        .position(|s| *s == app.settings.visualizer.as_str())
+                        .unwrap_or(0);
+                    let idx = if forward {
+                        (cur + 1) % styles.len()
+                    } else {
+                        (cur + styles.len() - 1) % styles.len()
+                    };
+                    app.settings.visualizer = styles[idx].to_string();
+                    app.visualizer = match styles[idx] {
+                        "waveform" => crate::ui::VisualizerKind::Waveform,
+                        "oscilloscope" => crate::ui::VisualizerKind::Oscilloscope,
+                        _ => crate::ui::VisualizerKind::Spectrum,
+                    };
+                }
+                Row::CoverArt => app.settings.show_art = !app.settings.show_art,
                 Row::Presence => {
                     // Toggle off with ←; A opens the prompt to set it.
                     if !forward {

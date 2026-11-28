@@ -238,3 +238,15 @@ async fn library_view_fits_with_a_long_title() {
         assert_fits(&rows, w, "library at {w}x{h}");
     }
 }
+
+#[tokio::test]
+async fn settings_screen_shows_theme_visualizer_and_art_rows() {
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    let rows = vec_for(120, 30, &mut app).await;
+    let joined = rows.join("
+");
+    for label in ["Theme", "Visualizer style", "Cover art", "spectrum", "midnight"] {
+        assert!(joined.contains(label), "settings shows {label}");
+    }
+}

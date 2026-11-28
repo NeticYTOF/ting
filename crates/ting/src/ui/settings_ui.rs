@@ -19,6 +19,9 @@ pub enum Row {
     Crossfade,
     Quality,
     Eq,
+    Theme,
+    Visualizer,
+    CoverArt,
     PillCorner,
     Presence,
 }
@@ -31,6 +34,9 @@ pub const ROWS: &[Row] = &[
     Row::Crossfade,
     Row::Quality,
     Row::Eq,
+    Row::Theme,
+    Row::Visualizer,
+    Row::CoverArt,
     Row::PillCorner,
     Row::Presence,
 ];
@@ -45,6 +51,9 @@ impl Row {
             Row::Crossfade => "Crossfade",
             Row::Quality => "Fetch quality",
             Row::Eq => "Equalizer",
+            Row::Theme => "Theme",
+            Row::Visualizer => "Visualizer style",
+            Row::CoverArt => "Cover art",
             Row::PillCorner => "Pill corner",
             Row::Presence => "Presence URL",
         }
@@ -152,6 +161,24 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 format!("    {}  (← → cycles)", app.settings.eq),
                 Style::new().fg(Color::Gray),
             ))),
+            Row::Theme => lines.push(Line::from(Span::styled(
+                format!(
+                    "    {}  (← → cycles presets, then album colors)",
+                    app.settings.theme
+                ),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::Visualizer => lines.push(Line::from(Span::styled(
+                format!("    {}  (← → cycles)", app.settings.visualizer),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::CoverArt => lines.push(Line::from(Span::styled(
+                format!(
+                    "    {}  (← → toggles)",
+                    if app.settings.show_art { "on" } else { "off" }
+                ),
+                Style::new().fg(Color::Gray),
+            ))),
             Row::Presence => lines.push(Line::from(Span::styled(
                 format!(
                     "    {}",
@@ -167,7 +194,6 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 Style::new().fg(Color::Gray),
             ))),
         }
-        lines.push(Line::from(""));
     }
     let block = Block::new()
         .borders(Borders::NONE)

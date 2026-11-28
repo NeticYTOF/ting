@@ -51,6 +51,22 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let inner = block.inner(area);
     f.render_widget(block, area);
 
+    if !app.settings.show_art {
+        let note = vec![
+            Line::from(Span::styled("cover art is off", Style::new().fg(DIM()))),
+            Line::from(Span::styled(
+                "press o → Cover art → on to bring it back",
+                Style::new().fg(DIM()),
+            )),
+        ];
+        f.render_widget(
+            Paragraph::new(note)
+                .alignment(Alignment::Center)
+                .style(Style::new().bg(crate::ui::BG())),
+            inner,
+        );
+        return;
+    }
     let status = app.audio_status.borrow().clone();
     let Some(track) = status.now_playing else {
         let body = vec![

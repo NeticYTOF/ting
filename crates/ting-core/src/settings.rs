@@ -29,8 +29,14 @@ pub struct Settings {
     /// Optional URL POSTed on every track change.
     #[serde(default)]
     pub presence_url: Option<String>,
+    /// Show cover art in the player; turn off for pure text-only speed.
+    #[serde(default = "default_true")]
+    pub show_art: bool,
 }
 
+fn default_true() -> bool {
+    true
+}
 fn default_theme() -> String {
     "midnight".into()
 }
@@ -88,6 +94,7 @@ impl Default for Settings {
             theme: "midnight".into(),
             eq: "flat".into(),
             presence_url: None,
+            show_art: true,
         }
     }
 }
@@ -131,8 +138,7 @@ impl Settings {
 
     pub fn save(&self) -> std::io::Result<()> {
         let dir = ensure_ting_dir()?;
-        let text = serde_json::to_string_pretty(self)
-            .map_err(std::io::Error::other)?;
+        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         std::fs::write(dir.join("settings.json"), text)
     }
 }
