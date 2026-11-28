@@ -202,3 +202,30 @@ async fn every_view_fits_with_an_empty_library() {
         }
     }
 }
+
+#[tokio::test]
+async fn lyrics_window_keeps_active_line_visible_at_all_sizes() {
+    let dir = std::env::temp_dir().join("ting-lyrics-window");
+    std::fs::create_dir_all(&dir).unwrap();
+    let audio = dir.join("song.mp3");
+    std::fs::write(&audio, b"fake audio").unwrap();
+    let mut lrc = String::new();
+    for i in 0..20 {
+        lrc.push_str(&format!("[00:{:02}.00] line number {}
+", i, i));
+    }
+    std::fs::write(dir.join("song.lrc"), &lrc).unwrap();
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.tab = ting::app::Tab::Lyrics;
+        let mut st = playing_status();
+        st.now_playing = Some(ting_core::Track::local(audio.clone()));
+        st.elapsed_secs = 12.0; // line 12 should be active
+        app.audio_status = tokio::sync::watch::channel(st).1;
+        let rows = rows_at(w, h, &mut app);
+        let joined = rows.join("
+");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -442,17 +442,18 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             }
         }
         Tab::Lyrics => {
+            let budget = rows[1].height.saturating_sub(1) as usize;
             if let Some(t) = &status.now_playing {
                 let elapsed = status.elapsed_secs;
                 match crate::audio::decode::lyrics_for(t) {
-                    Some(raw) => synced_lyrics(&raw, elapsed),
+                    Some(raw) => synced_lyrics(&raw, elapsed, budget),
                     None => {
                         let cached = app.lyrics_shared.read().get(&t.id).cloned();
                         match cached {
                             Some(hit) if hit.synced.is_some() || hit.plain.is_some() => {
                                 let raw =
                                     hit.synced.as_deref().or(hit.plain.as_deref()).unwrap_or("");
-                                synced_lyrics(raw, elapsed)
+                                synced_lyrics(raw, elapsed, budget)
                             }
                             Some(_) => vec![
                                 Line::from(""),
@@ -583,7 +584,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 
 /// Render lyrics with time tags: the current line is highlighted; before the
 /// first tag everything is shown plain. Plain text falls back to as-is.
-fn synced_lyrics(raw: &str, elapsed: f64) -> Vec<Line<'static>> {
+fn synced_lyrics(raw: &str, elapsed: f64, budget: usize) -> Vec<Line<'static>> {
     let timed = parse_lrc(raw);
     if timed.is_empty() {
         return raw
@@ -598,12 +599,26 @@ fn synced_lyrics(raw: &str, elapsed: f64) -> Vec<Line<'static>> {
             active = Some(i);
         }
     }
-    let mut out = Vec::with_capacity(timed.len() + 2);
+    let mut out = Vec::with_capacity(11);
     out.push(Line::from(Span::styled(
         " ♪ synced lyrics ",
         Style::new().fg(DIM()),
     )));
-    for (i, (_, text)) in timed.iter().enumerate() {
+    // Center a short window on the active line so the highlight stays visible.
+    let total = timed.len();
+    let window = budget.saturating_sub(3).clamp(2, 7).min(total);
+    let start = active
+        .map(|i| i.saturating_sub(window / 2))
+        .unwrap_or(0)
+        .min(total.saturating_sub(window));
+    let end = (start + window).min(total);
+    if start > 0 {
+        out.push(Line::from(Span::styled(
+            "   ⋮ earlier lines",
+            Style::new().fg(DIM()),
+        )));
+    }
+    for (i, (_, text)) in timed.iter().enumerate().take(end).skip(start) {
         let is_active = active == Some(i);
         let style = if is_active {
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)
@@ -615,6 +630,12 @@ fn synced_lyrics(raw: &str, elapsed: f64) -> Vec<Line<'static>> {
             Span::styled(marker.to_string(), Style::new().fg(ACCENT())),
             Span::styled(text.clone(), style),
         ]));
+    }
+    if end < total {
+        out.push(Line::from(Span::styled(
+            "   ⋮ more coming up",
+            Style::new().fg(DIM()),
+        )));
     }
     out
 }
