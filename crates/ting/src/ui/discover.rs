@@ -28,6 +28,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     );
 
     let mut lines: Vec<Line> = Vec::new();
+    let width = rows[3].width as usize;
     let lib = app.library.read();
     let mut heard: std::collections::HashMap<&str, u64> = std::collections::HashMap::new();
     for entry in &app.scrobbles.entries {
@@ -42,21 +43,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .unwrap_or(0);
     let days30 = 30 * 24 * 3600;
 
-    // Recently added: the tail of the library, newest first.
-    section(&mut lines, "recently added");
-    let mut added = 0;
-    for t in lib.tracks.iter().rev().take(4) {
-        row(&mut lines, &t.title, &t.artist);
-        added += 1;
-    }
-    if added == 0 {
-        empty(
-            &mut lines,
-            "add a music folder with o to see new finds here",
-        );
-    }
-    // Most played: counts from the local scrobble log.
-    section(&mut lines, "most played");
+    let added: Vec<&ting_core::Track> = lib.tracks.iter().rev().take(4).collect();
     let mut counts: Vec<(String, u32)> = Vec::new();
     for entry in &app.scrobbles.entries {
         if let Some(slot) = counts.iter_mut().find(|(id, _)| *id == entry.track_id) {
@@ -66,21 +53,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         }
     }
     counts.sort_by_key(|entry| std::cmp::Reverse(entry.1));
-    let mut played = 0;
-    for (id, n) in counts.iter().take(4) {
-        if let Some(t) = lib.tracks.iter().find(|t| t.id == *id) {
-            row(&mut lines, &t.title, &format!("{} · {} plays", t.artist, n));
-            played += 1;
-        }
-    }
-    if played == 0 {
-        empty(
-            &mut lines,
-            "play a few songs and your favourites show up here",
-        );
-    }
-    // Rediscover: artists/songs not heard in a month.
-    section(&mut lines, "rediscover — quiet for a while");
+    let played: Vec<(&ting_core::Track, u32)> = counts
+        .iter()
+        .filter_map(|(id, n)| lib.tracks.iter().find(|t| t.id == *id).map(|t| (t, *n)))
+        .take(4)
+        .collect();
     let mut quiet: Vec<&ting_core::Track> = lib
         .tracks
         .iter()
@@ -93,12 +70,37 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .take(4)
         .collect();
     quiet.reverse();
-    let mut quiet_count = 0;
-    for t in quiet.drain(..) {
+
+    section(&mut lines, "recently added", added.len(), width);
+    for t in &added {
         row(&mut lines, &t.title, &t.artist);
-        quiet_count += 1;
     }
-    if quiet_count == 0 {
+    if added.is_empty() {
+        empty(
+            &mut lines,
+            "add a music folder with o to see new finds here",
+        );
+    }
+    section(&mut lines, "most played", played.len(), width);
+    for (t, n) in &played {
+        row(&mut lines, &t.title, &format!("{} · {n} plays", t.artist));
+    }
+    if played.is_empty() {
+        empty(
+            &mut lines,
+            "play a few songs and your favourites show up here",
+        );
+    }
+    section(
+        &mut lines,
+        "rediscover — quiet for a while",
+        quiet.len(),
+        width,
+    );
+    for t in &quiet {
+        row(&mut lines, &t.title, &t.artist);
+    }
+    if quiet.is_empty() {
         empty(
             &mut lines,
             "nothing here yet — come back after a month of listening",
@@ -108,10 +110,14 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Paragraph::new(lines), rows[3]);
 }
 
-fn section(lines: &mut Vec<Line<'static>>, label: &str) {
+fn section(lines: &mut Vec<Line<'static>>, label: &str, count: usize, width: usize) {
     lines.push(Line::from(Span::styled(
-        format!("  {label}"),
+        format!("  {label} · {count}"),
         Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+    )));
+    lines.push(Line::from(Span::styled(
+        format!("  {}", "·".repeat(width.saturating_sub(4))),
+        Style::new().fg(DIM()),
     )));
 }
 

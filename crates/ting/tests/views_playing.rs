@@ -725,3 +725,17 @@ async fn settings_footer_shows_position_and_more_below() {
     );
     assert!(joined.contains("more below"), "hidden rows are signalled");
 }
+
+#[tokio::test]
+async fn discover_sections_show_counts_and_rules() {
+    let mut app = test_app();
+    app.view = ting::app::View::Discover;
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(joined.contains("recently added · 1"), "added count");
+    assert!(joined.contains("most played · 0"), "empty count");
+    assert!(
+        joined.contains("rediscover — quiet for a while · 1"),
+        "rediscover count"
+    );
+}
