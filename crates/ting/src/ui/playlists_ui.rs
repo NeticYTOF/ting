@@ -50,7 +50,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 .border_style(Style::new().fg(ACCENT()))
                 .title(title)
                 .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-            f.render_widget(Clear, area);
+            f.render_widget(Clear, f.area());
             f.render_widget(Paragraph::new(lines).block(block), area);
         }
         PlaylistPrompt::Choose(track) => {
@@ -95,7 +95,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 .border_style(Style::new().fg(ACCENT()))
                 .title(" Playlists ")
                 .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-            f.render_widget(Clear, area);
+            f.render_widget(Clear, f.area());
             f.render_widget(Paragraph::new(lines).block(block), area);
         }
     }

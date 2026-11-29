@@ -1076,6 +1076,62 @@ async fn player_sidebar_and_art_fit_all_sizes() {
 }
 
 #[tokio::test]
+async fn modal_overlays_and_toasts_fit_all_sizes() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.tag_edit = Some(ting::app::TagEdit {
+            title: "A very long track title that used to leak into the art".into(),
+            artist: "An artist name".into(),
+            original: (String::new(), String::new()),
+            field: 0,
+            track: app.library.read().tracks[0].clone(),
+        });
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("\n");
+        assert!(
+            joined.contains("Ctrl-S save") && joined.contains("Esc cancel"),
+            "{w}x{h} edit-tags keys missing"
+        );
+        assert!(
+            !joined.contains("Midnight Station"),
+            "{w}x{h} player title leaked behind tag editor"
+        );
+
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.playlist_prompt = Some(ting::app::PlaylistPrompt::Name(
+            "create".into(),
+            String::new(),
+        ));
+        let joined = vec_for(w, h, &mut app).await.join("\n");
+        assert!(
+            !joined.contains("Midnight Station"),
+            "{w}x{h} player title leaked behind playlist prompt"
+        );
+
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.toast = Some(("Sound shape: bass boost".into(), std::time::Instant::now()));
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("\n");
+        let rect = ting::ui::toast_rect(ratatui::layout::Rect::new(0, 0, w, h), &app, 1);
+        assert!(
+            joined.contains("Sound shape: bass boost"),
+            "{w}x{h} toast missing"
+        );
+        assert!(rect.height <= 3, "{w}x{h} toast has empty rows: {rect:?}");
+        assert!(rect.bottom() <= h, "{w}x{h} toast overflows");
+        for row in &rows {
+            assert!(
+                row.chars().count() <= w as usize,
+                "{w}x{h} row overflows: {row:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn footer_hints_keep_only_the_current_keys() {
     let mut app = test_app();
     app.search_open = true;

@@ -289,13 +289,6 @@ fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
         return;
     };
     let w = 64.min(f.area().width.saturating_sub(2));
-    let area = center_rect(f.area(), w, 8);
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT()))
-        .title(" Edit tags ")
-        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
     let inner = w.saturating_sub(16) as usize;
     let field = |n: u8, label: &str, value: &str| {
         let style = if edit.field == n {
@@ -315,11 +308,18 @@ fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
         field(1, "artist", &edit.artist),
         Line::from(""),
         Line::from(Span::styled(
-            "Tab switches · Ctrl-S saves · Esc cancels",
+            "Tab · Ctrl-S save · Esc cancel",
             Style::new().fg(DIM()),
         )),
     ];
-    f.render_widget(Clear, area);
+    let area = center_rect(f.area(), w, lines.len() as u16 + 2);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT()))
+        .title(" Edit tags ")
+        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
+    f.render_widget(Clear, f.area());
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
@@ -440,43 +440,26 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-fn toast_area(frame: Rect, app: &App) -> Rect {
-    if app.view == View::Splash {
-        let w = 64.min(frame.width.saturating_sub(4)).max(20);
-        let h = 3.min(frame.height.saturating_sub(2)).max(3);
-        Rect::new(
-            frame.x + (frame.width.saturating_sub(w)) / 2,
-            frame.bottom().saturating_sub(h + 2),
-            w,
-            h,
-        )
-    } else {
-        let w = 64.min(frame.width.saturating_sub(4)).max(20);
-        let h = 3.min(frame.height.saturating_sub(2)).max(3);
-        Rect::new(
-            frame.x + (frame.width.saturating_sub(w)) / 2,
-            frame.bottom().saturating_sub(h + 4),
-            w,
-            h,
-        )
-    }
+pub fn toast_rect(frame: Rect, app: &App, line_count: usize) -> Rect {
+    let w = 64.min(frame.width.saturating_sub(4)).max(20);
+    let h = (line_count as u16 + 2)
+        .min(frame.height.saturating_sub(2))
+        .max(3);
+    let lift = if app.view == View::Splash { 2 } else { 4 };
+    Rect::new(
+        frame.x + (frame.width.saturating_sub(w)) / 2,
+        frame.bottom().saturating_sub(h + lift),
+        w,
+        h,
+    )
 }
-fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
-    let area = toast_area(f.area(), app);
-    let w = area.width;
-    let h = area.height;
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT()))
-        .style(Style::new().bg(Color::Rgb(28, 30, 44)));
-    let inner_w = (w.saturating_sub(4)).max(1) as usize;
+
+fn toast_lines(msg: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut current = String::new();
     for word in msg.split_whitespace() {
-        if !current.is_empty() && current.chars().count() + 1 + word.chars().count() > inner_w {
-            lines.push(current.clone());
-            current.clear();
+        if !current.is_empty() && current.chars().count() + 1 + word.chars().count() > width {
+            lines.push(std::mem::take(&mut current));
         }
         if !current.is_empty() {
             current.push(' ');
@@ -486,11 +469,23 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
     if !current.is_empty() {
         lines.push(current);
     }
-    // Keep exactly the visible rows: a toast never grows past its frame.
+    lines
+}
+fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
+    let w = 64.min(f.area().width.saturating_sub(4)).max(20);
+    let inner = w.saturating_sub(4) as usize;
+    let mut lines = toast_lines(msg, inner);
+    let area = toast_rect(f.area(), app, lines.len());
+    let h = area.height;
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT()))
+        .style(Style::new().bg(Color::Rgb(28, 30, 44)));
     if lines.len() > h.saturating_sub(2) as usize {
         lines.truncate((h - 2) as usize);
         if let Some(last) = lines.last_mut() {
-            let trimmed: String = last.chars().take(inner_w.saturating_sub(1)).collect();
+            let trimmed: String = last.chars().take(inner.saturating_sub(1)).collect();
             *last = format!("{trimmed}…");
         }
     }

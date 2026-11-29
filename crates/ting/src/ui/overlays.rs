@@ -452,6 +452,6 @@ pub fn draw_device_chooser(f: &mut ratatui::Frame, app: &mut App) {
         .border_style(Style::new().fg(ACCENT()))
         .title(" Output device ")
         .style(Style::new().bg(ratatui::style::Color::Rgb(24, 26, 38)));
-    f.render_widget(Clear, area);
+    f.render_widget(Clear, f.area());
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
