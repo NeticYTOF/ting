@@ -91,7 +91,8 @@
   Search result kinds tracked per row so Enter does the right thing.
 - Streaming: generic source chips are selectable tabs (←→) and Enter starts
   a fetch from the chosen source, closing the last TUI checklist gap.
-- Accessibility: contrast theme, reduced motion and ASCII art with render guards.
+- Empty states: Discover sections now teach the next step; Now Playing seek
+  bar and volume meter checked at 80×24 and 120×40 with render assertions.
 
 ## TUI depth checklist (BRIEF lines 38–47)
 - Synced lyrics: tag/sidecar/network sources, scrolling highlight, offset keys.

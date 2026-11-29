@@ -1384,6 +1384,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('[') | KeyCode::Char(']') => {
             let up = key.code == KeyCode::Char(']');
             let cur = app.audio_status.borrow().speed;
+            let cur = if cur <= 0.0 { 1.0 } else { cur };
             let steps = [0.5f32, 0.75, 1.0, 1.25, 1.5, 2.0];
             let idx = steps
                 .iter()
@@ -1684,6 +1685,7 @@ async fn run_action(app: &mut App, action: &str) {
         "Speed up" | "Speed down" => {
             let steps = [0.5f32, 0.75, 1.0, 1.25, 1.5, 2.0];
             let cur = app.audio_status.borrow().speed;
+            let cur = if cur <= 0.0 { 1.0 } else { cur };
             let idx = steps
                 .iter()
                 .position(|s| (*s - cur).abs() < 0.01)

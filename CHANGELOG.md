@@ -5,8 +5,8 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 
 ## Unreleased
 
-- Streaming view: source chips are first-class tabs, navigable with ←→,
-  and Enter opens a fetch for the selected source.
+- Empty Discover sections now explain how to fill them; seek/volume feedback
+  verified at 80×24 and 120×40, with a bogus 0× speed indicator fixed.
 - Idle CPU re-measured at ~0.6% of one core while paused.
 - Album theme: rapid track-switch frames keep a 4.5:1 contrast floor.
 - Lyrics lookup tries the fetch tool before the direct service, caches

@@ -447,3 +447,39 @@ async fn empty_library_points_to_adding_a_folder() {
         assert!(joined.contains("press o to add"), "folder hint at {w}x{h}");
     }
 }
+
+#[tokio::test]
+async fn every_empty_view_explains_the_next_step() {
+    for (w, h) in [(80u16, 24u16), (120, 40)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Discover;
+        app.library.write().tracks.clear();
+        app.visible_tracks.clear();
+        app.audio_status = tokio::sync::watch::channel(ting::audio::AudioStatus::default()).1;
+        let joined = rows_at(w, h, &mut app).join("\n");
+        for message in [
+            "add a music folder",
+            "play a few songs",
+            "come back after a month",
+        ] {
+            assert!(
+                joined.contains(message),
+                "empty Discover says {message} at {w}x{h}"
+            );
+        }
+
+        let mut player = test_app();
+        player.view = ting::app::View::Player;
+        let rows = rows_at(w, h, &mut player);
+        let seek = rows.join("\n");
+        assert!(
+            seek.contains("0:45") && seek.contains("-2:16"),
+            "seek feedback at {w}x{h}"
+        );
+        assert!(seek.contains('%'), "volume percent at {w}x{h}");
+        assert!(
+            !seek.contains("0.00x"),
+            "no bogus speed indicator at {w}x{h}"
+        );
+    }
+}

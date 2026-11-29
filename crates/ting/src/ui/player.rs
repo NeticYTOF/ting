@@ -424,7 +424,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                             } else {
                                 String::new()
                             };
-                            let speed = if (st.speed - 1.0).abs() > 0.01 {
+                            let speed = if st.speed > 0.0 && (st.speed - 1.0).abs() > 0.01 {
                                 format!(" · {:.2}x", st.speed)
                             } else {
                                 String::new()

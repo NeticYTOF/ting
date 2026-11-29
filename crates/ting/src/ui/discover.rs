@@ -44,8 +44,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     // Recently added: the tail of the library, newest first.
     section(&mut lines, "recently added");
+    let mut added = 0;
     for t in lib.tracks.iter().rev().take(4) {
         row(&mut lines, &t.title, &t.artist);
+        added += 1;
+    }
+    if added == 0 {
+        empty(
+            &mut lines,
+            "add a music folder with o to see new finds here",
+        );
     }
     // Most played: counts from the local scrobble log.
     section(&mut lines, "most played");
@@ -58,10 +66,18 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         }
     }
     counts.sort_by_key(|entry| std::cmp::Reverse(entry.1));
+    let mut played = 0;
     for (id, n) in counts.iter().take(4) {
         if let Some(t) = lib.tracks.iter().find(|t| t.id == *id) {
             row(&mut lines, &t.title, &format!("{} · {} plays", t.artist, n));
+            played += 1;
         }
+    }
+    if played == 0 {
+        empty(
+            &mut lines,
+            "play a few songs and your favourites show up here",
+        );
     }
     // Rediscover: artists/songs not heard in a month.
     section(&mut lines, "rediscover — quiet for a while");
@@ -77,8 +93,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .take(4)
         .collect();
     quiet.reverse();
+    let mut quiet_count = 0;
     for t in quiet.drain(..) {
         row(&mut lines, &t.title, &t.artist);
+        quiet_count += 1;
+    }
+    if quiet_count == 0 {
+        empty(
+            &mut lines,
+            "nothing here yet — come back after a month of listening",
+        );
     }
     drop(lib);
     f.render_widget(Paragraph::new(lines), rows[3]);
@@ -88,6 +112,13 @@ fn section(lines: &mut Vec<Line<'static>>, label: &str) {
     lines.push(Line::from(Span::styled(
         format!("  {label}"),
         Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+    )));
+}
+
+fn empty(lines: &mut Vec<Line<'static>>, message: &str) {
+    lines.push(Line::from(Span::styled(
+        format!("    {message}"),
+        Style::new().fg(DIM()),
     )));
 }
 
@@ -105,4 +136,3 @@ fn row(lines: &mut Vec<Line<'static>>, title: &str, sub: &str) {
 pub fn first_track(app: &App) -> Option<ting_core::Track> {
     app.library.read().tracks.last().cloned()
 }
-
