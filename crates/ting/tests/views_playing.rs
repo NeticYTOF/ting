@@ -893,6 +893,42 @@ async fn equalizer_setting_cycles_with_real_keys() {
 }
 
 #[tokio::test]
+async fn sort_menu_cycles_with_a_real_key() {
+    let mut app = test_app();
+    let before = app.sort_mode;
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('>'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_ne!(app.sort_mode, before, "shift-right cycles the sort menu");
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("by "), "the active sort label renders");
+}
+
+#[tokio::test]
+async fn artist_filter_toggles_with_real_keys() {
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    ting::ui::player::fill_visible_tracks(&mut app);
+    let key = crossterm::event::KeyEvent::new(
+        crossterm::event::KeyCode::Char('G'),
+        crossterm::event::KeyModifiers::NONE,
+    );
+    ting::ui::on_key(&mut app, key).await;
+    assert!(app.filter_artist.is_some(), "G sets an artist filter");
+    let clear = crossterm::event::KeyEvent::new(
+        crossterm::event::KeyCode::Char('!'),
+        crossterm::event::KeyModifiers::NONE,
+    );
+    ting::ui::on_key(&mut app, clear).await;
+    assert!(app.filter_artist.is_none(), "! clears the artist filter");
+}
+
+#[tokio::test]
 async fn tag_edit_accepts_letters_tab_and_escape() {
     let mut app = test_app();
     let ctrl_e = crossterm::event::KeyEvent::new(
