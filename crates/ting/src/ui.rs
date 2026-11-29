@@ -447,29 +447,29 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
 }
 
 fn draw_help(f: &mut ratatui::Frame, app: &App) {
-    let hh = 23.min(f.area().height.saturating_sub(2)).max(8);
-    let area = center_rect(f.area(), 64.min(f.area().width), hh);
+    let hh = 31.min(f.area().height.saturating_sub(2)).max(8);
+    let area = center_rect(f.area(), 64.min(f.area().width.saturating_sub(2)), hh);
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(ACCENT()))
         .title(" Keys — any key closes ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
+    f.render_widget(Clear, area);
     let mut lines = vec![section(" everywhere ")];
     lines.extend(
         [
             ("SPACE n p", "play / pause / next / prev"),
-            ("← →   + -", "seek · volume"),
-            ("0", "mute / unmute"),
+            ("← →   + -", "seek · volume · 0 mute"),
             ("/", "search music, playlists, commands"),
             ("j  ; i ^P", "jump · command palette"),
             ("m M  , .", "mini / desktop pill · park"),
             ("s  e", "smart shuffle · repeat"),
-            ("t  z  [ ]", "sleep · sleep-at-end · speed"),
+            ("t  z  - =", "sleep · sleep-at-end · speed"),
             ("V", "cycle visualizer style"),
             ("d  F  R", "device · fetch link · rescan"),
             ("o  S", "settings · stats"),
-            ("T  E", "theme · equalizer"),
+            ("T  E", "theme · cycle sound shape"),
             ("N  P  U", "new playlist · add · undo"),
             ("Ctrl-E", "edit tags · Ctrl-Z undo"),
             ("D", "discover — listen again"),
@@ -496,19 +496,17 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
             let rows: &[(&str, &str)] = match app.tab {
                 Tab::NowPlaying => &[
                     ("↑ ↓", "browse the sidebar list"),
-                    ("← →", "switch Recent / Tracks / Artists"),
+                    ("[ ]", "switch Recent / Tracks / Artists"),
                     ("ENTER", "play the selected track"),
                     ("a", "queue the selected track"),
                     ("TAB", "Now Playing / Lyrics / Queue"),
                     ("c", "cycle visualizer kind"),
-                    ("e", "repeat off / one / all"),
                     ("v", "toggle the visualizer strip"),
                     ("s", "smart shuffle — unheard first"),
                     ("j", "jump straight to any song"),
                     ("g", "open this track's album"),
                     (">", "change sort: name / artist / newest"),
-                    ("G / B", "filter to this artist / album"),
-                    ("!", "clear all filters"),
+                    ("G / B !", "filter to this artist / album · clear"),
                 ],
                 Tab::Lyrics => &[
                     ("TAB", "Now Playing / Lyrics / Queue"),

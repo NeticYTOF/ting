@@ -786,6 +786,23 @@ async fn arrow_keys_reach_every_settings_row() {
 }
 
 #[tokio::test]
+async fn help_tells_the_real_keys_for_tabs_sort_and_speed() {
+    let mut app = test_app();
+    app.show_help = true;
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("switch Recent / Tracks / Artists"));
+    assert!(joined.contains("sort: name / artist / newest"));
+    assert!(joined.contains("filter to this artist / album"));
+    assert!(joined.contains("album · clear"));
+    assert!(joined.contains("cycle sound shape"));
+    assert!(joined.contains("sleep-at-end"));
+    assert!(
+        !joined.contains("[ ] speed"),
+        "square brackets no longer mean speed"
+    );
+}
+
+#[tokio::test]
 async fn each_settings_row_gets_its_own_hint() {
     for row in ting::ui::settings_ui::ROWS.iter() {
         let hint = row.hint();

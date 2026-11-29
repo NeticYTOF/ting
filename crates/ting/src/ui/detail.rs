@@ -118,13 +118,10 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     f.render_stateful_widget(list, rows[3], &mut state);
 
     f.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                "  ↑↓ choose · ENTER play · a add to queue",
-                Style::new().fg(DIM()),
-            ),
-            Span::styled("   esc/q back", Style::new().fg(DIM())),
-        ]))
+        Paragraph::new(Line::from(Span::styled(
+            "  ↑↓ choose · ENTER play · a queue",
+            Style::new().fg(DIM()),
+        )))
         .style(Style::new().bg(crate::ui::BG())),
         rows[4],
     );
