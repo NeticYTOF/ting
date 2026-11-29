@@ -813,3 +813,37 @@ async fn esc_closes_the_help_overlay_first() {
     assert!(!app.show_help, "Esc closes the overlay");
     assert_eq!(app.view, ting::app::View::Player, "Esc stays in the player");
 }
+
+#[tokio::test]
+async fn toasts_are_suppressed_while_search_is_open() {
+    let mut app = test_app();
+    app.search_open = true;
+    app.search_query = "Queued".into();
+    app.toast = Some(("Queued".into(), std::time::Instant::now()));
+    let rows = vec_for(140, 40, &mut app).await;
+    assert!(
+        !rows.iter().any(|r| r.trim().starts_with("Queued")),
+        "toast never paints over the search modal"
+    );
+}
+
+#[tokio::test]
+async fn the_letter_that_opens_search_is_kept() {
+    let mut app = test_app();
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('/'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert!(app.search_open);
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('m'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert_eq!(app.search_query, "m");
+}

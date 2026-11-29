@@ -216,10 +216,19 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     if app.playlist_prompt.is_some() {
         playlists_ui::draw(f, app);
     }
+    let overlays_open = app.palette_open
+        || app.search_open
+        || app.playlist_prompt.is_some()
+        || app.show_fetch_prompt
+        || app.device_chooser_open
+        || app.show_help
+        || app.show_fetch_prompt
+        || app.tour_step.is_some()
+        || app.tag_edit.is_some();
     if let Some((msg, at)) = &app.toast {
-        if at.elapsed() < std::time::Duration::from_secs(4) {
+        if !overlays_open && at.elapsed() < std::time::Duration::from_secs(4) {
             draw_toast(f, msg);
-        } else {
+        } else if at.elapsed() >= std::time::Duration::from_secs(4) {
             app.toast = None;
         }
     }
