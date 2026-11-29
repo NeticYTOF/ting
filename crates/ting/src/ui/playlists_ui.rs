@@ -14,6 +14,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         return;
     };
     let area = overlay_rect(f.area(), 54.min(f.area().width), 14);
+    let title_pad = ((area.width.saturating_sub(4)).saturating_sub(13)) as usize;
     let mut lines = Vec::new();
     match prompt {
         PlaylistPrompt::Name(action, text) => {
@@ -22,12 +23,18 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             } else {
                 " Rename playlist "
             };
+            let label = if action == "create" {
+                "Name your new playlist (ENTER saves, Esc cancels): "
+            } else {
+                "Rename this playlist (ENTER saves, Esc cancels): "
+            };
+            let padded = format!(
+                "{:width$}",
+                "",
+                width = (title_pad + 2).saturating_sub(label.chars().count() + 2)
+            );
             lines.push(Line::from(Span::styled(
-                if action == "create" {
-                    "Name your new playlist (ENTER saves, Esc cancels):"
-                } else {
-                    "Rename this playlist (ENTER saves, Esc cancels):"
-                },
+                format!(" {}{padded}↵", label.trim_end_matches(':')),
                 Style::new().fg(DIM()),
             )));
             lines.push(Line::from(vec![
@@ -36,7 +43,6 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                     text,
                     Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled("▏", Style::new().fg(ACCENT())),
             ]));
             let block = Block::new()
                 .borders(Borders::ALL)
@@ -77,7 +83,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 } else {
                     Style::new().fg(Color::Gray)
                 };
-                lines.push(Line::from(Span::styled(names[*idx].clone(), style)));
+                lines.push(Line::from(vec![Span::styled(names[*idx].clone(), style)]));
             }
             lines.push(Line::from(Span::styled(
                 " ENTER add · N new · R rename · D delete · X export m3u · Esc cancel",
