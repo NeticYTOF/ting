@@ -509,7 +509,7 @@ async fn splash_wordmark_is_legible_without_disc_overlap() {
         let mut app = test_app();
         app.view = ting::app::View::Splash;
         let rows = rows_at(w, h, &mut app);
-        for expected in ting::ui::splash::wordmark_rows() {
+        for expected in ting::ui::splash::wordmark_rows_for_frame(w, h) {
             let needle = expected.trim();
             assert!(
                 rows.iter().any(|r| r.contains(needle)),
@@ -577,7 +577,7 @@ async fn lowercase_wordmark_renders_with_gradient() {
         app.view = ting::app::View::Splash;
         let rows = rows_at(w, h, &mut app);
         let joined = rows.join("\n");
-        for row in ting::ui::splash::wordmark_rows() {
+        for row in ting::ui::splash::wordmark_rows_for_frame(w, h) {
             let needle = row.trim_matches(' ');
             assert!(
                 joined.contains(needle),

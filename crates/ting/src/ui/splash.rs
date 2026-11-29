@@ -157,8 +157,41 @@ const DISC: &[&str] = &[
     "        .:/+oosssoo+/:.        ",
 ];
 
-/// Crisp block wordmark. Wide, even strokes keep `ting` readable at a
-/// glance at every supported terminal size.
+/// Compact disc: same face, fewer sampled rows for a short terminal.
+const DISC_SMALL: &[&str] = &[
+    "      .:/+oosssoo+/:.      ",
+    "   :+syyhhhhhhhhhhhhhhys+:   ",
+    " .oyhhhhhhhhhhhhhhhhhhhhyo. ",
+    ":yhhhho/:.        .:/ohhhhy:",
+    "yhhh:   .oyhhhhhhhhho.   :hhhy",
+    "hhhh    :hhhhs++shhhh:    hhhh",
+    "yhhh:   .oyhhhhhhhhho.   :hhhy",
+    ":yhhhho/:.        .:/ohhhhy:",
+    " .oyhhhhhhhhhhhhhhhhhhhhyo. ",
+    "   :+syyhhhhhhhhhhhhhhys+:   ",
+    "      .:/+oosssoo+/:.      ",
+];
+
+/// Wide disc: extra top and bottom bands for a tall terminal.
+const DISC_LARGE: &[&str] = &[
+    "          .:/+oosssoo+/:.          ",
+    "       :+syyhhhhhhhhhhhhhhys+:       ",
+    "     .oyhhhhhhhhhhhhhhhhhhhhyo.     ",
+    "    :yhhhho/:.        .:/ohhhhy:    ",
+    "   syhhh/    .://////:.    /hhhy s   ",
+    "  oyhhh:   :syyyyyyyys:   :hhhhyo  ",
+    " yhhh:   .oyhhhhhhhhho.   :hhhh y ",
+    "hhhh    :hhhhs++shhhh:    hhhh h",
+    "yhhh:   .oyhhhhhhhhho.   :hhhh y",
+    "  yhhh:   .oyhhhhhhhhho.   :hhhh y  ",
+    "  oyhhh:   :syyyyyyyys:   :hhhhyo  ",
+    "   syhhh/    .://////:.    /hhhy s   ",
+    "    :yhhhho/:.        .:/ohhhhy:    ",
+    "     .oyhhhhhhhhhhhhhhhhhhhhyo.     ",
+    "       :+syyhhhhhhhhhhhhhhys+:       ",
+    "          .:/+oosssoo+/:.          ",
+];
+
 const TITLE: &[&str] = &[
     "█████  █████  ██  █  █████",
     "  █      █    ███ █  ██   ",
@@ -167,19 +200,62 @@ const TITLE: &[&str] = &[
     "  █    █████  ██  █   ████",
 ];
 
+/// Compact wordmark: same block letters, narrower strokes.
+const TITLE_SMALL: &[&str] = &[
+    "███  ███  █  █  ███",
+    " █    █   ██ █  ██ ",
+    " █    █   █ ██  █ █",
+    " █    █   █ ██  █ █",
+    " █    ███ █  █  ███",
+];
+
+/// Roomy wordmark: same block letters, heavier strokes.
+const TITLE_LARGE: &[&str] = &[
+    "██████  ██████  ██  ██  ██████",
+    "   ██      ██    ███ ██  ██    ",
+    "   ██      ██    ██ ███  ██ ██ ",
+    "   ██      ██    ██  ██  ██ ██ ",
+    "   ██    ██████  ██  ██   █████",
+];
+
 /// Width of the centred branding group (disc, wordmark and tagline).
 pub const GROUP_W: u16 = 36;
+
+/// Group width follows the terminal: small screens keep a tight 30-column
+/// group, the 140-column reference keeps 36, wide screens get 44.
+pub fn branding_width(area: Rect) -> u16 {
+    if area.width >= 160 && area.height >= 40 {
+        44
+    } else if area.width < 110 {
+        30
+    } else {
+        GROUP_W
+    }
+}
 
 /// The group rectangle centred on the actual frame area, not a fixed
 /// terminal width or a half-screen split.
 pub fn branding_rect(area: Rect) -> Rect {
-    let w = area.width.min(GROUP_W);
+    let w = area.width.min(branding_width(area));
     Rect::new(
         area.x + (area.width.saturating_sub(w)) / 2,
         area.y,
         w,
         area.height,
     )
+}
+
+/// Wordmark variant for a whole terminal size. Small screens get narrower
+/// strokes; roomy screens get heavier strokes. The 140x40 reference keeps
+/// the original block wordmark.
+pub fn wordmark_rows_for_frame(width: u16, height: u16) -> &'static [&'static str] {
+    if width >= 160 && height >= 44 {
+        TITLE_LARGE
+    } else if width < 110 && height < 32 {
+        TITLE_SMALL
+    } else {
+        TITLE
+    }
 }
 
 pub fn wordmark_rows() -> &'static [&'static str] {
@@ -212,8 +288,16 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
     if right.height < 4 || right.width < 8 {
         return;
     }
-
-    let title_rows = TITLE.len() as u16;
+    let (frame_w, frame_h) = (f.area().width, f.area().height);
+    let disc: &[&str] = if frame_w >= 160 && frame_h >= 44 {
+        DISC_LARGE
+    } else if frame_w < 110 && frame_h < 32 {
+        DISC_SMALL
+    } else {
+        DISC
+    };
+    let title_rows_source: &[&str] = wordmark_rows_for_frame(frame_w, frame_h);
+    let title_rows = title_rows_source.len() as u16;
     if area.width < 30 || right.height < 8 {
         let plain = Rect {
             x: right.x,
@@ -234,7 +318,7 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
     let roomy = area.width >= 40 && right.height >= 12;
     let gap = if roomy { 1 } else { 0 };
     let disc_rows = if roomy {
-        (right.height.saturating_sub(title_rows + gap + 1)).min(DISC.len() as u16)
+        (right.height.saturating_sub(title_rows + gap + 1)).min(disc.len() as u16)
     } else {
         0
     };
@@ -251,8 +335,8 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
         let disc_text = (0..disc_rows)
             .map(|row| {
                 let idx =
-                    (row as usize * DISC.len() / disc_rows.max(1) as usize).min(DISC.len() - 1);
-                Line::from(Span::styled(DISC[idx], Style::new().fg(DIM())))
+                    (row as usize * disc.len() / disc_rows.max(1) as usize).min(disc.len() - 1);
+                Line::from(Span::styled(disc[idx], Style::new().fg(DIM())))
             })
             .collect::<Vec<_>>();
         f.render_widget(
@@ -272,7 +356,7 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
         height: title_rows,
     };
     let gradient = wordmark_gradient();
-    let title: Vec<Line> = TITLE
+    let title: Vec<Line> = title_rows_source
         .iter()
         .zip(gradient.iter())
         .map(|(l, color)| Line::from(Span::styled(*l, Style::new().fg(*color))))

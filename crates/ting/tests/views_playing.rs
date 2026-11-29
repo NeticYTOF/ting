@@ -666,7 +666,7 @@ async fn tour_box_keeps_the_wordmark_untouched() {
         tour.tour_step = Some(0);
         let tour_rows = vec_for(w, h, &mut tour).await;
 
-        for expected in ting::ui::splash::wordmark_rows() {
+        for expected in ting::ui::splash::wordmark_rows_for_frame(w, h) {
             let needle = expected.trim();
             let plain_idx = plain_rows
                 .iter()
