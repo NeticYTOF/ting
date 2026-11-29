@@ -109,13 +109,18 @@ pub fn fill_visible_tracks(app: &mut App) {
     // there is always something to select and play. Recently Played also
     // falls back while the whole library still fits the "recent" list;
     // sorting and filters must never shrink the source list by accident.
-    let mut list = if computed.is_empty()
-        || (app.selected_sidebar == SidebarSection::RecentlyPlayed
-            && computed.len() < app.library.read().tracks.len())
-    {
+    let mut list = if app.selected_sidebar == SidebarSection::RecentlyPlayed {
         let lib = app.library.read();
         // Trust the snapshot only while it matches the library's current
         // size AND version — a pushed-but-unbumped track still shows.
+        let (ver, snap) = &mut app.lib_snapshot;
+        if *ver != lib.version || (*snap).len() != lib.tracks.len() {
+            *snap = std::sync::Arc::new(lib.tracks.clone());
+            *ver = lib.version;
+        }
+        (*snap).to_vec()
+    } else if computed.is_empty() {
+        let lib = app.library.read();
         let (ver, snap) = &mut app.lib_snapshot;
         if *ver != lib.version || (*snap).len() != lib.tracks.len() {
             *snap = std::sync::Arc::new(lib.tracks.clone());
@@ -262,12 +267,13 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         SidebarSection::TopArtists => "top artists",
     };
     let count = app.visible_tracks.len();
+    let head_budget = area.width.saturating_sub(2) as usize;
     let mut head = format!(" {section} · {count} ");
     if let Some(a) = &app.filter_artist {
-        head.push_str(&format!("· {} ", clip(a, 20)));
+        head.push_str(&format!("· {} ", clip(a, 18)));
     }
     if let Some(al) = &app.filter_album {
-        head.push_str(&format!("· album: {} ", clip(al, 20)));
+        head.push_str(&format!("· album: {} ", clip(al, 18)));
     }
     head.push_str(&format!("· {}", app.sort_mode.label()));
     // Playlists ride in the sidebar header as a compact count strip so
@@ -276,11 +282,12 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     if !counts.is_empty() {
         let names: Vec<String> = counts
             .iter()
-            .take(3)
+            .take(2)
             .map(|(name, n)| format!("{name}({n})"))
             .collect();
-        head.push_str(&format!(" · playlists: {}", names.join(" ")));
+        head.push_str(&format!(" · {n} lists", n = names.join(" ")));
     }
+    head = clip(&head, head_budget.max(10));
     let block = Block::new()
         .borders(Borders::TOP)
         .border_style(Style::new().fg(DIM()))
