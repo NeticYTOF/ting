@@ -959,18 +959,21 @@ async fn the_letter_that_opens_search_is_kept() {
 }
 
 #[tokio::test]
-async fn discover_highlights_its_own_screen_not_another_tab() {
+async fn discover_highlights_no_borrowed_tab() {
     let mut app = test_app();
     app.view = ting::app::View::Discover;
     let rows = vec_for(140, 40, &mut app).await;
-    let pills = rows
+    let pill_row = rows
         .iter()
-        .find(|r| r.contains("[PLAYER]") && r.contains("[SETTINGS]"))
-        .map(|r| r.trim_end().to_string())
-        .expect("pill row");
+        .find(|r| r.contains("[PLAYER]"))
+        .map(|r| r.trim_end().to_string());
     assert!(
-        pills.contains("[SETTINGS]"),
-        "Discover belongs to the settings family, got {pills:?}"
+        pill_row.is_none(),
+        "Discover does not borrow a top menu tab"
+    );
+    assert!(
+        rows.join("\n").contains("DISCOVER"),
+        "the title keeps the screen's identity"
     );
 }
 

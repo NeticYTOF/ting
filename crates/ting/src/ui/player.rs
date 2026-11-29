@@ -906,9 +906,9 @@ fn gradient_between(a: Color, b: Color, f: f32) -> Color {
 fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
     // Hints reflow with the terminal: widest fits 200+ cells, midwidth
     // keeps the common keys, small stays don't-panic only.
-    let wide = "space play/pause · n/b skip · ←→ seek · / search · ? help · q quit · a queue · s shuffle · tab view · +− vol · o settings · f fetch";
-    let medium = "space play/pause · n/b skip · ←→ seek · / search · ? help · q quit · a queue · s shuffle · +− vol · tab view";
-    let small = "space play/pause · n/b skip · ←→ seek · / search · ? help · q quit";
+    let wide = "space play/pause · n/b skip · ←→ seek · / search · ? help · q quit";
+    let medium = "space play/pause · n/b skip · ←→ seek · / search · ? help";
+    let small = "space · n/b · ←→ · / · ? · q";
     let hints = if area.width as usize >= wide.chars().count() {
         wide
     } else if area.width as usize >= medium.chars().count() {
