@@ -46,7 +46,7 @@ async fn play_advances_and_next_skips() {
     write_wav(&b, 48_000, 1500);
 
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (status_tx, mut status_rx) =
+    let (status_tx, status_rx) =
         tokio::sync::watch::channel(ting::audio::AudioStatus::default());
     tokio::spawn(ting::audio::engine_loop(cmd_rx, status_tx, 0.8));
 
@@ -116,7 +116,7 @@ async fn seek_updates_position() {
     write_wav(&a, 48_000, 1000);
 
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (status_tx, mut status_rx) =
+    let (status_tx, status_rx) =
         tokio::sync::watch::channel(ting::audio::AudioStatus::default());
     tokio::spawn(ting::audio::engine_loop(cmd_rx, status_tx, 0.8));
 
@@ -148,7 +148,7 @@ async fn crossfade_command_sets_state() {
     write_wav(&a, 48_000, 800);
 
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (status_tx, mut status_rx) =
+    let (status_tx, status_rx) =
         tokio::sync::watch::channel(ting::audio::AudioStatus::default());
     tokio::spawn(ting::audio::engine_loop(cmd_rx, status_tx, 0.8));
 
@@ -177,7 +177,7 @@ async fn crossfade_command_sets_state() {
 #[tokio::test]
 async fn speed_and_end_of_track_sleep_reflect_in_status() {
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (status_tx, mut status_rx) =
+    let (status_tx, status_rx) =
         tokio::sync::watch::channel(ting::audio::AudioStatus::default());
     tokio::spawn(ting::audio::engine_loop(cmd_rx, status_tx, 0.8));
     cmd_tx

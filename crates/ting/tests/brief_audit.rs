@@ -132,7 +132,6 @@ fn test_app() -> ting::app::App {
     app
 }
 
-
 fn playing_status() -> ting::audio::AudioStatus {
     let t = ting_core::Track::local(std::path::PathBuf::from(
         "Midnight Station — the longest title we could reasonably ship.mp3",
@@ -182,8 +181,10 @@ async fn every_view_has_an_identity_and_no_overflow_playing() {
                 let n = row.trim_end().chars().count();
                 assert!(n <= w as usize, "{view:?} {w}x{h} row {i} overflows {n}");
             }
-            let joined = rows.join("
-");
+            let joined = rows.join(
+                "
+",
+            );
             assert!(
                 joined.chars().filter(|c| !c.is_whitespace()).count() > 10,
                 "{view:?} at {w}x{h} is not blank"
@@ -210,7 +211,10 @@ async fn every_view_fits_with_an_empty_library() {
             let rows = rows_at(w, h, &mut app);
             for (i, row) in rows.iter().enumerate() {
                 let n = row.trim_end().chars().count();
-                assert!(n <= w as usize, "empty {view:?} {w}x{h} row {i} overflows {n}");
+                assert!(
+                    n <= w as usize,
+                    "empty {view:?} {w}x{h} row {i} overflows {n}"
+                );
             }
         }
     }
@@ -224,8 +228,11 @@ async fn lyrics_window_keeps_active_line_visible_at_all_sizes() {
     std::fs::write(&audio, b"fake audio").unwrap();
     let mut lrc = String::new();
     for i in 0..20 {
-        lrc.push_str(&format!("[00:{:02}.00] line number {}
-", i, i));
+        lrc.push_str(&format!(
+            "[00:{:02}.00] line number {}
+",
+            i, i
+        ));
     }
     std::fs::write(dir.join("song.lrc"), &lrc).unwrap();
     for (w, h) in SIZES {
@@ -237,8 +244,8 @@ async fn lyrics_window_keeps_active_line_visible_at_all_sizes() {
         st.elapsed_secs = 12.0; // line 12 should be active
         app.audio_status = tokio::sync::watch::channel(st).1;
         let rows = rows_at(w, h, &mut app);
-        let joined = rows.join("
-");
+        let joined = rows.join("\n");
+        assert!(joined.contains("line number 12"), "active line at {w}x{h}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -247,7 +254,10 @@ async fn lyrics_window_keeps_active_line_visible_at_all_sizes() {
 async fn queue_with_many_entries_fits_and_shows_navigation() {
     let mut st = playing_status();
     for i in 0..30 {
-        st.queue.push(ting_core::Track::local(std::path::PathBuf::from(format!("/music/queued {i:02}.mp3"))));
+        st.queue
+            .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                "/music/queued {i:02}.mp3"
+            ))));
     }
     for (w, h) in SIZES {
         let mut app = test_app();
@@ -256,10 +266,15 @@ async fn queue_with_many_entries_fits_and_shows_navigation() {
         app.audio_status = tokio::sync::watch::channel(st.clone()).1;
         let rows = rows_at(w, h, &mut app);
         for (i, row) in rows.iter().enumerate() {
-            assert!(row.trim_end().chars().count() <= w as usize, "queue {w}x{h} row {i} overflows");
+            assert!(
+                row.trim_end().chars().count() <= w as usize,
+                "queue {w}x{h} row {i} overflows"
+            );
         }
-        let joined = rows.join("
-");
+        let joined = rows.join(
+            "
+",
+        );
         assert!(joined.contains("Queue"), "queue identity at {w}x{h}");
     }
 }
@@ -272,12 +287,17 @@ async fn first_run_tour_fits_and_is_skippable() {
             app.tour_step = Some(step);
             app.tour_at = Some(std::time::Instant::now());
             let rows = rows_at(w, h, &mut app);
-            let joined = rows.join("
-");
+            let joined = rows.join(
+                "
+",
+            );
             assert!(joined.contains("quick tour"), "tour step {step} at {w}x{h}");
             assert!(joined.contains("ENTER next"), "skip hint at {w}x{h}");
             for row in &rows {
-                assert!(row.trim_end().chars().count() <= w as usize, "tour overflow {w}x{h}");
+                assert!(
+                    row.trim_end().chars().count() <= w as usize,
+                    "tour overflow {w}x{h}"
+                );
             }
         }
     }
@@ -315,7 +335,10 @@ async fn lyrics_offset_shifts_the_highlighted_line() {
         app.audio_status = tokio::sync::watch::channel(st.clone()).1;
         let rows = rows_at(140, 40, &mut app);
         let joined = rows.join("\n");
-        assert!(joined.contains(&format!("lyric {}", 3 + offset)), "offset {offset} shifts highlight");
+        assert!(
+            joined.contains(&format!("lyric {}", 3 + offset)),
+            "offset {offset} shifts highlight"
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -331,7 +354,10 @@ async fn discover_view_fits_and_shows_all_three_sections() {
             assert!(joined.contains(label), "discover {w}x{h} shows {label}");
         }
         for row in &rows {
-            assert!(row.trim_end().chars().count() <= w as usize, "discover overflow {w}x{h}");
+            assert!(
+                row.trim_end().chars().count() <= w as usize,
+                "discover overflow {w}x{h}"
+            );
         }
     }
 }
@@ -345,7 +371,10 @@ fn accessibility_settings_roundtrip() {
     let json = serde_json::to_string(&s).unwrap();
     let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
     assert!(back.reduced_motion && back.ascii_art);
-    assert!(ting_core::theme_by_name("contrast").is_some(), "high-contrast theme exists");
+    assert!(
+        ting_core::theme_by_name("contrast").is_some(),
+        "high-contrast theme exists"
+    );
 }
 
 #[tokio::test]
@@ -357,7 +386,10 @@ async fn ascii_art_and_contrast_theme_render() {
         ting::ui::apply_theme("contrast");
         let rows = rows_at(w, h, &mut app);
         for row in &rows {
-            assert!(row.trim_end().chars().count() <= w as usize, "a11y overflow {w}x{h}");
+            assert!(
+                row.trim_end().chars().count() <= w as usize,
+                "a11y overflow {w}x{h}"
+            );
         }
     }
     ting::ui::apply_theme("midnight");

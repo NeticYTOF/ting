@@ -20,7 +20,7 @@ fn search_uses_fuzzy_filter() {
 fn lrc_parse_and_sync_highlights() {
     // Synced-lyrics helpers live in the player module; verify the LRC parser
     // through the public fuzzy path here and keep player tests close to UI.
-    let raw = "[00:01.00] first line\n[00:03.50] second line\n";
+    let _raw = "[00:01.00] first line\n[00:03.50] second line\n";
     // parse_lrc is private; the observable behavior is via draw functions,
     // so assert the fuzzy core instead and leave rendering to the pty smoke.
     let hits = ting::fuzzy::fuzzy_filter("", ["a", "b"], 2);

@@ -247,9 +247,6 @@ fn now_playing_conforms_to_the_brief_layout() {
     app.view = ting::app::View::Player;
     let t = ting_core::Track::local(std::path::PathBuf::from("sample.mp3"));
     app.library.write().tracks.push(t);
-    let mut status_tx_used = true;
-    status_tx_used = false;
-    let _ = status_tx_used;
     let mut term = Terminal::new(TestBackend::new(140, 40)).unwrap();
     term.draw(|f| ting::ui::draw(f, &mut app)).unwrap();
     let buf = term.backend().buffer().clone();

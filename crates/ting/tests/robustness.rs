@@ -2,8 +2,6 @@
 //! Every assertion checks the friendly shape of the message, not just that
 //! some error text exists — the brief's demand is kindness under failure.
 
-use std::path::PathBuf;
-
 // ---- 1) missing music dir → warning + library still usable ----
 
 #[test]
@@ -157,8 +155,7 @@ fn large_library_of_bad_files_still_scans() {
 #[tokio::test]
 async fn device_change_to_missing_device_does_not_crash() {
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (status_tx, mut status_rx) =
-        tokio::sync::watch::channel(ting::audio::AudioStatus::default());
+    let (status_tx, status_rx) = tokio::sync::watch::channel(ting::audio::AudioStatus::default());
     tokio::spawn(ting::audio::engine_loop(cmd_rx, status_tx, 0.8));
     cmd_tx
         .send(ting::audio::AudioCommand::SetDevice(Some(
@@ -196,7 +193,10 @@ async fn missing_art_cli_renders_a_friendly_note() {
     *state.for_track.write() = Some(track.id.clone());
     let joined = state.lines.read().join(" | ");
     assert!(joined.contains("no cover art"));
-    assert!(!joined.contains("no-cover-here.jpg"), "no raw paths in the UI");
+    assert!(
+        !joined.contains("no-cover-here.jpg"),
+        "no raw paths in the UI"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -213,7 +213,10 @@ fn overlapping_music_folders_do_not_duplicate_tracks() {
     let (lib, report) = ting::library::scan_with_report(&[dir.clone(), dir.clone()]);
     assert_eq!(lib.tracks.len(), 2, "each file appears exactly once");
     assert!(
-        report.warnings.iter().all(|w| !w.contains("/") || w.contains("press")),
+        report
+            .warnings
+            .iter()
+            .all(|w| !w.contains("/") || w.contains("press")),
         "warnings stay friendly: {:?}",
         report.warnings
     );
@@ -227,6 +230,9 @@ fn folder_watch_signature_changes_when_a_file_appears() {
     let before = ting::library::test_folder_signature(&[dir.clone()]);
     std::fs::write(dir.join("new-song.mp3"), b"fake audio").unwrap();
     let after = ting::library::test_folder_signature(&[dir.clone()]);
-    assert!(before != after, "watcher notices added files: {before:?} -> {after:?}");
+    assert!(
+        before != after,
+        "watcher notices added files: {before:?} -> {after:?}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
