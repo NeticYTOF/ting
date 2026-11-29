@@ -93,6 +93,19 @@
   a fetch from the chosen source, closing the last TUI checklist gap.
 - Accessibility: contrast theme, reduced motion and ASCII art with render guards.
 
+## TUI depth checklist (BRIEF lines 38–47)
+- Synced lyrics: tag/sidecar/network sources, scrolling highlight, offset keys.
+- Visualizers: spectrum, waveform, oscilloscope, filled/bars/mirrored/wave.
+- Fuzzy search: tracks by title/artist/album, whole albums, artists, playlists,
+  commands, live filtering.
+- Streaming sources: first-class source tabs with keyboard selection.
+- Progress: elapsed, remaining and total; seek by keys or click.
+- Volume: visible meter, mute toggle, wheel control.
+- Menu pills, tab pills and glyph section headers on every screen.
+- Queue: reorder, remove, shuffle, repeat off/one/all.
+- Playlists: create, rename, delete with undo, add selected/playing track.
+- Beyond: gapless/crossfade, per-source quality, mini pill, command palette.
+
 ## Verification
 - Linux cross-check (WSL Ubuntu 24.04): `cargo test --workspace` 22 suites
   green including all render tests; `cargo clippy --workspace` zero warnings.
