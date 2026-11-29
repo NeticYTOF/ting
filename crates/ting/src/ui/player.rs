@@ -101,34 +101,25 @@ pub fn fill_visible_tracks(app: &mut App) {
         return;
     }
     let computed = match app.selected_sidebar {
-        SidebarSection::RecentlyPlayed => app.recent.clone(),
+        SidebarSection::RecentlyPlayed => Vec::new(),
         SidebarSection::TopTracks => top_tracks(app),
         SidebarSection::TopArtists => top_artists(app),
     };
-    // Friendly first-run: an empty list falls back to the whole library so
-    // there is always something to select and play. Recently Played also
-    // falls back while the whole library still fits the "recent" list;
-    // sorting and filters must never shrink the source list by accident.
-    let mut list = if app.selected_sidebar == SidebarSection::RecentlyPlayed {
-        let lib = app.library.read();
-        // Trust the snapshot only while it matches the library's current
-        // size AND version — a pushed-but-unbumped track still shows.
-        let (ver, snap) = &mut app.lib_snapshot;
-        if *ver != lib.version || (*snap).len() != lib.tracks.len() {
-            *snap = std::sync::Arc::new(lib.tracks.clone());
-            *ver = lib.version;
-        }
-        (*snap).to_vec()
-    } else if computed.is_empty() {
-        let lib = app.library.read();
-        let (ver, snap) = &mut app.lib_snapshot;
-        if *ver != lib.version || (*snap).len() != lib.tracks.len() {
-            *snap = std::sync::Arc::new(lib.tracks.clone());
-            *ver = lib.version;
-        }
-        (*snap).to_vec()
-    } else {
-        computed
+    // The Recent panel and the other sections source their rows from the
+    // same library snapshot. Rebuilding Recent from play history instead
+    // would trim the list to only what has played — sort and filter changes
+    // would appear to drop tracks that are still in the library.
+    let lib = app.library.read();
+    // Trust the snapshot only while it matches the library's current
+    // size AND version — a pushed-but-unbumped track still shows.
+    if app.lib_snapshot.0 != lib.version || app.lib_snapshot.1.len() != lib.tracks.len() {
+        app.lib_snapshot = (lib.version, std::sync::Arc::new(lib.tracks.clone()));
+    }
+    drop(lib);
+    let mut list = match app.selected_sidebar {
+        SidebarSection::RecentlyPlayed => app.lib_snapshot.1.to_vec(),
+        _ if computed.is_empty() => app.lib_snapshot.1.to_vec(),
+        _ => computed,
     };
     // Artist / album filters, when set.
     if let Some(artist) = app.filter_artist.clone() {

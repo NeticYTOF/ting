@@ -920,16 +920,36 @@ async fn esc_keeps_the_player_root_visible_while_music_plays() {
 #[tokio::test]
 async fn sort_and_filters_preserve_the_recent_library() {
     let mut app = test_app();
-    for i in 2..6 {
-        app.library
-            .write()
-            .tracks
-            .push(ting_core::Track::local(std::path::PathBuf::from(format!(
-                "/music/Track {i}.mp3"
-            ))));
+    app.library.write().tracks.clear();
+    app.recent.clear();
+    app.list_cache.clear();
+    // The library has five tracks; play history currently has one.
+    for (i, artist) in [
+        (1, "Afterglow"),
+        (2, "Braid"),
+        (3, "Candle"),
+        (4, "Dune"),
+        (5, "Ember"),
+    ] {
+        let mut t =
+            ting_core::Track::local(std::path::PathBuf::from(format!("/music/Track {i}.mp3")));
+        t.artist = artist.to_string();
+        app.library.write().tracks.push(t);
     }
+    let played = app.library.read().tracks[0].clone();
+    let mut status = ting::audio::AudioStatus::default();
+    status.now_playing = Some(played);
+    ting::audio::on_status(&mut app, status);
+    app.library.write().bump();
+    app.list_cache.clear();
     ting::ui::player::fill_visible_tracks(&mut app);
-    let full = app.visible_tracks.len();
+    assert_eq!(app.recent.len(), 1);
+    assert_eq!(
+        app.visible_tracks.len(),
+        5,
+        "Recent starts with all five tracks"
+    );
+
     ting::ui::on_key(
         &mut app,
         crossterm::event::KeyEvent::new(
@@ -938,7 +958,13 @@ async fn sort_and_filters_preserve_the_recent_library() {
         ),
     )
     .await;
-    assert_eq!(full, 5, "sort keeps all five recent tracks");
+    assert_eq!(
+        app.visible_tracks.len(),
+        5,
+        "sorting keeps all five recent tracks"
+    );
+
+    app.selected_index = 0;
     ting::ui::on_key(
         &mut app,
         crossterm::event::KeyEvent::new(
@@ -948,9 +974,10 @@ async fn sort_and_filters_preserve_the_recent_library() {
     )
     .await;
     assert!(
-        app.visible_tracks.len() <= full,
-        "artist filter narrows the list"
+        app.visible_tracks.iter().all(|t| t.artist == "Afterglow"),
+        "G narrows to the focused artist"
     );
+
     ting::ui::on_key(
         &mut app,
         crossterm::event::KeyEvent::new(
@@ -959,7 +986,11 @@ async fn sort_and_filters_preserve_the_recent_library() {
         ),
     )
     .await;
-    assert_eq!(full, 5, "clearing filters restores all five tracks");
+    assert_eq!(
+        app.visible_tracks.len(),
+        5,
+        "! restores all five recent tracks"
+    );
 }
 
 #[tokio::test]
