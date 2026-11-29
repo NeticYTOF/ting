@@ -173,7 +173,7 @@ const DISC_LARGE: &[&str] = &[
     "  oyhhh:   :syyyyyyyys:   :hhhhyo  ",
     " yhhh:   .oyhhhhhhhhho.   :hhhh y ",
     "hhhh    :hhhhs++shhhh:    hhhh h",
-    "yhhh:   .oyhhhhhhhhho.   :hhhh y",
+    " yhhh:  .oyhhhhhhhhho.   :hhhh y  ",
     "  yhhh:   .oyhhhhhhhhho.   :hhhh y  ",
     "  oyhhh:   :syyyyyyyys:   :hhhhyo  ",
     "   syhhh/    .://////:.    /hhhy s   ",
@@ -320,11 +320,7 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let ready =
         app.audio_status.borrow().now_playing.is_none() && !app.library.read().tracks.is_empty();
     let ready_h = if ready { 1u16 + ready_gap } else { 0 };
-    let disc_cap = if frame_w >= 160 && frame_h >= 44 {
-        (disc.len() as u16 * 3 / 2).min(24)
-    } else {
-        disc.len() as u16
-    };
+    let disc_cap = disc.len() as u16;
     let disc_rows = if roomy {
         (right
             .height

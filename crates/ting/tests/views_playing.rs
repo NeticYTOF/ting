@@ -809,6 +809,31 @@ async fn splash_and_tour_fit_three_reference_sizes() {
 }
 
 #[tokio::test]
+async fn splash_art_rows_are_not_duplicated_at_large_size() {
+    for tour in [false, true] {
+        let mut app = test_app();
+        app.view = ting::app::View::Splash;
+        if tour {
+            app.tour_step = Some(0);
+        }
+        let rows = vec_for(180, 50, &mut app).await;
+        let art: Vec<String> = rows
+            .iter()
+            .filter(|r| r.contains("hhh") || r.contains("syy"))
+            .map(|r| r.trim().to_string())
+            .collect();
+        for pair in art.windows(2) {
+            assert!(
+                pair[0] != pair[1],
+                "tour={tour} repeated adjacent art row: {:?}",
+                pair[0]
+            );
+        }
+        assert!(art.len() >= 10, "tour={tour} splash art too small");
+    }
+}
+
+#[tokio::test]
 async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         let mut app = test_app();
