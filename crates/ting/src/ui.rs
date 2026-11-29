@@ -1125,7 +1125,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.view = View::Splash;
             }
         }
-        KeyCode::Esc => app.view = View::Splash,
+        KeyCode::Esc => {}
         KeyCode::Char('?') => app.show_help = true,
         KeyCode::Char(' ') => crate::audio::toggle(app).await,
         KeyCode::Char('n') => crate::audio::skip(app).await,

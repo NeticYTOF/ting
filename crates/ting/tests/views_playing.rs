@@ -803,6 +803,24 @@ async fn help_tells_the_real_keys_for_tabs_sort_and_speed() {
 }
 
 #[tokio::test]
+async fn esc_keeps_the_player_root_visible_while_music_plays() {
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Esc,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert_eq!(
+        app.view,
+        ting::app::View::Player,
+        "Esc never hides the player"
+    );
+}
+
+#[tokio::test]
 async fn each_settings_row_gets_its_own_hint() {
     for row in ting::ui::settings_ui::ROWS.iter() {
         let hint = row.hint();
