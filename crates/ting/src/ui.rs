@@ -375,7 +375,7 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
     let area = tour_rect(f.area());
     let w = area.width;
     let h = area.height;
-    let compact = w < 22;
+    let compact = w <= 22;
     let hint = if compact {
         "ENTER · Esc skip"
     } else {
