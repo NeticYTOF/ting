@@ -46,7 +46,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     by_title.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
 
     let w = rows[2].width as usize;
-    let top_pad = (rows[2].height / 4).max(2);
+    let top_pad = 1;
     let mut lines = Vec::new();
     for _ in 0..top_pad {
         lines.push(Line::from(""));
