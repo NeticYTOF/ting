@@ -598,6 +598,8 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 rows.extend(status.queue.iter().enumerate().map(|(i, t)| {
                     let selected = i == sel;
                     let next_up = i == 0;
+                    let queue_title: String = format!("{:<36}", clip(&t.title, 36));
+                    let queue_artist: String = format!("{:<18}", clip(&t.artist, 18));
                     let style = if selected {
                         Style::new()
                             .fg(Color::Black)
@@ -608,20 +610,21 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     } else {
                         Style::new().fg(Color::Gray)
                     };
+                    let marker = if selected {
+                        "▶ "
+                    } else if next_up {
+                        "♪ "
+                    } else {
+                        "  "
+                    };
                     Line::from(vec![
                         Span::styled(
-                            if selected {
-                                "▶ "
-                            } else if next_up {
-                                "♪ "
-                            } else {
-                                "  "
-                            },
+                            marker,
                             Style::new().fg(if selected { Color::Black } else { DIM() }),
                         ),
-                        Span::styled(format!("{}. ", i + 1), style),
-                        Span::styled(t.title.clone(), style),
-                        Span::styled(format!("  — {}", t.artist), Style::new().fg(DIM())),
+                        Span::styled(format!("{:<3}", i + 1), style),
+                        Span::styled(queue_title, style),
+                        Span::styled(queue_artist, Style::new().fg(DIM())),
                     ])
                 }));
                 rows.push(Line::from(Span::styled(

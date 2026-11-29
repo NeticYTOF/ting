@@ -619,3 +619,33 @@ async fn dump_help_and_palette_frames() {
         let _ = std::fs::write(path, text);
     }
 }
+
+#[tokio::test]
+async fn dump_library_queue_and_search_frames() {
+    for (name, tab, query) in [
+        ("library", ting::app::Tab::NowPlaying, ""),
+        ("queue", ting::app::Tab::Queue, ""),
+        ("search-empty", ting::app::Tab::NowPlaying, ""),
+        ("search-mid", ting::app::Tab::NowPlaying, "Mid"),
+    ] {
+        let mut app = test_app();
+        if tab == ting::app::Tab::Queue {
+            let mut st = playing_status();
+            for i in 0..5 {
+                st.queue
+                    .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                        "/music/queued {i}.mp3"
+                    ))));
+            }
+            app.audio_status = tokio::sync::watch::channel(st).1;
+            app.tab = tab;
+        }
+        if !query.is_empty() {
+            app.search_open = true;
+            app.search_query = query.to_string();
+        }
+        let text = rows_at(140, 40, &mut app).join("\n");
+        let path = std::env::temp_dir().join(format!("ting-{name}-140x40.txt"));
+        let _ = std::fs::write(path, text);
+    }
+}
