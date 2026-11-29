@@ -500,16 +500,24 @@ fn draw_fret_bars(
         } else {
             0.0
         };
-        let shaft_color = mix_rgb(
-            ratatui::style::Color::Rgb(86, 196, 255),
-            ratatui::style::Color::Rgb(198, 104, 255),
-            row_t,
-        );
-        let edge_color = mix_rgb(
-            ratatui::style::Color::Rgb(190, 240, 255),
-            ratatui::style::Color::Rgb(236, 174, 255),
-            row_t,
-        );
+        let shaft_color = if app.settings.viz_gradient {
+            mix_rgb(
+                ratatui::style::Color::Rgb(86, 196, 255),
+                ratatui::style::Color::Rgb(198, 104, 255),
+                row_t,
+            )
+        } else {
+            ACCENT()
+        };
+        let edge_color = if app.settings.viz_gradient {
+            mix_rgb(
+                ratatui::style::Color::Rgb(190, 240, 255),
+                ratatui::style::Color::Rgb(236, 174, 255),
+                row_t,
+            )
+        } else {
+            shaft_color
+        };
         let peak_color = ratatui::style::Color::Rgb(235, 248, 255);
         let mut spans: Vec<Span> = Vec::with_capacity(n_bars * 2);
         for b in 0..n_bars {
