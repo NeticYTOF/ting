@@ -677,3 +677,17 @@ async fn gradient_player_and_footer_fit_at_standard_widths() {
         );
     }
 }
+
+#[tokio::test]
+async fn palette_marks_the_selected_command_and_counts_results() {
+    let mut app = test_app();
+    app.palette_open = true;
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(joined.contains("Commands"), "palette box title");
+    assert!(joined.contains("of 39 commands"), "result count shown");
+    assert!(
+        joined.contains("▶ Play / pause"),
+        "the selected row has a clear marker"
+    );
+}

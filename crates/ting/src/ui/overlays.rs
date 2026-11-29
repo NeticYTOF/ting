@@ -66,22 +66,28 @@ pub fn action_matches(query: &str, limit: usize) -> Vec<usize> {
 }
 
 pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
-    let area = overlay_rect(f.area(), 56.min(f.area().width), 16);
-    let hits = action_matches(&app.palette_query, area.height as usize - 3);
+    let area = overlay_rect(f.area(), 64.min(f.area().width), 18);
+    let hits = action_matches(&app.palette_query, area.height as usize - 4);
     if app.palette_sel >= hits.len() {
         app.palette_sel = hits.len().saturating_sub(1);
     }
-    let mut lines = vec![Line::from(vec![
-        Span::styled(" / ", Style::new().fg(ACCENT())),
-        Span::styled(
-            app.palette_query.clone(),
-            Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("▏", Style::new().fg(ACCENT())),
-    ])];
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled(" / ", Style::new().fg(ACCENT())),
+            Span::styled(
+                app.palette_query.clone(),
+                Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("▏", Style::new().fg(ACCENT())),
+        ]),
+        Line::from(Span::styled(
+            format!(" {} of {} commands", hits.len(), ACTIONS.len()),
+            Style::new().fg(DIM()),
+        )),
+    ];
     if hits.is_empty() {
         lines.push(Line::from(Span::styled(
-            "  No matching command — keep typing or Esc to close",
+            " No matching command — keep typing or Esc to close",
             Style::new().fg(DIM()),
         )));
     }
@@ -95,10 +101,14 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
         } else {
             Style::new().fg(Color::Gray)
         };
-        lines.push(Line::from(Span::styled(
-            fit(ACTIONS[*idx], (area.width as usize).saturating_sub(6)),
-            style,
-        )));
+        let marker = if selected { "▶ " } else { "  " };
+        lines.push(Line::from(vec![
+            Span::styled(marker, style),
+            Span::styled(
+                fit(ACTIONS[*idx], (area.width as usize).saturating_sub(7)),
+                style,
+            ),
+        ]));
     }
     lines.push(Line::from(Span::styled(
         " ↑↓ choose · ENTER run · Esc close",

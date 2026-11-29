@@ -603,3 +603,19 @@ async fn dump_splash_and_tour_frames() {
         }
     }
 }
+
+#[tokio::test]
+async fn dump_help_and_palette_frames() {
+    for (name, help, palette) in [
+        ("help", true, false),
+        ("palette", false, true),
+        ("both", true, true),
+    ] {
+        let mut app = test_app();
+        app.show_help = help;
+        app.palette_open = palette;
+        let text = rows_at(140, 40, &mut app).join("\n");
+        let path = std::env::temp_dir().join(format!("ting-{name}-140x40.txt"));
+        let _ = std::fs::write(path, text);
+    }
+}
