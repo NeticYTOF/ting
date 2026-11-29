@@ -466,8 +466,9 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
             lines.push(section(" streaming "));
             lines.extend(
                 [
+                    ("← →", "choose a source tab"),
+                    ("ENTER", "start a fetch from it"),
                     ("F", "paste a link to fetch"),
-                    ("ENTER", "play the fetched pick"),
                 ]
                 .iter()
                 .map(|(k, w)| hint(k, w)),
