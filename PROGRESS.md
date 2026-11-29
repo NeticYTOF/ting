@@ -8,6 +8,10 @@
    - Settings use grouped one-line rows with identity-keyed hints; library sort
      and filters keep the same source and selected track; help and footers list
      only real, current keys; empty and error states name the recovery key.
+   - Final polish (2026-11-29): Esc returns from settings to the view it came
+     from; Recent keeps the whole library snapshot after sort/filter changes
+     (`>` / `G` / `!`); help and handler now name `= :` for speed so `-` no
+     longer appears twice; overlay and footer truth tests all pass at 140×40.
 - Rust workspace: `ting-core` (paths, settings, library, playlists, stats, scrobbles,
   theme, eq, m3u), `ting` (TUI + engine), `ting-art` (pluggable cover-art CLI with
   `--palette`). Clippy-clean on Windows; 19 test suites green including a 10k rescan guard.
