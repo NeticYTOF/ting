@@ -13,8 +13,9 @@
      (`>` / `G` / `!`); help and handler now name `= :` for speed so `-` no
      longer appears twice; the queue footer owns the `J/K` hint while the panel
      keeps its list keys; `a` on two rows is proven to queue both tracks;
-     splash names a missing folder and its `o` fix. Overlay and footer truth
-     tests pass at 140×40.
+     splash names a missing folder and its `o` fix. Settings keeps one hint
+     in the footer, and help leaves the player visible behind its box.
+     Overlay and footer truth tests pass at 140×40.
 - Rust workspace: `ting-core` (paths, settings, library, playlists, stats, scrobbles,
   theme, eq, m3u), `ting` (TUI + engine), `ting-art` (pluggable cover-art CLI with
   `--palette`). Clippy-clean on Windows; 19 test suites green including a 10k rescan guard.

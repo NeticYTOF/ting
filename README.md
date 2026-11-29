@@ -117,7 +117,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `E` | cycle EQ preset (flat / bass boost / vocal / treble / late night) — applied live in the audio callback |
 | `S` | listening stats |
 | `D` | Discover: recently added, most played, rediscover |
-| `o` | settings screen |
+| `o` | settings screen (`Esc` back to where you came from) |
 | `q` | leave the screen / quit |
 | mouse | click tabs, search or list rows, or the visualizer edge; wheel scrolls lists; click the wave to seek |
 
