@@ -594,7 +594,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Style::new().fg(DIM()),
                     )),
                     Line::from(Span::styled(
-                        "  · s smart shuffle · e repeat · J/K move · x remove",
+                        "  · s smart shuffle · e repeat",
                         Style::new().fg(DIM()),
                     )),
                 ]
@@ -646,7 +646,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     ])
                 }));
                 rows.push(Line::from(Span::styled(
-                    "  J/K move · x remove · C clear · L save as playlist · s shuffle · e repeat",
+                    "  x remove · C clear · L save as playlist · s shuffle · e repeat",
                     Style::new().fg(DIM()),
                 )));
                 rows

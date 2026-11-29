@@ -188,7 +188,7 @@ fn player_queue_tab_hints_and_pill_mode_render() {
         .map(|c| c.symbol().to_string())
         .collect();
     assert!(text.contains("Queue"), "queue tab visible");
-    assert!(text.contains("J/K move"), "queue hints visible");
+    assert!(text.contains("x remove"), "queue panel keeps its list keys");
 
     // Pill mode collapses the whole screen to the pill.
     let mut app2 = test_app();
