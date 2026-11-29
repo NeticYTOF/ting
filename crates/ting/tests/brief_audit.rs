@@ -109,6 +109,7 @@ fn test_app() -> ting::app::App {
             ting::lyrics_net::LyricsCache::new(),
         )),
         lyrics_pending: std::collections::HashSet::new(),
+        lyrics_offset: 0,
         settings_sel: 0,
         settings_prompt: None,
         tag_edit: None,
@@ -286,4 +287,32 @@ fn tour_seen_persists() {
     let json = serde_json::to_string(&s).unwrap();
     let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
     assert!(!back.tour_seen);
+}
+
+#[tokio::test]
+async fn lyrics_offset_shifts_the_highlighted_line() {
+    let dir = std::env::temp_dir().join("ting-lyrics-offset");
+    std::fs::create_dir_all(&dir).unwrap();
+    let audio = dir.join("offset.mp3");
+    std::fs::write(&audio, b"fake audio").unwrap();
+    let mut lrc = String::new();
+    for i in 0..12 {
+        lrc.push_str(&format!("[00:{:02}.00] lyric {}\n", i, i));
+    }
+    std::fs::write(dir.join("offset.lrc"), &lrc).unwrap();
+
+    let mut st = playing_status();
+    st.now_playing = Some(ting_core::Track::local(audio.clone()));
+    st.elapsed_secs = 3.0;
+    for offset in [0, 5] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.tab = ting::app::Tab::Lyrics;
+        app.lyrics_offset = offset;
+        app.audio_status = tokio::sync::watch::channel(st.clone()).1;
+        let rows = rows_at(140, 40, &mut app);
+        let joined = rows.join("\n");
+        assert!(joined.contains(&format!("lyric {}", 3 + offset)), "offset {offset} shifts highlight");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

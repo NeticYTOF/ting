@@ -108,6 +108,8 @@ pub struct App {
     pub play_counts: std::collections::HashMap<String, u32>,
     pub lyrics_shared: std::sync::Arc<parking_lot::RwLock<crate::lyrics_net::LyricsCache>>,
     pub lyrics_pending: std::collections::HashSet<String>,
+    /// Manual lyric sync offset in seconds, adjusted with Ctrl-[ / Ctrl-].
+    pub lyrics_offset: i32,
     pub settings_sel: usize,
     pub settings_prompt: Option<String>,
     pub tag_edit: Option<TagEdit>,
@@ -302,6 +304,7 @@ pub async fn run() -> Result<(), String> {
                 crate::lyrics_net::load_cache(),
             )),
             lyrics_pending: std::collections::HashSet::new(),
+            lyrics_offset: 0,
             settings_sel: 0,
             settings_prompt: None,
             tag_edit: None,

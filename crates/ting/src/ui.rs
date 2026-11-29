@@ -1265,6 +1265,24 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 std::time::Instant::now(),
             ));
         }
+        KeyCode::Char('[') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if app.tab == Tab::Lyrics {
+                app.lyrics_offset -= 1;
+                app.toast = Some((
+                    format!("Lyrics {}s earlier", -app.lyrics_offset),
+                    std::time::Instant::now(),
+                ));
+            }
+        }
+        KeyCode::Char(']') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if app.tab == Tab::Lyrics {
+                app.lyrics_offset += 1;
+                app.toast = Some((
+                    format!("Lyrics {}s later", app.lyrics_offset),
+                    std::time::Instant::now(),
+                ));
+            }
+        }
         KeyCode::Char('[') | KeyCode::Char(']') => {
             let up = key.code == KeyCode::Char(']');
             let cur = app.audio_status.borrow().speed;

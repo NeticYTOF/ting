@@ -79,6 +79,7 @@
 - First-run tour with skippable, remembered 20-second overlay.
 - Mouse: tabs, list rows, list scrolling, visualizer style click and wave seek.
 - Library: folder watcher (5s poll), duplicate-safe scans, safe tag editor with undo.
+- Lyrics: manual offset keys with a render test proving the highlight shifts.
 
 ## Next
 - Real waveform visualizer from ring-buffer samples (currently band-derived).

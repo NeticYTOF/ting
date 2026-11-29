@@ -8,6 +8,7 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 - First-run 20-second tour, skippable and remembered.
 - Mouse: click tabs, list rows and visualizer style; wheel scrolls lists.
 - Library: folder watch, duplicate-safe scans and reversible tag editing.
+- Lyrics: manual sync offset with Ctrl-[ / Ctrl-] while the Lyrics tab is open.
 - Warmer toast copy across queue, EQ and visualizer changes.
 
 ## 0.2.0

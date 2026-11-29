@@ -471,14 +471,14 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             if let Some(t) = &status.now_playing {
                 let elapsed = status.elapsed_secs;
                 match crate::audio::decode::lyrics_for(t) {
-                    Some(raw) => synced_lyrics(&raw, elapsed, budget),
+                    Some(raw) => synced_lyrics(&raw, elapsed + app.lyrics_offset as f64, budget),
                     None => {
                         let cached = app.lyrics_shared.read().get(&t.id).cloned();
                         match cached {
                             Some(hit) if hit.synced.is_some() || hit.plain.is_some() => {
                                 let raw =
                                     hit.synced.as_deref().or(hit.plain.as_deref()).unwrap_or("");
-                                synced_lyrics(raw, elapsed, budget)
+                                synced_lyrics(raw, elapsed + app.lyrics_offset as f64, budget)
                             }
                             Some(_) => vec![
                                 Line::from(""),

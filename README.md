@@ -76,6 +76,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `a` | add the selected track to the queue |
 | `s` | smart shuffle — songs you haven't heard lately play first |
 | `TAB` | switch Now Playing / Lyrics / Queue |
+| `Ctrl-[` / `Ctrl-]` | nudge lyric sync earlier / later by a second |
 | `+` / `-` | volume up / down |
 | `0` | mute / unmute |
 | `c` | cycle visualizer family: spectrum / waveform / oscilloscope |

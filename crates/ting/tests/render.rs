@@ -120,6 +120,7 @@ fn test_app() -> ting::app::App {
             ting::lyrics_net::LyricsCache::new(),
         )),
         lyrics_pending: std::collections::HashSet::new(),
+        lyrics_offset: 0,
     }
 }
 
