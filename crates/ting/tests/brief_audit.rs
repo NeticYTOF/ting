@@ -297,7 +297,10 @@ async fn first_run_tour_fits_and_is_skippable() {
 ",
             );
             assert!(joined.contains("quick tour"), "tour step {step} at {w}x{h}");
-            assert!(joined.contains("ENTER next"), "skip hint at {w}x{h}");
+            assert!(
+                joined.contains("ENTER") && joined.contains("Esc"),
+                "skip hint at {w}x{h}"
+            );
             for row in &rows {
                 assert!(
                     row.trim_end().chars().count() <= w as usize,
@@ -581,7 +584,7 @@ async fn lowercase_wordmark_renders_with_gradient() {
             );
         }
         let gradient = ting::ui::splash::wordmark_gradient();
-        assert_ne!(gradient[0], gradient[6], "gradient changes top to bottom");
+        assert_ne!(gradient[0], gradient[4], "gradient changes top to bottom");
     }
 }
 

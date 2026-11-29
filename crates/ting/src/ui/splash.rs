@@ -113,16 +113,14 @@ const DISC: &[&str] = &[
     "        .:/+oosssoo+/:.        ",
 ];
 
-/// Lowercase pixel font. Strokes are two cells wide and `g` drops below
-/// the shared baseline.
+/// Crisp block wordmark. Wide, even strokes keep `ting` readable at a
+/// glance at every supported terminal size.
 const TITLE: &[&str] = &[
-    " ██       ██      ████     ████",
-    " ██      ████    ██  ██    ██  ██",
-    " ████     ██         ██  ████",
-    " ██      ██      ██  ██    ██ ██",
-    " ██      ██        ████    ██",
-    "                            ██",
-    "  ██████████",
+    "█████  █████  ██  █  █████",
+    "  █      █    ███ █  ██   ",
+    "  █      █    ██ ██  ██ ██",
+    "  █      █    ██  █  ██ ██",
+    "  █    █████  ██  █   ████",
 ];
 
 /// Width of the centred branding group (disc, wordmark and tagline).
@@ -144,21 +142,23 @@ pub fn wordmark_rows() -> &'static [&'static str] {
     TITLE
 }
 
-pub fn wordmark_gradient() -> [ratatui::style::Color; 7] {
+pub fn wordmark_gradient() -> [ratatui::style::Color; 5] {
     let accent = crate::ui::THEME.read().accent;
     let sky = mix_rgb(accent, (128, 204, 255));
     let lavender = mix_rgb(accent, (196, 181, 253));
     [
         ratatui::style::Color::Rgb(sky.0, sky.1, sky.2),
         ratatui::style::Color::Rgb(
-            (sky.0 as u16 * 3 / 4 + lavender.0 as u16 / 4) as u8,
-            (sky.1 as u16 * 3 / 4 + lavender.1 as u16 / 4) as u8,
-            (sky.2 as u16 * 3 / 4 + lavender.2 as u16 / 4) as u8,
+            (sky.0 as u16 * 2 / 3 + lavender.0 as u16 / 3) as u8,
+            (sky.1 as u16 * 2 / 3 + lavender.1 as u16 / 3) as u8,
+            (sky.2 as u16 * 2 / 3 + lavender.2 as u16 / 3) as u8,
         ),
         ratatui::style::Color::Rgb(lavender.0, lavender.1, lavender.2),
-        ratatui::style::Color::Rgb(lavender.0, lavender.1, lavender.2),
-        ratatui::style::Color::Rgb(accent.0, accent.1, accent.2),
-        ratatui::style::Color::Rgb(accent.0, accent.1, accent.2),
+        ratatui::style::Color::Rgb(
+            (lavender.0 as u16 * 2 / 3 + accent.0 as u16 / 3) as u8,
+            (lavender.1 as u16 * 2 / 3 + accent.1 as u16 / 3) as u8,
+            (lavender.2 as u16 * 2 / 3 + accent.2 as u16 / 3) as u8,
+        ),
         ratatui::style::Color::Rgb(accent.0, accent.1, accent.2),
     ]
 }

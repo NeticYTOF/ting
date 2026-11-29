@@ -340,9 +340,8 @@ async fn gradient_fill_fits_everywhere() {
             );
         }
     }
-    let mut s = ting_core::Settings::default();
-    assert!(!s.viz_gradient, "flat fill is the default");
-    s.viz_gradient = true;
+    let s = ting_core::Settings::default();
+    assert!(s.viz_gradient, "smooth gradient is the friendly default");
     let json = serde_json::to_string(&s).unwrap();
     let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
     assert!(back.viz_gradient, "gradient choice persists");
