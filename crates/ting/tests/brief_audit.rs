@@ -463,7 +463,7 @@ async fn every_empty_view_explains_the_next_step() {
         for message in [
             "add a music folder",
             "play a few songs",
-            "come back after a month",
+            "nothing to rediscover yet",
         ] {
             assert!(
                 joined.contains(message),
