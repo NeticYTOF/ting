@@ -12,6 +12,7 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 - Discover view: recently added, most played and rediscover from local stats.
 - Accessibility: high-contrast theme, reduced motion and ASCII-only art.
 - Pill message on unsupported displays points to the in-app pill.
+- Player wave now shows remaining time alongside elapsed and total.
 - Warmer toast copy across queue, EQ and visualizer changes.
 
 ## 0.2.0

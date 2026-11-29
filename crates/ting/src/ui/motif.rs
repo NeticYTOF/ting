@@ -56,7 +56,7 @@ pub fn header_right(f: &mut ratatui::Frame, area: Rect, text: &str) {
 /// perfectly still. Time labels ride the ends.
 pub fn wave(pct: f64, playing: bool, width: usize, total_secs: f64, elapsed_secs: f64) -> String {
     use ting_core::format_mmss;
-    let width = width.saturating_sub(16).max(4);
+    let width = width.saturating_sub(22).max(4);
     // Sub-second pulse from the wall clock; ~1.2s cycle feels calm.
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -96,7 +96,12 @@ pub fn wave(pct: f64, playing: bool, width: usize, total_secs: f64, elapsed_secs
     } else {
         "--:--".into()
     };
-    format!(" {elapsed} {dots} {total} ")
+    let remaining = if total_secs > 0.0 {
+        format!("-{}", format_mmss((total_secs - elapsed_secs).max(0.0)))
+    } else {
+        String::new()
+    };
+    format!(" {elapsed} {dots} {remaining} {total} ")
 }
 
 /// Two-keyframe ease between the last-second position and the current one,

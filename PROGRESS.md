@@ -32,7 +32,9 @@
 - Player tabs now use the same menu-pill language as the splash screen.
 - Help: every key compacted into one readable overlay that fits 80x24,
   including new sleep/speed/style/undo bindings, guarded by render tests.
-- Progress: elapsed / remaining / total on one thin line in the visualizer,
+- Progress: elapsed / remaining / total on both the visualizer and the player
+  wave, guarded at 80 columns.
+- Progress (visualizer): elapsed / remaining / total on one thin line,
   kept within 80 columns and guarded by render tests.
 - Search: live fuzzy matching across title, artist and album text plus
   playlists and commands, with URL links handled as fetch requests.
