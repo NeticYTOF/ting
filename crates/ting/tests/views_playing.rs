@@ -819,8 +819,9 @@ async fn settings_screen_is_grouped_and_decluttered() {
     }
     assert!(
         joined.contains("↑↓ move · ←→ change · ? help · Esc back"),
-        "header keeps only the useful keys"
+        "the footer keeps only the useful keys"
     );
+    assert!(joined.contains("? help · Esc back"));
     assert!(
         !joined.contains("(← → cycles)"),
         "repeated cycling text is gone"
