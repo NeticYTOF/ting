@@ -395,6 +395,7 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
             ("o  S", "settings · stats"),
             ("T  E", "theme · equalizer"),
             ("N  P  U", "new playlist · add · undo"),
+            ("Ctrl-E", "edit tags · Ctrl-Z undo"),
             ("D", "discover — listen again"),
             ("q", "back / quit"),
         ]

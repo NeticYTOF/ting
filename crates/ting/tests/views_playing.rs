@@ -279,7 +279,7 @@ async fn help_lists_every_new_key_and_fits() {
         let rows = vec_for(w, h, &mut app).await;
         let joined = rows.join("
 ");
-        for key in ["sleep", "speed", "V", "undo"] {
+        for key in ["sleep", "speed", "V", "undo", "discover", "Ctrl-E"] {
             assert!(joined.contains(key), "help at {w}x{h} mentions {key}");
         }
         for row in &rows {
