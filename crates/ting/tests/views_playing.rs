@@ -1164,12 +1164,19 @@ async fn queue_shows_both_tracks_after_two_real_key_presses() {
         status.queue.iter().map(|t| &t.title).collect::<Vec<_>>()
     );
 
-    app.tab = ting::app::Tab::Queue;
-    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
     assert!(joined.contains("Harbor Lights"), "first row is rendered");
     assert!(
         joined.contains("Midnight Station"),
         "second row is rendered"
+    );
+    // At 140x40 the player body occupies rows 14..30; the footer lives in
+    // the last two rows and is allowed to own these key hints.
+    let panel = rows[14..30].join("\n");
+    assert!(
+        !panel.contains("x remove · C clear"),
+        "the panel no longer repeats the footer hints, got: {panel:?}"
     );
     engine.abort();
     let _ = std::fs::remove_dir_all(&dir);

@@ -645,10 +645,6 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Span::styled(queue_artist, Style::new().fg(DIM())),
                     ])
                 }));
-                rows.push(Line::from(Span::styled(
-                    "  x remove · C clear · L save as playlist · s shuffle · e repeat",
-                    Style::new().fg(DIM()),
-                )));
                 rows
             }
         }
