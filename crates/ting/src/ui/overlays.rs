@@ -272,16 +272,19 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         )),
     ];
     if rows.is_empty() {
-        lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             if app.search_query.is_empty() {
-                "searches your music, playlists and every command at once".to_string()
+                "searches your music, playlists and commands at once".to_string()
             } else {
                 format!(
                     "nothing for “{}” yet — a few letters usually finds it",
                     app.search_query
                 )
             },
+            Style::new().fg(DIM()),
+        )));
+        lines.push(Line::from(Span::styled(
+            crate::ui::footer_hint(app).to_string(),
             Style::new().fg(DIM()),
         )));
     }

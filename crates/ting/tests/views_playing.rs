@@ -741,6 +741,21 @@ async fn search_shows_a_result_count_and_whole_hint() {
 }
 
 #[tokio::test]
+async fn empty_search_shows_the_same_key_hint() {
+    let mut app = test_app();
+    app.search_open = true;
+    assert_eq!(
+        ting::ui::footer_hint(&app),
+        "↑↓ choose · ENTER open · Esc close"
+    );
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("↑↓ choose · ENTER open · Esc close"),
+        "the empty search box explains its keys, got: {joined:?}"
+    );
+}
+
+#[tokio::test]
 async fn footer_hints_keep_only_the_current_keys() {
     let mut app = test_app();
     app.search_open = true;
