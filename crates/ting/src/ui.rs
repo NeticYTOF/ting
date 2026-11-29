@@ -236,27 +236,30 @@ fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
     let Some(edit) = &app.tag_edit else {
         return;
     };
-    let w = 52.min(f.area().width.saturating_sub(2));
-    let area = center_rect(f.area(), w, 7);
+    let w = 64.min(f.area().width.saturating_sub(2));
+    let area = center_rect(f.area(), w, 8);
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(ACCENT()))
         .title(" Edit tags ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
+    let inner = w.saturating_sub(16) as usize;
     let field = |n: u8, label: &str, value: &str| {
         let style = if edit.field == n {
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)
         } else {
             Style::new().fg(Color::Gray)
         };
+        let shown: String = value.chars().take(inner).collect();
         Line::from(vec![
-            Span::styled(format!(" {label} "), style),
-            Span::styled(format!("{value}▏"), style),
+            Span::styled(format!(" {label:<7} "), style),
+            Span::styled(shown, style),
+            Span::styled("▏", style),
         ])
     };
     let lines = vec![
-        field(0, "title ", &edit.title),
+        field(0, "title", &edit.title),
         field(1, "artist", &edit.artist),
         Line::from(""),
         Line::from(Span::styled(
@@ -264,6 +267,7 @@ fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
             Style::new().fg(DIM()),
         )),
     ];
+    f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
