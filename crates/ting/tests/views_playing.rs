@@ -1006,6 +1006,66 @@ async fn search_keeps_one_hint_and_sizes_to_content() {
 }
 
 #[tokio::test]
+async fn player_sidebar_and_art_fit_all_sizes() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.tab = ting::app::Tab::NowPlaying;
+        let id = app.library.read().tracks[0].id.clone();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        app.scrobbles
+            .entries
+            .push(ting_core::scrobbles::ScrobbleEntry {
+                at: now,
+                title: app.library.read().tracks[0].title.clone(),
+                artist: app.library.read().tracks[0].artist.clone(),
+                track_id: id,
+            });
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("\n");
+        let left = if w < 110 { w * 34 / 100 } else { w * 30 / 100 };
+        let heard = if w < 110 { "now" } else { "just now" };
+        let token = format!(" · {heard} ");
+        assert!(
+            joined.contains(&token),
+            "{w}x{h} last-heard label clipped away: {joined:?}"
+        );
+        for row in &rows {
+            if let Some(pos) = row.find(&token) {
+                let end = row[..pos].chars().count() + token.chars().count();
+                assert!(
+                    end <= left as usize,
+                    "{w}x{h} last-heard label crosses sidebar: {row:?}"
+                );
+            }
+            assert!(
+                row.chars().count() <= w as usize,
+                "{w}x{h} row overflows: {row:?}"
+            );
+        }
+        let header = rows
+            .iter()
+            .find(|r| r.contains("recently played"))
+            .expect("sidebar header");
+        let header_prefix: String = header.chars().take(left as usize).collect();
+        assert!(
+            header_prefix.matches('│').count() == 0,
+            "{w}x{h} sidebar header touches the art frame: {header_prefix:?}"
+        );
+        if w >= 160 {
+            let (art_h, _) = ting::ui::player::player_art_heights(h);
+            assert!(
+                art_h >= 18,
+                "{w}x{h} tall layout leaves a dead gap above SPECTRUM"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn footer_hints_keep_only_the_current_keys() {
     let mut app = test_app();
     app.search_open = true;

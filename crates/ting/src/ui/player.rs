@@ -12,10 +12,32 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
 use ting_core::Track;
 
+pub fn player_columns(area: Rect) -> Vec<Rect> {
+    let left_pct = if area.width < 110 { 34 } else { 30 };
+    Layout::horizontal([
+        Constraint::Percentage(left_pct),
+        Constraint::Percentage(100 - left_pct),
+    ])
+    .split(area)
+    .iter()
+    .copied()
+    .collect()
+}
+
+pub fn player_art_heights(h: u16) -> (u16, u16) {
+    if h >= 48 {
+        (20, 8)
+    } else if h >= 32 {
+        (14, 8)
+    } else if h >= 24 {
+        (10, 5)
+    } else {
+        (6, 3)
+    }
+}
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
-    let cols =
-        Layout::horizontal([Constraint::Percentage(28), Constraint::Percentage(72)]).split(area);
+    let cols = player_columns(area);
     let left_rows = Layout::vertical([
         Constraint::Length(2), // header pills
         Constraint::Min(10),   // lists
@@ -23,13 +45,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     ])
     .split(cols[0]);
     let h = area.height;
-    let (art_h, spec_h) = if h >= 32 {
-        (14, 8)
-    } else if h >= 24 {
-        (10, 5)
-    } else {
-        (6, 3)
-    };
+    let (art_h, spec_h) = player_art_heights(h);
     let body_h = h.saturating_sub(art_h + spec_h + 2).max(1);
     let right_rows = Layout::vertical([
         Constraint::Length(art_h),
@@ -188,18 +204,22 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     // bit us), artist + last-heard take the rest with a hard floor.
     let area_w = area.width as usize;
     let usable = area_w.saturating_sub(2); // marker columns
-    let title_w = if usable >= 64 {
-        34.min(usable * 2 / 5)
-    } else if usable >= 48 {
-        (usable * 2 / 5).clamp(12, 26)
+                                           // Reserve room for " · just now " before clipping the artist, otherwise
+                                           // the highlighted row runs under the art frame and the time disappears.
+    let rel_w = if area_w < 36 { 3 } else { 8 };
+    let budget = usable.saturating_sub(rel_w + 6);
+    let title_w = if budget >= 64 {
+        34.min(budget * 2 / 5)
+    } else if budget >= 48 {
+        (budget * 2 / 5).clamp(12, 26)
     } else {
-        (usable * 3 / 5).clamp(8, 18)
+        (budget * 3 / 5).clamp(8, 18)
     };
-    let rest = usable.saturating_sub(title_w);
-    let sub_w = rest.saturating_sub(3).clamp(6, 44); // 3 for " · " gap
-                                                     // One pass over history builds a lookup for this frame instead of a
-                                                     // linear scan per visible row — the difference that keeps 10k-track
-                                                     // lists smooth. Latest entry wins (entries are chronological).
+    let rest = budget.saturating_sub(title_w);
+    let sub_w = rest.saturating_sub(5).clamp(6, 44);
+    // One pass over history builds a lookup for this frame instead of a
+    // linear scan per visible row — the difference that keeps 10k-track
+    // lists smooth. Latest entry wins (entries are chronological).
     let mut heard_at: std::collections::HashMap<&str, u64> =
         std::collections::HashMap::with_capacity(app.scrobbles.entries.len());
     for e in app.scrobbles.entries.iter() {
@@ -223,6 +243,17 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             let heard = heard_at
                 .get(t.id.as_str())
                 .map(|at| ting_core::ScrobbleLog::relative(*at));
+            let heard = heard.as_deref().map(|rel| {
+                if area_w < 36 {
+                    if rel == "just now" {
+                        "now"
+                    } else {
+                        rel
+                    }
+                } else {
+                    rel
+                }
+            });
             let artist = clip(&t.artist, sub_w);
             let sub = match heard {
                 Some(rel) => format!("  {artist} · {rel} "),
@@ -258,7 +289,7 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         SidebarSection::TopArtists => "top artists",
     };
     let count = app.visible_tracks.len();
-    let head_budget = area.width.saturating_sub(2) as usize;
+    let head_budget = area.width.saturating_sub(4) as usize;
     let mut head = format!(" {section} · {count} ");
     if let Some(a) = &app.filter_artist {
         head.push_str(&format!("· {} ", clip(a, 18)));
