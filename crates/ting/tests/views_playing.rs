@@ -607,3 +607,22 @@ async fn tour_box_keeps_the_wordmark_untouched() {
         }
     }
 }
+
+#[tokio::test]
+async fn long_fetch_error_toast_stays_whole() {
+    let mut app = test_app();
+    let long = "The download tool isn't available — install it, then press F to try again";
+    app.toast = Some((long.to_string(), std::time::Instant::now()));
+    for (w, h) in [(100u16, 30u16), (140, 45)] {
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("\n");
+        assert!(
+            joined.contains("The download tool isn't available — install it"),
+            "{w}x{h} toast missing message"
+        );
+        assert!(
+            joined.contains("then press F to try again"),
+            "{w}x{h} toast's recovery hint is missing"
+        );
+    }
+}

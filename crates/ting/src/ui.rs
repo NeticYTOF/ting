@@ -359,15 +359,46 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
 }
 
 fn draw_toast(f: &mut ratatui::Frame, msg: &str) {
-    let area = center_rect(f.area(), 50.min(f.area().width), 3);
+    let w = (f.area().width.saturating_sub(4)).max(20);
+    let h = 5.min(f.area().height.saturating_sub(2)).max(3);
+    let area = center_rect(f.area(), w, h);
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(ACCENT()))
         .style(Style::new().bg(Color::Rgb(28, 30, 44)));
-    let text = Paragraph::new(Line::from(Span::styled(msg, Style::new().fg(Color::White))))
-        .block(block)
-        .alignment(ratatui::layout::Alignment::Center);
+    let inner_w = (w.saturating_sub(4)).max(1) as usize;
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in msg.split_whitespace() {
+        if !current.is_empty() && current.chars().count() + 1 + word.chars().count() > inner_w {
+            lines.push(current.clone());
+            current.clear();
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    // Keep exactly the visible rows: a toast never grows past its frame.
+    if lines.len() > h.saturating_sub(2) as usize {
+        lines.truncate((h - 2) as usize);
+        if let Some(last) = lines.last_mut() {
+            let trimmed: String = last.chars().take(inner_w.saturating_sub(1)).collect();
+            *last = format!("{trimmed}…");
+        }
+    }
+    let text = Paragraph::new(
+        lines
+            .into_iter()
+            .map(|l| Line::from(Span::styled(l, Style::new().fg(Color::White))))
+            .collect::<Vec<_>>(),
+    )
+    .block(block)
+    .alignment(ratatui::layout::Alignment::Center);
     f.render_widget(Clear, area);
     f.render_widget(text, area);
 }
