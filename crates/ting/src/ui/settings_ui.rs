@@ -93,7 +93,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     motif::header_right(
         f,
         rows[0],
-        "↑↓ choose · ←→ change · A add · D remove · Esc back",
+        "↑↓ choose · ←→ change · A add · D remove · source row: ←→ pick ↑↓ quality · Esc back",
     );
     let mut pills = motif::pills(3);
     pills.spans.insert(0, Span::raw(" "));
