@@ -113,53 +113,96 @@ const DISC: &[&str] = &[
     "        .:/+oosssoo+/:.        ",
 ];
 
+/// Clean five-row block font. Each glyph is exactly five cells wide so the
+/// joined rows read unambiguously as "ting" at any normal terminal size.
 const TITLE: &[&str] = &[
-    "▄▄▄  ▄    ▄  ▄▄▄▄  ▄▄▄▄▄▄",
-    "█   █▄  ▄█ █▄▄▄  █ ▄▄▄█",
-    "███  █ ▄ █ █   ▀  █▄▄▄▀",
-    "█   █   ▄█ █      █ ▄▄▄",
-    "█   █  ▄ █ █  ▄   █ ▄▄█",
+    " ███   ██   ███    ████",
+    "  █     █   ████  ██   ",
+    "  █     █   ██ ██  ██ ██",
+    "  █     █   ██ ██  ██ ██",
+    "  █    ███   ██ ██   ████",
 ];
 
+pub fn wordmark_rows() -> &'static [&'static str] {
+    TITLE
+}
+
 fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
-    // Right half: disc + block title + catchline.
     let half =
         Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)]).split(area);
     let right = half[1];
     if right.height < 4 || right.width < 8 {
         return;
     }
-    let disc_rows = (DISC.len() as u16).min(right.height / 2);
-    let disc_block = Rect {
-        x: right.x,
-        y: right.y,
-        width: right.width.min(60),
-        height: disc_rows,
-    };
-    let disc_text = DISC
-        .iter()
-        .take(disc_rows as usize)
-        .map(|l| Line::from(Span::styled(*l, Style::new().fg(ACCENT()))))
-        .collect::<Vec<_>>();
-    f.render_widget(Paragraph::new(disc_text), disc_block);
 
-    // Block letters centered over remaining right width.
-    let title_rows = (TITLE.len() as u16).min(right.height.saturating_sub(disc_rows + 1));
+    // Small terminals drop the disc art entirely so the wordmark stays legible.
+    let roomy = right.width >= 40 && right.height >= 12;
+    let disc_rows = if roomy {
+        (right.height.saturating_sub(TITLE.len() as u16 + 2)).min(DISC.len() as u16)
+    } else {
+        0
+    };
+    if disc_rows > 0 {
+        let disc_block = Rect {
+            x: right.x,
+            y: right.y,
+            width: right.width.min(60),
+            height: disc_rows,
+        };
+        // When the terminal is short, sample the full disc evenly instead
+        // of showing only its top half.
+        let disc_text = (0..disc_rows)
+            .map(|row| {
+                let idx =
+                    (row as usize * DISC.len() / disc_rows.max(1) as usize).min(DISC.len() - 1);
+                Line::from(Span::styled(DISC[idx], Style::new().fg(DIM())))
+            })
+            .collect::<Vec<_>>();
+        f.render_widget(
+            Paragraph::new(disc_text)
+                .alignment(ratatui::layout::Alignment::Center)
+                .style(Style::new().bg(BG())),
+            disc_block,
+        );
+    }
+
+    // One blank row always separates the disc from the block letters.
+    let title_y = right.y + disc_rows + if disc_rows > 0 { 1 } else { 0 };
+    let title_rows = TITLE.len() as u16;
+    if title_y + title_rows > right.bottom() {
+        // Very short screens: keep at least the plain word.
+        let plain = Rect {
+            x: right.x,
+            y: right.y,
+            width: right.width,
+            height: 1,
+        };
+        f.render_widget(
+            Paragraph::new("ting")
+                .style(Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD))
+                .alignment(ratatui::layout::Alignment::Center),
+            plain,
+        );
+        return;
+    }
     let title_area = Rect {
         x: right.x,
-        y: right.y + disc_rows,
+        y: title_y,
         width: right.width,
         height: title_rows,
     };
     let title: Vec<Line> = TITLE
         .iter()
-        .take(title_rows as usize)
-        .map(|l| Line::from(*l))
+        .map(|l| Line::from(Span::styled(*l, Style::new().fg(ACCENT()))))
         .collect();
-    let title_par = Paragraph::new(title).alignment(ratatui::layout::Alignment::Center);
-    f.render_widget(title_par, title_area);
+    f.render_widget(
+        Paragraph::new(title)
+            .alignment(ratatui::layout::Alignment::Center)
+            .style(Style::new().bg(BG())),
+        title_area,
+    );
 
-    let catch_y = title_area.y + title_rows;
+    let catch_y = title_y + title_rows;
     if catch_y < right.bottom() {
         let catch_area = Rect {
             x: right.x,

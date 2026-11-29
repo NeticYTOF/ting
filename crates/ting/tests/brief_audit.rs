@@ -498,3 +498,37 @@ async fn empty_detail_page_explains_how_to_go_back() {
         assert!(joined.contains("press Esc"), "{view:?} offers a way out");
     }
 }
+
+#[tokio::test]
+async fn splash_wordmark_is_legible_without_disc_overlap() {
+    for (w, h) in [(80u16, 24u16), (100, 30), (120, 40)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Splash;
+        let rows = rows_at(w, h, &mut app);
+        for expected in ting::ui::splash::wordmark_rows() {
+            let needle = expected.trim();
+            assert!(
+                rows.iter().any(|r| r.contains(needle)),
+                "{w}x{h} misses wordmark row {needle:?}"
+            );
+        }
+        for row in &rows {
+            if row.contains('█') {
+                for glyph in ['h', 'y', 's', 'o', '/', '+'] {
+                    assert!(!row.contains(glyph), "{w}x{h} disc bled into {row:?}");
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn tiny_splash_keeps_a_plain_wordmark() {
+    let mut app = test_app();
+    app.view = ting::app::View::Splash;
+    let rows = rows_at(36, 12, &mut app);
+    assert!(
+        rows.join("\n").contains("ting"),
+        "small screens keep a readable word"
+    );
+}
