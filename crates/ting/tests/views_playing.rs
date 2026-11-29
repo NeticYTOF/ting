@@ -5,9 +5,12 @@
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
-fn test_app() -> ting::app::App {
+fn test_app_with_cmd() -> (
+    ting::app::App,
+    tokio::sync::mpsc::UnboundedReceiver<ting::audio::AudioCommand>,
+) {
     use ting::app::*;
-    let (audio_cmd_tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let (audio_cmd_tx, audio_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     let (status_tx, status_rx) = tokio::sync::watch::channel(playing_status());
     let (_ft, fetch_event_rx) = tokio::sync::mpsc::unbounded_channel();
     let (fetch_cmd_tx, _frx) = tokio::sync::mpsc::unbounded_channel();
@@ -136,7 +139,11 @@ fn test_app() -> ting::app::App {
         lib_snapshot: (0, std::sync::Arc::new(Vec::new())),
     };
     let _ = status_tx;
-    app
+    (app, audio_cmd_rx)
+}
+
+fn test_app() -> ting::app::App {
+    test_app_with_cmd().0
 }
 
 fn playing_status() -> ting::audio::AudioStatus {
@@ -1014,6 +1021,69 @@ async fn sort_and_filters_preserve_the_recent_library() {
         5,
         "! restores all five recent tracks"
     );
+}
+
+#[tokio::test]
+async fn pressing_a_on_two_rows_queues_both() {
+    let (mut app, mut audio_cmd_rx) = test_app_with_cmd();
+    app.view = ting::app::View::Player;
+    app.library.write().tracks.clear();
+    app.visible_tracks.clear();
+    app.list_cache.clear();
+    for name in ["Alpha Track", "Beta Track"] {
+        app.library
+            .write()
+            .tracks
+            .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                "/music/{name}.mp3"
+            ))));
+    }
+    app.library.write().bump();
+    app.list_cache.clear();
+    ting::ui::player::fill_visible_tracks(&mut app);
+
+    let first = app.visible_tracks[0].id.clone();
+    app.selected_index = 0;
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('a'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    let toast = app.toast.as_ref().cloned();
+    assert!(
+        toast.is_some_and(|(t, _)| t == "Queued — it will play in a bit"),
+        "the first press confirms the queue"
+    );
+
+    app.selected_index = 1;
+    let second = app.visible_tracks[1].id.clone();
+    assert_ne!(first, second);
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('a'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    let toast = app.toast.as_ref().cloned();
+    assert!(
+        toast.is_some_and(|(t, _)| t == "Queued — it will play in a bit"),
+        "the second press confirms the queue too"
+    );
+
+    // Drain the real command channel: both queued tracks must arrive,
+    // in the pressed order.
+    let mut queued = Vec::new();
+    while let Ok(cmd) = audio_cmd_rx.try_recv() {
+        if let ting::audio::AudioCommand::AddToQueue(t) = cmd {
+            queued.push(t.id);
+        }
+    }
+    assert_eq!(queued, vec![first, second], "both rows stay queued");
 }
 
 #[tokio::test]
