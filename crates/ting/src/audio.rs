@@ -535,7 +535,12 @@ fn advance(shared: &Arc<Shared>, manual: bool) {
             queue.push(t.clone());
         }
     }
-    let pick = if next_loaded.is_some() {
+    let pick = if let Some(loaded) = &next_loaded {
+        // The preloaded track stayed visible in the queue; remove that
+        // exact row now that it is actually becoming the current track.
+        if let Some(pos) = queue.iter().position(|t| t.id == loaded.track.id) {
+            queue.remove(pos);
+        }
         None
     } else if shared.shuffle.load(Ordering::Relaxed) && !queue.is_empty() {
         let i = fastrand::usize(0..queue.len());
@@ -545,7 +550,6 @@ fn advance(shared: &Arc<Shared>, manual: bool) {
     } else {
         None
     };
-    drop(queue);
     let loaded = next_loaded.or_else(|| pick.as_ref().and_then(decode::load_for));
     if let Some(loaded) = loaded {
         let _ = manual;
@@ -574,24 +578,24 @@ fn preload_next(shared: &Arc<Shared>) {
     if shared.next.lock().is_some() {
         return;
     }
+    // Keep preloaded rows in the pending queue: the status snapshot (and
+    // therefore the Queue panel) is the source of truth for what is lined
+    // up. Taking the row out here makes the first add vanish once the
+    // engine preloads it. advance() removes the row when it actually plays.
     let first = {
-        let mut queue = shared.queue.lock();
+        let queue = shared.queue.lock();
         if queue.is_empty() {
             None
         } else if shared.shuffle.load(Ordering::Relaxed) {
             let idx = fastrand::usize(0..queue.len());
-            Some(queue.swap_remove(idx))
+            Some(queue[idx].clone())
         } else {
-            Some(queue.remove(0))
+            Some(queue[0].clone())
         }
     };
     if let Some(t) = first {
         if let Some(loaded) = decode::load_for(&t) {
-            // Preloaded item leaves the pending queue; advance() installs it.
             *shared.next.lock() = Some(loaded);
-        } else {
-            // Decode failed: put it back so manual skip can try again.
-            shared.queue.lock().push(t);
         }
     }
 }

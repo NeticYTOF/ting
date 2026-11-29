@@ -159,6 +159,35 @@ fn playing_status() -> ting::audio::AudioStatus {
     s
 }
 
+fn write_queue_wav(path: &std::path::Path, title: &str) -> ting_core::Track {
+    let rate = 48_000u32;
+    let frames = (rate as f64 * 0.15) as usize;
+    let mut data = Vec::with_capacity(frames * 4);
+    for _ in 0..frames {
+        let v = 0i16;
+        data.extend_from_slice(&v.to_le_bytes());
+        data.extend_from_slice(&v.to_le_bytes());
+    }
+    let mut wav = Vec::with_capacity(44 + data.len());
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&((36 + data.len()) as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&rate.to_le_bytes());
+    wav.extend_from_slice(&(rate * 4).to_le_bytes());
+    wav.extend_from_slice(&4u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    wav.extend_from_slice(&data);
+    std::fs::write(path, wav).unwrap();
+    let mut t = ting_core::Track::local(path.to_path_buf());
+    t.title = title.to_string();
+    t
+}
+
 async fn vec_for(w: u16, h: u16, app: &mut ting::app::App) -> Vec<String> {
     let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
     term.draw(|f| ting::ui::draw(f, app)).unwrap();
@@ -1096,6 +1125,54 @@ async fn pressing_a_on_two_rows_queues_both() {
         }
     }
     assert_eq!(queued, vec![first, second], "both rows stay queued");
+}
+
+#[tokio::test]
+async fn queue_shows_both_tracks_after_two_real_key_presses() {
+    let dir = std::env::temp_dir().join("ting-queue-two-rows-140x40");
+    let _ = std::fs::create_dir_all(&dir);
+    let a = write_queue_wav(&dir.join("harbor.wav"), "Harbor Lights");
+    let b = write_queue_wav(&dir.join("midnight.wav"), "Midnight Station");
+
+    let (mut app, audio_cmd_rx) = test_app_with_cmd();
+    let (status_tx, status_rx) = tokio::sync::watch::channel(ting::audio::AudioStatus::default());
+    app.audio_status = status_rx;
+    let engine = tokio::spawn(ting::audio::engine_loop(audio_cmd_rx, status_tx, 0.8));
+
+    app.view = ting::app::View::Player;
+    app.tab = ting::app::Tab::NowPlaying;
+    app.library.write().tracks.clear();
+    app.library.write().tracks.push(a.clone());
+    app.library.write().tracks.push(b.clone());
+    app.library.write().bump();
+    app.list_cache.clear();
+    ting::ui::player::fill_visible_tracks(&mut app);
+
+    let key = |c| crossterm::event::KeyEvent::new(c, crossterm::event::KeyModifiers::NONE);
+    app.selected_index = 0;
+    ting::ui::on_key(&mut app, key(crossterm::event::KeyCode::Char('a'))).await;
+    app.selected_index = 1;
+    ting::ui::on_key(&mut app, key(crossterm::event::KeyCode::Char('a'))).await;
+
+    // Give the real engine time to consume commands and publish a status.
+    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+    let status = app.audio_status.borrow().clone();
+    assert_eq!(
+        status.queue.len(),
+        2,
+        "engine status should hold both queued tracks, got {:?}",
+        status.queue.iter().map(|t| &t.title).collect::<Vec<_>>()
+    );
+
+    app.tab = ting::app::Tab::Queue;
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("Harbor Lights"), "first row is rendered");
+    assert!(
+        joined.contains("Midnight Station"),
+        "second row is rendered"
+    );
+    engine.abort();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
