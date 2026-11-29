@@ -947,14 +947,18 @@ async fn empty_states_point_to_the_fix() {
         joined.contains("nothing for “zzzz” yet"),
         "empty search explains itself"
     );
-
     let mut app = test_app();
     app.scrobbles.entries.clear();
+    app.library.write().tracks.clear();
     app.view = ting::app::View::Discover;
     let joined = vec_for(140, 40, &mut app).await.join("\n");
     assert!(
-        joined.contains("nothing to rediscover yet — play more music"),
-        "Discover explains its empty rediscover list"
+        joined.contains("add a music folder with o to see new finds here"),
+        "Discover explains an empty library"
+    );
+    assert!(
+        joined.contains("play a few songs and your favourites show up here"),
+        "Discover explains empty most-played"
     );
 
     let mut app = test_app();
