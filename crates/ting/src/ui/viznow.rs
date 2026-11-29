@@ -379,9 +379,9 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 } else {
                     let frac = row_i as f32 / rows_out.max(1) as f32;
                     if bright {
-                        mix_rgb(crate::ui::ACCENT(), crate::ui::ACCENT_BRIGHT(), 1.0 - frac)
+                        mix_rgb(crate::ui::ACCENT_BRIGHT(), crate::ui::ACCENT(), 1.0 - frac)
                     } else {
-                        mix_rgb(crate::ui::ACCENT(), crate::ui::ACCENT_DEEP(), frac * 0.85)
+                        mix_rgb(crate::ui::ACCENT(), crate::ui::ACCENT_DEEP(), frac * 0.9)
                     }
                 }
             };
@@ -448,19 +448,24 @@ fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let progress_y = area.y + area.height.saturating_sub(2);
     bar(f, &status, progress_y);
     let hints = [
-        ("←→", "view"),
-        ("/", "search"),
         ("space", "play"),
         ("n/b", "skip"),
         ("←→", "seek"),
-        ("o", "sort"),
-        ("+/-", "vol"),
-        ("s", "shuffle"),
-        ("a", "actions"),
+        ("/", "search"),
+        ("?", "help"),
         ("q", "quit"),
+        ("s", "shuffle"),
+        ("+/-", "vol"),
+        ("tab", "view"),
     ];
     let mut spans = Vec::new();
+    let mut used = 0usize;
     for (i, (k, l)) in hints.iter().enumerate() {
+        let span_len = if i > 0 { 3 } else { 0 } + k.chars().count() + 1 + l.chars().count();
+        if used + span_len > area.width as usize {
+            break;
+        }
+        used += span_len;
         if i > 0 {
             spans.push(Span::raw("   "));
         }

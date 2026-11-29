@@ -360,3 +360,27 @@ async fn reduced_motion_freezes_the_wave_between_frames() {
         "no time-driven motion when reduced motion is on"
     );
 }
+
+#[tokio::test]
+async fn footer_hints_reflow_to_width() {
+    for (w, h) in [(80u16, 24u16), (100, 30), (120, 34), (140, 40)] {
+        let mut app = viz_app();
+        let rows = rows_at(w, h, &mut app);
+        for row in &rows {
+            assert!(
+                row.trim_end().chars().count() <= w as usize,
+                "footer overflow {w}x{h}"
+            );
+        }
+        let footer = rows
+            .iter()
+            .rev()
+            .find(|r| !r.trim().is_empty())
+            .map(|r| r.trim_end())
+            .unwrap_or("");
+        assert!(
+            footer.contains("space play") && footer.contains("q quit"),
+            "{w}x{h} footer keeps the essentials: {footer:?}"
+        );
+    }
+}

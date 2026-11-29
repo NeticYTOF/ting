@@ -793,17 +793,22 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
                     let hill = ((i as f32 * 0.7).sin() + ((i as f32 * 0.31) + t).cos()) * 0.5;
                     ((hill * 0.5 + 0.5) * (1.0 + breath)).round() as usize
                 };
+                let bar = blocks[level.min(7)];
                 let frac = if band_pairs <= 1 {
                     0.0
                 } else {
                     i as f32 / (band_pairs - 1) as f32
                 };
-                let color =
-                    gradient_between(crate::ui::ACCENT_BRIGHT(), crate::ui::ACCENT_DEEP(), frac);
-                spans.push(Span::styled(
-                    format!("{} ", blocks[level.min(7)]),
-                    Style::new().fg(color),
-                ));
+                let horiz = gradient_between(ACCENT(), crate::ui::ACCENT_BRIGHT(), frac);
+                let vertical = gradient_between(crate::ui::ACCENT_DEEP(), ACCENT(), frac * 0.4);
+                if app.settings.viz_gradient {
+                    spans.push(Span::styled(
+                        format!("{} ", bar),
+                        Style::new().fg(gradient_between(horiz, vertical, level as f32 / 7.0)),
+                    ));
+                } else {
+                    spans.push(Span::styled(format!("{} ", bar), Style::new().fg(ACCENT())));
+                }
             }
         }
         crate::ui::VisualizerKind::Waveform => {
