@@ -204,7 +204,11 @@ async fn brand_new_user_walkthrough() {
     *app.library.write() = scanned.clone();
     app.visible_tracks = scanned.tracks.clone();
     app.selected_index = 0;
-    assert!(screen(80, 24, &mut app).contains("first song"), "library row visible");
+    let frame = screen(80, 24, &mut app);
+    assert!(
+        frame.contains("first song"),
+        "library row visible: {frame:?}"
+    );
 
     key(&mut app, ' ');
     key(&mut app, '/');
@@ -230,11 +234,18 @@ async fn brand_new_user_walkthrough() {
         },
     ));
     assert!(
-        app.playlists.read().names().iter().any(|n| n == "road trip"),
+        app.playlists
+            .read()
+            .names()
+            .iter()
+            .any(|n| n == "road trip"),
         "playlist was actually created"
     );
     let with_playlist = screen(80, 24, &mut app);
-    assert!(with_playlist.contains("road trip"), "playlist visible in sidebar");
+    assert!(
+        with_playlist.contains("road trip"),
+        "playlist visible in sidebar"
+    );
 
     app.playlist_prompt = None;
     app.tab = ting::app::Tab::Lyrics;

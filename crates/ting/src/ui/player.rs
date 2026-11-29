@@ -207,7 +207,7 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                                            // Reserve room for " · just now " before clipping the artist, otherwise
                                            // the highlighted row runs under the art frame and the time disappears.
     let rel_w = if area_w < 36 { 3 } else { 8 };
-    let budget = usable.saturating_sub(rel_w + 6);
+    let budget = usable.saturating_sub(rel_w + 4);
     let title_w = if budget >= 64 {
         34.min(budget * 2 / 5)
     } else if budget >= 48 {
