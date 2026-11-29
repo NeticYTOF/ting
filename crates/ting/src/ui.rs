@@ -652,6 +652,60 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         open_palette(app);
         return;
     }
+    if key.code == KeyCode::Char('e') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        let track = app
+            .visible_tracks
+            .get(app.selected_index)
+            .cloned()
+            .or_else(|| app.audio_status.borrow().now_playing.clone());
+        if let Some(track) = track {
+            app.tag_edit = Some(crate::app::TagEdit {
+                title: track.title.clone(),
+                artist: track.artist.clone(),
+                original: (track.title.clone(), track.artist.clone()),
+                field: 0,
+                track,
+            });
+        } else {
+            app.toast = Some((
+                "Pick a track to edit first".into(),
+                std::time::Instant::now(),
+            ));
+        }
+        return;
+    }
+    if key.code == KeyCode::Char('z')
+        && key.modifiers.contains(KeyModifiers::CONTROL)
+        && app.tag_undo.is_some()
+    {
+        let undo = app.tag_undo.take().expect("undo checked");
+        if let Some(path) = undo.track.path.clone() {
+            if let Ok((old_title, old_artist)) =
+                crate::tag_edit::write_tags(&path, &undo.track.title, &undo.track.artist)
+            {
+                let lib = app.library.clone();
+                let id = undo.track.id.clone();
+                let (title, artist) = (undo.track.title.clone(), undo.track.artist.clone());
+                tokio::spawn(async move {
+                    let mut guard = lib.write();
+                    if let Some(t) = guard.tracks.iter_mut().find(|t| t.id == id) {
+                        t.title = title;
+                        t.artist = artist;
+                    }
+                    guard.bump();
+                });
+                app.tag_undo = Some(crate::app::TagEdit {
+                    title: old_title,
+                    artist: old_artist,
+                    original: undo.original.clone(),
+                    field: 0,
+                    track: undo.track.clone(),
+                });
+                app.toast = Some(("Tag restored".into(), std::time::Instant::now()));
+            }
+        }
+        return;
+    }
     if app.tour_step.is_some() {
         match key.code {
             KeyCode::Enter | KeyCode::Char(' ') => {
@@ -1099,7 +1153,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.visualizer = app.visualizer.next();
             app.show_visualizer = true;
         }
-        KeyCode::Char('e') => {
+        KeyCode::Char('e') if key.modifiers.is_empty() => {
             // Cycle repeat off -> one -> all.
             let status = app.audio_status.borrow().clone();
             let next = status.repeat.next();

@@ -771,3 +771,45 @@ async fn arrow_keys_reach_every_settings_row() {
         "arrows reach the last row from the first"
     );
 }
+
+#[tokio::test]
+async fn ctrl_e_opens_the_tag_editor() {
+    let mut app = test_app();
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('e'),
+            crossterm::event::KeyModifiers::CONTROL,
+        ),
+    ));
+    assert!(app.tag_edit.is_some(), "Ctrl-E opens the tag editor");
+}
+
+#[tokio::test]
+async fn plain_e_toggles_repeat() {
+    let mut app = test_app();
+    let before = app.repeat;
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('e'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert_ne!(app.repeat, before, "plain e toggles repeat");
+}
+
+#[tokio::test]
+async fn esc_closes_the_help_overlay_first() {
+    let mut app = test_app();
+    app.show_help = true;
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Esc,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert!(!app.show_help, "Esc closes the overlay");
+    assert_eq!(app.view, ting::app::View::Player, "Esc stays in the player");
+}
