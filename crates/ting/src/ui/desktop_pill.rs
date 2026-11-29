@@ -327,7 +327,7 @@ mod platform {
     /// does not — Wayland-only compositors vary, and the design demands a
     /// graceful degrade rather than a broken window.
     pub fn run(_state: Arc<parking_lot::RwLock<PillState>>) -> Result<(), String> {
-        Err("this display needs the in-app pill for now".into())
+        Err("this display uses the in-app pill — press m for the same look".into())
     }
 
     #[allow(dead_code)]

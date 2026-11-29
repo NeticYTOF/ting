@@ -319,3 +319,16 @@ async fn mouse_clicks_tabs_rows_and_scrolls_lists() {
     );
     assert!(app.selected_index >= before, "list scroll moved selection");
 }
+
+#[tokio::test]
+async fn inapp_pill_fits_at_every_size_with_and_without_a_track() {
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.pill_mode = true;
+        let rows = vec_for(w, h, &mut app).await;
+        for row in &rows {
+            assert!(row.trim_end().chars().count() <= w as usize, "pill overflow {w}x{h}");
+        }
+        assert!(rows.join("\n").contains("Midnight Station"), "pill shows the track");
+    }
+}

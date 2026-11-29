@@ -83,6 +83,12 @@
 - Discover: three sections derived from local play history, guarded at four sizes.
 - Accessibility: contrast theme, reduced motion and ASCII art with render guards.
 
+## Verification
+- Linux cross-check (WSL Ubuntu 24.04): `cargo clippy --workspace` clean with
+  zero warnings after this batch; 10k-track perf notes above.
+- On Windows use `CARGO_BUILD_JOBS=1` (or 2) when linking many test binaries;
+  full parallel jobs can exhaust the OS paging file.
+
 ## Next
 - Real waveform visualizer from ring-buffer samples (currently band-derived).
 - X11 desktop pill drawing beyond the current graceful stub.
