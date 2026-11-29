@@ -93,6 +93,15 @@
 
 - Lyrics: ratata-first lookup, disk cache and a refetch key (`l`).
 
+## New-user walkthrough notes
+Automated first-run walkthrough (`tests/new_user.rs`): fresh config, empty
+library, folder added, play, search, queue, playlist creation, lyrics, theme
+cycle and pill. Rough edges found and fixed:
+- An empty library now points straight to `o` to add a folder.
+- Search overlay documents that a pasted link becomes a fetch request.
+- Lyrics misses name the refetch key instead of leaving a dead end.
+- Themed hints and help list every added key (verified by render tests).
+
 ## Next
 - Real waveform visualizer from ring-buffer samples (currently band-derived).
 - X11 desktop pill drawing beyond the current graceful stub.
