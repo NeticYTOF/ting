@@ -152,6 +152,20 @@ fn newest_mp3(dir: &std::path::Path) -> Option<std::path::PathBuf> {
     best.map(|(_, p)| p)
 }
 
+/// Turn a tool/network error into a plain, kind message. Raw URLs and
+/// tool diagnostic text are never shown to the user.
+pub fn friendly_fetch_error(error: &str) -> String {
+    let lower = error.to_lowercase();
+    if lower.contains("could not run ratata") || lower.contains("not found") {
+        "The download tool isn't available — install it, then press F to try again".to_string()
+    } else if lower.contains("no file appeared") || error.trim().is_empty() {
+        "That link didn't return any music — check the link, then press F to try again".to_string()
+    } else {
+        "Couldn't fetch that link — check the link or your connection, then press F to try again"
+            .to_string()
+    }
+}
+
 pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
     match ev {
         FetchEvent::Started { .. } => {
@@ -187,15 +201,9 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
                 let _ = app.audio_cmd.send(crate::audio::AudioCommand::Play(track));
             }
         }
-        FetchEvent::Failed { ref url, .. } => {
+        FetchEvent::Failed { ref error, .. } => {
             app.fetch_log.push(ev.clone());
-            app.toast = Some((
-                format!(
-                    "couldn't fetch {} — check the link, or your connection, and press F to try again",
-                    url
-                ),
-                std::time::Instant::now(),
-            ));
+            app.toast = Some((friendly_fetch_error(error), std::time::Instant::now()));
         }
     }
 }
@@ -233,5 +241,15 @@ mod quality_tests {
             quality_for_url(&settings, "https://example.com/track"),
             "balanced"
         );
+    }
+
+    #[test]
+    fn failed_fetch_messages_are_kind_and_plain() {
+        let offline = friendly_fetch_error("could not run ratata: not found");
+        assert!(offline.contains("download tool"), "{offline}");
+        assert!(!offline.contains("ratata:"), "no tool diagnostics leak");
+        let empty = friendly_fetch_error("ratata finished but no file appeared");
+        assert!(empty.contains("didn't return any music"), "{empty}");
+        assert!(!empty.contains("http"), "no raw link leaks");
     }
 }

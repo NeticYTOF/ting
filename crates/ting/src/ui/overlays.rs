@@ -295,7 +295,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
                 format!("downloading… {pct:.0}%")
             }
             crate::fetch::FetchEvent::Failed { error, .. } => {
-                format!("couldn't fetch: {error} — check the link, then try again")
+                crate::fetch::friendly_fetch_error(error)
             }
             crate::fetch::FetchEvent::Done { title, .. } => {
                 format!("got “{title}” — press Esc and it's in your library")
