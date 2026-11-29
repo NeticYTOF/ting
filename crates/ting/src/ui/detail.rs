@@ -43,8 +43,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             })
             .cloned()
             .collect();
-        app.detail_tracks
-            .sort_by_key(|t| t.title.to_lowercase());
+        app.detail_tracks.sort_by_key(|t| t.title.to_lowercase());
     }
     let total = app.detail_tracks.len();
     let total_secs: f64 = app.detail_tracks.iter().map(|t| t.duration_secs).sum();
@@ -94,11 +93,28 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             ]))
         })
         .collect();
-    let list = List::new(items);
-    let mut state = ListState::default();
-    if !app.detail_tracks.is_empty() {
-        state.select(Some(app.detail_sel));
+    if app.detail_tracks.is_empty() {
+        f.render_widget(
+            Paragraph::new(vec![
+                Line::from(Span::styled(
+                    format!("nothing filed under this {label} yet"),
+                    Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "press Esc to go back and pick another",
+                    Style::new().fg(DIM()),
+                )),
+            ])
+            .style(Style::new().bg(crate::ui::BG())),
+            rows[3],
+        );
+        return;
     }
+    let list = List::new(items);
+
+    let mut state = ListState::default();
+    state.select(Some(app.detail_sel));
     f.render_stateful_widget(list, rows[3], &mut state);
 
     f.render_widget(

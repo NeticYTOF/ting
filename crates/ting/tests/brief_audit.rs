@@ -483,3 +483,18 @@ async fn every_empty_view_explains_the_next_step() {
         );
     }
 }
+
+#[tokio::test]
+async fn empty_detail_page_explains_how_to_go_back() {
+    for view in [ting::app::View::ArtistDetail, ting::app::View::AlbumDetail] {
+        let mut app = test_app();
+        app.view = view;
+        app.detail_tracks.clear();
+        let joined = rows_at(120, 30, &mut app).join("\n");
+        assert!(
+            joined.contains("nothing filed under"),
+            "{view:?} has an empty note"
+        );
+        assert!(joined.contains("press Esc"), "{view:?} offers a way out");
+    }
+}
