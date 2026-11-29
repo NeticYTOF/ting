@@ -174,7 +174,6 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     .split(area);
 
     motif::header(f, rows[0], 3, "SETTINGS");
-    motif::header_right(f, rows[0], "? help · Esc back");
     f.render_widget(
         motif::dotted_rule(rows[2].width as usize, "SETTINGS"),
         rows[2],

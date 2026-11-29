@@ -844,6 +844,27 @@ async fn settings_screen_is_grouped_and_decluttered() {
 }
 
 #[tokio::test]
+async fn settings_keeps_only_the_bottom_key_hint() {
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    let rows = vec_for(140, 40, &mut app).await;
+    let top = rows[0].clone();
+    assert!(
+        top.contains("SETTINGS"),
+        "settings header still has its title"
+    );
+    assert!(
+        !top.contains("help") && !top.contains("Esc back"),
+        "the top-right duplicate is gone, got: {top:?}"
+    );
+    let bottom: String = rows[rows.len() - 2..].join(" ");
+    assert!(
+        bottom.contains("? help · Esc back"),
+        "the bottom hint survives, got: {bottom:?}"
+    );
+}
+
+#[tokio::test]
 async fn discover_sections_show_counts_and_rules() {
     let mut app = test_app();
     app.view = ting::app::View::Discover;
