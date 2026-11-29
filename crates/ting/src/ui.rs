@@ -460,7 +460,7 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
     lines.extend(
         [
             ("SPACE n p", "play / pause / next / prev"),
-            ("← →   + - :", "seek · volume · mute · speed"),
+            ("← → + - : 0", "seek · volume · speed · mute"),
             ("/", "search music, playlists, commands"),
             ("j  ; i ^P", "jump · command palette"),
             ("m M  , .", "mini / desktop pill · park"),
@@ -1234,7 +1234,11 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             ));
         }
         KeyCode::Char('G') => {
-            if let Some(t) = app.visible_tracks.get(app.selected_index) {
+            let focused = app.visible_tracks.get(app.selected_index).cloned();
+            if let Some(t) = focused
+                .or_else(|| app.visible_tracks.first().cloned())
+                .or_else(|| app.audio_status.borrow().now_playing.clone())
+            {
                 if app.filter_artist.as_deref() == Some(t.artist.as_str()) {
                     app.filter_artist = None;
                     app.toast = Some((
@@ -1252,7 +1256,11 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char('B') => {
-            if let Some(t) = app.visible_tracks.get(app.selected_index) {
+            let focused = app.visible_tracks.get(app.selected_index).cloned();
+            if let Some(t) = focused
+                .or_else(|| app.visible_tracks.first().cloned())
+                .or_else(|| app.audio_status.borrow().now_playing.clone())
+            {
                 if !t.album.is_empty() && t.album != "Local files" {
                     app.filter_album = Some(t.album.clone());
                     app.filter_artist = None;
