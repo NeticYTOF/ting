@@ -532,3 +532,36 @@ async fn tiny_splash_keeps_a_plain_wordmark() {
         "small screens keep a readable word"
     );
 }
+
+#[test]
+fn splash_branding_group_is_centered_on_the_frame() {
+    for w in [80u16, 100, 120, 140] {
+        let area = ratatui::layout::Rect::new(0, 0, w, 20);
+        let group = ting::ui::splash::branding_rect(area);
+        let left = group.x - area.x;
+        let right = area.right() - group.right();
+        assert!(
+            left.abs_diff(right) <= 1,
+            "{w} wide: left {left}, right {right}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn splash_tagline_is_centered_in_the_rendered_frame() {
+    for w in [80u16, 100, 120, 140] {
+        let mut app = test_app();
+        app.view = ting::app::View::Splash;
+        let rows = rows_at(w, 24, &mut app);
+        let line = rows
+            .iter()
+            .find(|r| r.contains("Some \"ting\""))
+            .expect("tagline");
+        let left = line.chars().take_while(|c| *c == ' ').count();
+        let right = line.chars().rev().take_while(|c| *c == ' ').count();
+        assert!(
+            left.abs_diff(right) <= 1,
+            "{w} wide tagline: {left}/{right}"
+        );
+    }
+}

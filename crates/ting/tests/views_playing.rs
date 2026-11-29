@@ -519,3 +519,62 @@ async fn streaming_source_tabs_are_navigable() {
         "Enter starts a fetch from that source"
     );
 }
+
+#[tokio::test]
+async fn ctrl_p_clears_overlays_and_opens_palette() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let mut app = test_app();
+    app.show_help = true;
+    app.search_open = true;
+    app.tour_step = Some(0);
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        KeyEvent {
+            code: KeyCode::Char('p'),
+            modifiers: KeyModifiers::CONTROL,
+            kind: KeyEventKind::Press,
+            state: crossterm::event::KeyEventState::NONE,
+        },
+    ));
+    assert!(app.palette_open, "palette opened");
+    assert!(!app.show_help && !app.search_open, "overlays cleared");
+    assert!(app.tour_step.is_none(), "tour cleared");
+}
+
+#[tokio::test]
+async fn help_key_column_has_a_visible_gap() {
+    let mut app = test_app();
+    app.show_help = true;
+    let rows = vec_for(120, 30, &mut app).await;
+    let line = rows
+        .iter()
+        .find(|r| r.contains("play / pause"))
+        .expect("hint row");
+    assert!(
+        !line.contains("SPACE n pplay"),
+        "keys never collide with descriptions: {line:?}"
+    );
+    assert!(
+        line.contains("SPACE n p play / pause"),
+        "padded key column: {line:?}"
+    );
+}
+
+#[tokio::test]
+async fn tour_box_hides_splash_art_behind_it() {
+    let mut app = test_app();
+    app.view = ting::app::View::Splash;
+    app.tour_step = Some(0);
+    let rows = vec_for(100, 30, &mut app).await;
+    // The tour box is 60x10, centered horizontally and a third down.
+    let x0 = (100usize - 60) / 2;
+    let x1 = x0 + 60;
+    let y0 = (30usize - 10) / 3;
+    for row in rows.iter().skip(y0).take(10) {
+        let inside: String = row.chars().skip(x0).take(x1 - x0).collect();
+        assert!(
+            !inside.contains("hhhh") && !inside.contains(":///"),
+            "disc art bleeds into tour: {inside:?}"
+        );
+    }
+}

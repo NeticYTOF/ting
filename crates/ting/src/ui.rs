@@ -330,6 +330,7 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
         "ENTER next  ·  Esc skip  ·  fades away on its own",
         Style::new().fg(DIM()),
     )));
+    f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
@@ -536,13 +537,32 @@ fn section(label: &str) -> Line<'static> {
 }
 
 fn hint(key: &str, what: &str) -> Line<'static> {
+    let key_cell: String = key.chars().take(9).collect();
     Line::from(vec![
         Span::styled(
-            format!("  {key:<9}"),
+            format!("  {key_cell:<9} "),
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         ),
         Span::styled(what.to_string(), Style::new().fg(Color::Gray)),
     ])
+}
+
+fn open_palette(app: &mut App) {
+    // Ctrl-P is a global escape hatch: clear every overlay, then show the
+    // command palette so no stale art or text bleeds through.
+    app.show_help = false;
+    app.search_open = false;
+    app.search_query.clear();
+    app.search_results.clear();
+    app.playlist_prompt = None;
+    app.tag_edit = None;
+    app.show_fetch_prompt = false;
+    app.device_chooser_open = false;
+    app.tour_step = None;
+    app.tour_at = None;
+    app.palette_open = true;
+    app.palette_query.clear();
+    app.palette_sel = 0;
 }
 
 fn center_rect(r: Rect, w: u16, h: u16) -> Rect {
@@ -560,6 +580,10 @@ pub fn is_fetch_url(s: &str) -> bool {
 }
 
 pub async fn on_key(app: &mut App, key: KeyEvent) {
+    if key.code == KeyCode::Char('p') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        open_palette(app);
+        return;
+    }
     if app.tour_step.is_some() {
         match key.code {
             KeyCode::Enter | KeyCode::Char(' ') => {
@@ -898,9 +922,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.should_quit = true
         }
         KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            app.palette_open = true;
-            app.palette_query.clear();
-            app.palette_sel = 0;
+            open_palette(app);
         }
         KeyCode::Char('/') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
             app.search_open = true;
@@ -908,14 +930,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.search_sel = 0;
         }
         KeyCode::Char(';') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-            app.palette_open = true;
-            app.palette_query.clear();
-            app.palette_sel = 0;
+            open_palette(app);
         }
         KeyCode::Char('i') if key.modifiers.is_empty() => {
-            app.palette_open = true;
-            app.palette_query.clear();
-            app.palette_sel = 0;
+            open_palette(app);
         }
         KeyCode::Char('S') => {
             app.view = if app.view == View::Stats {

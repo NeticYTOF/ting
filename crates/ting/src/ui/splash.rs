@@ -113,44 +113,76 @@ const DISC: &[&str] = &[
     "        .:/+oosssoo+/:.        ",
 ];
 
-/// Clean five-row block font. Each glyph is exactly five cells wide so the
-/// joined rows read unambiguously as "ting" at any normal terminal size.
+/// Crisp five-row block font: uniform one-cell strokes, equal heights and
+/// even two-cell spacing between letters.
 const TITLE: &[&str] = &[
-    " ███   ██   ███    ████",
-    "  █     █   ████  ██   ",
-    "  █     █   ██ ██  ██ ██",
-    "  █     █   ██ ██  ██ ██",
-    "  █    ███   ██ ██   ████",
+    "█████  █████  ██  █  █████",
+    "  █      █    ███ █  ██   ",
+    "  █      █    ██ ██  ██ ██",
+    "  █      █    ██  █  ██ ██",
+    "  █    █████  ██  █   ████",
 ];
+
+/// Width of the centred branding group (disc, wordmark and tagline).
+pub const GROUP_W: u16 = 36;
+
+/// The group rectangle centred on the actual frame area, not a fixed
+/// terminal width or a half-screen split.
+pub fn branding_rect(area: Rect) -> Rect {
+    let w = area.width.min(GROUP_W);
+    Rect::new(
+        area.x + (area.width.saturating_sub(w)) / 2,
+        area.y,
+        w,
+        area.height,
+    )
+}
 
 pub fn wordmark_rows() -> &'static [&'static str] {
     TITLE
 }
 
 fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
-    let half =
-        Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)]).split(area);
-    let right = half[1];
+    let right = branding_rect(area);
     if right.height < 4 || right.width < 8 {
         return;
     }
 
-    // Small terminals drop the disc art entirely so the wordmark stays legible.
-    let roomy = right.width >= 40 && right.height >= 12;
+    let title_rows = TITLE.len() as u16;
+    if area.width < 30 || right.height < 8 {
+        let plain = Rect {
+            x: right.x,
+            y: right.y + right.height / 2,
+            width: right.width,
+            height: 1,
+        };
+        f.render_widget(
+            Paragraph::new("ting")
+                .style(Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD))
+                .alignment(ratatui::layout::Alignment::Center),
+            plain,
+        );
+        return;
+    }
+
+    // Small terminals drop the disc; roomy ones show a centred, sampled disc.
+    let roomy = area.width >= 40 && right.height >= 12;
+    let gap = if roomy { 1 } else { 0 };
     let disc_rows = if roomy {
-        (right.height.saturating_sub(TITLE.len() as u16 + 2)).min(DISC.len() as u16)
+        (right.height.saturating_sub(title_rows + gap + 1)).min(DISC.len() as u16)
     } else {
         0
     };
+    let total_h = disc_rows + gap + title_rows + 1;
+    let start_y = right.y + (right.height.saturating_sub(total_h)) / 2;
+
     if disc_rows > 0 {
         let disc_block = Rect {
             x: right.x,
-            y: right.y,
-            width: right.width.min(60),
+            y: start_y,
+            width: right.width,
             height: disc_rows,
         };
-        // When the terminal is short, sample the full disc evenly instead
-        // of showing only its top half.
         let disc_text = (0..disc_rows)
             .map(|row| {
                 let idx =
@@ -167,24 +199,7 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
     }
 
     // One blank row always separates the disc from the block letters.
-    let title_y = right.y + disc_rows + if disc_rows > 0 { 1 } else { 0 };
-    let title_rows = TITLE.len() as u16;
-    if title_y + title_rows > right.bottom() {
-        // Very short screens: keep at least the plain word.
-        let plain = Rect {
-            x: right.x,
-            y: right.y,
-            width: right.width,
-            height: 1,
-        };
-        f.render_widget(
-            Paragraph::new("ting")
-                .style(Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD))
-                .alignment(ratatui::layout::Alignment::Center),
-            plain,
-        );
-        return;
-    }
+    let title_y = start_y + disc_rows + gap;
     let title_area = Rect {
         x: right.x,
         y: title_y,
