@@ -89,7 +89,8 @@
   the settings list scrolls so all rows remain reachable on 30-row screens.
 - Search: album and artist results open their detail pages from one overlay.
   Search result kinds tracked per row so Enter does the right thing.
-- TUI depth: all BRIEF checklist items covered; verified via render and key tests.
+- Streaming: generic source chips are selectable tabs (←→) and Enter starts
+  a fetch from the chosen source, closing the last TUI checklist gap.
 - Accessibility: contrast theme, reduced motion and ASCII art with render guards.
 
 ## Verification

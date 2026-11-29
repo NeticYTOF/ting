@@ -92,6 +92,8 @@ pub struct App {
     pub search_labels: Vec<String>,
     /// Which generic source the quality picker is editing.
     pub source_quality_sel: usize,
+    /// Selected first-class source tab in the Streaming view.
+    pub stream_source: usize,
     pub muted: bool,
     pub sort_mode: ting_core::SortMode,
     /// When set, the library list shows only this artist's tracks.
@@ -261,6 +263,7 @@ pub async fn run() -> Result<(), String> {
             search_kinds: Vec::new(),
             search_labels: Vec::new(),
             source_quality_sel: 0,
+            stream_source: 0,
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             focused_list: FocusList::Sidebar,

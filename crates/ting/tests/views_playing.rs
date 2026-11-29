@@ -86,6 +86,7 @@ fn test_app() -> ting::app::App {
         search_kinds: Vec::new(),
         search_labels: Vec::new(),
         source_quality_sel: 0,
+        stream_source: 0,
         repeat: ting::audio::RepeatMode::Off,
         seekbar_held: false,
         pill_index: 0,
@@ -489,5 +490,32 @@ async fn palette_can_open_discover_and_set_sleep() {
         app.sleep_deadline.is_some(),
         "sleep action armed; matches={:?}",
         ting::ui::overlays::action_matches(&app.palette_query, usize::MAX)
+    );
+}
+
+#[tokio::test]
+async fn streaming_source_tabs_are_navigable() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let mut app = test_app();
+    app.view = ting::app::View::Streaming;
+    let press = |app: &mut ting::app::App, code: KeyCode| {
+        futures::executor::block_on(ting::ui::on_key(
+            app,
+            KeyEvent {
+                code,
+                modifiers: KeyModifiers::NONE,
+                kind: KeyEventKind::Press,
+                state: crossterm::event::KeyEventState::NONE,
+            },
+        ));
+    };
+    let rows = vec_for(120, 30, &mut app).await;
+    assert!(rows.join("\n").contains("sources:"), "source tabs rendered");
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.stream_source, 1, "right selects the next source");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.show_fetch_prompt,
+        "Enter starts a fetch from that source"
     );
 }

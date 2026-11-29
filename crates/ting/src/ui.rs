@@ -1404,6 +1404,17 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Right if app.view == View::Splash => {
             app.pill_index = (app.pill_index + 1).min(3);
         }
+        KeyCode::Left if app.view == View::Streaming => {
+            app.stream_source = app.stream_source.saturating_sub(1);
+        }
+        KeyCode::Right if app.view == View::Streaming => {
+            app.stream_source =
+                (app.stream_source + 1).min(crate::ui::splash::STREAM_SOURCES.len() - 1);
+        }
+        KeyCode::Enter if app.view == View::Streaming => {
+            app.show_fetch_prompt = true;
+            app.focused_list = FocusList::FetchPrompt;
+        }
         KeyCode::Right | KeyCode::Left
             if matches!(app.view, View::Visualizers | View::Streaming) =>
         {

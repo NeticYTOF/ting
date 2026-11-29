@@ -267,6 +267,19 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     );
 }
 
+/// Generic source tabs shown in the Streaming view.
+pub const STREAM_SOURCES: &[&str] = &[
+    "Video",
+    "Audio",
+    "Shared links",
+    "Cloud tracks",
+    "Artist pages",
+    "Mixes",
+    "Podcasts",
+    "Direct files",
+    "Any link",
+];
+
 pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
     let rows = Layout::vertical([
@@ -281,27 +294,26 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     .split(area);
 
     motif::header(f, rows[0], app.pill_index, "STREAMING");
-    motif::header_right(f, rows[0], "F new link · ENTER play · q back");
+    motif::header_right(f, rows[0], "←→ source · F new link · ENTER fetch · q back");
     f.render_widget(motif::pills(app.pill_index), rows[1]);
 
     // Source chips: generic descriptions of what the fetch engine accepts.
-    let sources = [
-        "Video",
-        "Audio",
-        "Shared links",
-        "Cloud tracks",
-        "Artist pages",
-        "Mixes",
-        "Podcasts",
-        "Direct files",
-        "Any link",
-    ];
+    let sources = crate::ui::splash::STREAM_SOURCES;
     let mut chips = vec![Span::styled("  sources: ", Style::new().fg(DIM()))];
+    app.stream_source = app.stream_source.min(sources.len() - 1);
     for (i, s) in sources.iter().enumerate() {
         if i > 0 {
             chips.push(Span::styled(" · ", Style::new().fg(DIM())));
         }
-        chips.push(Span::styled(*s, Style::new().fg(ACCENT())));
+        let style = if i == app.stream_source {
+            Style::new()
+                .fg(Color::Black)
+                .bg(ACCENT())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(ACCENT())
+        };
+        chips.push(Span::styled(*s, style));
     }
     f.render_widget(Paragraph::new(Line::from(chips)), rows[2]);
 
