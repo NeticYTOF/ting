@@ -166,6 +166,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
     let rows = Layout::vertical([
         Constraint::Length(1), // header
+        Constraint::Length(1), // gap
         Constraint::Length(2), // selected hint under list
         Constraint::Length(1), // dotted rule
         Constraint::Min(8),    // settings
@@ -175,8 +176,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     motif::header(f, rows[0], 3, "SETTINGS");
     f.render_widget(
-        motif::dotted_rule(rows[2].width as usize, "SETTINGS"),
-        rows[2],
+        motif::dotted_rule(rows[3].width as usize, "SETTINGS"),
+        rows[3],
     );
 
     const GROUPS: &[(&str, &[Row])] = &[
@@ -268,7 +269,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ));
     }
 
-    let visible = rows[3].height as usize;
+    let visible = rows[4].height as usize;
     let sel_pos = flat
         .iter()
         .position(|(i, _)| *i == Some(app.settings_sel))
@@ -283,7 +284,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .collect();
     let mut block = Block::new();
     block = block.style(Style::new().bg(crate::ui::BG()));
-    f.render_widget(Paragraph::new(lines).block(block), rows[3]);
+    f.render_widget(Paragraph::new(lines).block(block), rows[4]);
 
     let hint = selected.hint();
     f.render_widget(
@@ -292,7 +293,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),
-        rows[1],
+        rows[2],
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
@@ -300,7 +301,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),
-        rows[4],
+        rows[5],
     );
     if app.settings_prompt.is_some() {
         draw_prompt(f, app);

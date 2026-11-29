@@ -73,7 +73,7 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
     }
     let mut lines = vec![
         Line::from(vec![
-            Span::styled(" / ", Style::new().fg(ACCENT())),
+            Span::styled("  ", Style::new().fg(ACCENT())),
             Span::styled(
                 app.palette_query.clone(),
                 Style::new().fg(Color::White).add_modifier(Modifier::BOLD),

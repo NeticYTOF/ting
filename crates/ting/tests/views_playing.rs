@@ -1132,6 +1132,57 @@ async fn modal_overlays_and_toasts_fit_all_sizes() {
 }
 
 #[tokio::test]
+async fn small_chrome_padding_fits_all_sizes() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        for view in [ting::app::View::Stats, ting::app::View::Discover] {
+            let mut app = test_app();
+            app.view = view;
+            let rows = vec_for(w, h, &mut app).await;
+            let header = rows[0].clone();
+            assert!(
+                header.starts_with(' '),
+                "{w}x{h} {view:?} header flush left: {header:?}"
+            );
+        }
+
+        let mut app = test_app();
+        app.view = ting::app::View::Settings;
+        let rows = vec_for(w, h, &mut app).await;
+        assert!(
+            rows[1].starts_with(' ') || rows[1].trim().is_empty(),
+            "{w}x{h} settings hint flush: {:?}",
+            rows[1]
+        );
+
+        let mut app = test_app();
+        app.pill_mode = true;
+        let rows = vec_for(w, h, &mut app).await;
+        let pill = rows
+            .iter()
+            .rev()
+            .find(|r| r.contains("m bring it all back"));
+        assert!(pill.is_some(), "{w}x{h} mini pill footer missing");
+        assert!(
+            pill.is_some_and(|r| r.starts_with(' ')),
+            "{w}x{h} mini pill footer overlaps its border"
+        );
+
+        let mut app = test_app();
+        app.palette_open = true;
+        let joined = vec_for(w, h, &mut app).await.join("\n");
+        assert!(
+            joined.contains("/ "),
+            "{w}x{h} palette query line missing: {joined:?}"
+        );
+        for row in vec_for(w, h, &mut app).await {
+            assert!(
+                row.chars().count() <= w as usize,
+                "{w}x{h} row overflows: {row:?}"
+            );
+        }
+    }
+}
+#[tokio::test]
 async fn footer_hints_keep_only_the_current_keys() {
     let mut app = test_app();
     app.search_open = true;
@@ -1515,13 +1566,14 @@ async fn queue_shows_both_tracks_after_two_real_key_presses() {
     app.library.write().bump();
     app.list_cache.clear();
     ting::ui::player::fill_visible_tracks(&mut app);
-
     let key = |c| crossterm::event::KeyEvent::new(c, crossterm::event::KeyModifiers::NONE);
     app.selected_index = 0;
     ting::ui::on_key(&mut app, key(crossterm::event::KeyCode::Char('a'))).await;
     app.selected_index = 1;
     ting::ui::on_key(&mut app, key(crossterm::event::KeyCode::Char('a'))).await;
-
+    for _ in 0..2 {
+        ting::ui::on_key(&mut app, key(crossterm::event::KeyCode::Tab)).await;
+    }
     // Give the real engine time to consume commands and publish a status.
     tokio::time::sleep(std::time::Duration::from_millis(700)).await;
     let status = app.audio_status.borrow().clone();
@@ -1537,7 +1589,7 @@ async fn queue_shows_both_tracks_after_two_real_key_presses() {
     assert!(joined.contains("Harbor Lights"), "first row is rendered");
     assert!(
         joined.contains("Midnight Station"),
-        "second row is rendered"
+        "second row is rendered: {joined:?}"
     );
     // At 140x40 the player body occupies rows 14..30; the footer lives in
     // the last two rows and is allowed to own these key hints.

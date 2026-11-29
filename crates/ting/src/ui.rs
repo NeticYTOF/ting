@@ -441,7 +441,7 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
 }
 
 pub fn toast_rect(frame: Rect, app: &App, line_count: usize) -> Rect {
-    let w = 64.min(frame.width.saturating_sub(4)).max(20);
+    let w = 96.min(frame.width.saturating_sub(4)).max(20);
     let h = (line_count as u16 + 2)
         .min(frame.height.saturating_sub(2))
         .max(3);
@@ -472,7 +472,7 @@ fn toast_lines(msg: &str, width: usize) -> Vec<String> {
     lines
 }
 fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
-    let w = 64.min(f.area().width.saturating_sub(4)).max(20);
+    let w = 96.min(f.area().width.saturating_sub(4)).max(20);
     let inner = w.saturating_sub(4) as usize;
     let mut lines = toast_lines(msg, inner);
     let area = toast_rect(f.area(), app, lines.len());
