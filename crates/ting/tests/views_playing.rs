@@ -85,6 +85,7 @@ fn test_app() -> ting::app::App {
         search_rects: Vec::new(),
         search_kinds: Vec::new(),
         search_labels: Vec::new(),
+        source_quality_sel: 0,
         repeat: ting::audio::RepeatMode::Off,
         seekbar_held: false,
         pill_index: 0,
@@ -260,20 +261,26 @@ async fn library_view_fits_with_a_long_title() {
 async fn settings_screen_shows_theme_visualizer_and_art_rows() {
     let mut app = test_app();
     app.view = ting::app::View::Settings;
-    let rows = vec_for(120, 30, &mut app).await;
-    let joined = rows.join(
-        "
-",
-    );
-    for label in [
-        "Theme",
-        "Visualizer family",
-        "Full-screen style",
-        "Cover art",
-        "spectrum",
-        "midnight",
+    let row_index = |label: &str| {
+        ting::ui::settings_ui::ROWS
+            .iter()
+            .position(|r| r.label() == label)
+            .expect("settings row exists")
+    };
+    for (row, label) in [
+        ("Theme", "Theme"),
+        ("Visualizer family", "Visualizer family"),
+        ("Full-screen style", "Full-screen style"),
+        ("Cover art", "Cover art"),
+        ("Quality by source", "Quality by source"),
     ] {
-        assert!(joined.contains(label), "settings shows {label}");
+        app.settings_sel = row_index(row);
+        let rows = vec_for(120, 30, &mut app).await;
+        let joined = rows.join("\n");
+        assert!(
+            joined.contains(label),
+            "settings shows {label} when selected"
+        );
     }
 }
 

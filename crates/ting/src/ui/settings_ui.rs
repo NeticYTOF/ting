@@ -18,6 +18,7 @@ pub enum Row {
     Volume,
     Crossfade,
     Quality,
+    SourceQuality,
     Eq,
     Theme,
     Visualizer,
@@ -38,6 +39,7 @@ pub const ROWS: &[Row] = &[
     Row::Volume,
     Row::Crossfade,
     Row::Quality,
+    Row::SourceQuality,
     Row::Eq,
     Row::Theme,
     Row::Visualizer,
@@ -52,7 +54,7 @@ pub const ROWS: &[Row] = &[
 ];
 
 impl Row {
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Row::MusicDirs => "Music folders",
             Row::AddMusicDir => "Add music folder",
@@ -60,6 +62,7 @@ impl Row {
             Row::Volume => "Volume",
             Row::Crossfade => "Crossfade",
             Row::Quality => "Fetch quality",
+            Row::SourceQuality => "Quality by source",
             Row::Eq => "Equalizer",
             Row::Theme => "Theme",
             Row::Visualizer => "Visualizer family",
@@ -101,7 +104,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     );
 
     let mut lines = Vec::new();
-    for (i, row) in ROWS.iter().enumerate() {
+    // Scroll the two-line rows so the highlighted setting is always on
+    // screen, even on short terminals.
+    let visible = (rows[3].height as usize / 2).max(1);
+    let start = app.settings_sel.saturating_sub(visible.saturating_sub(1));
+    for (i, row) in ROWS.iter().enumerate().skip(start).take(visible) {
         let selected = i == app.settings_sel;
         let marker = if selected { "▶ " } else { "  " };
         let head_style = if selected {
@@ -172,6 +179,22 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 ),
                 Style::new().fg(Color::Gray),
             ))),
+            Row::SourceQuality => {
+                let source = crate::fetch::SOURCES
+                    .get(app.source_quality_sel)
+                    .copied()
+                    .unwrap_or("audio");
+                let quality = app
+                    .settings
+                    .source_qualities
+                    .get(source)
+                    .map(String::as_str)
+                    .unwrap_or("auto");
+                lines.push(Line::from(Span::styled(
+                    format!("    {source}: {quality}  (← → source · ↑↓ quality)"),
+                    Style::new().fg(Color::Gray),
+                )));
+            }
             Row::Eq => lines.push(Line::from(Span::styled(
                 format!("    {}  (← → cycles)", app.settings.eq),
                 Style::new().fg(Color::Gray),

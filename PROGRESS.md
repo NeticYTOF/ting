@@ -85,7 +85,8 @@
 - First-run tour with skippable, remembered 20-second overlay.
 - Mouse: tabs, list rows, list scrolling, visualizer style click and wave seek.
 - Library: folder watcher (5s poll), duplicate-safe scans, safe tag editor with undo.
-- Lyrics: manual offset keys with a render test proving the highlight shifts.
+- Fetch quality: per-source overrides (generic categories) in settings;
+  the settings list scrolls so all rows remain reachable on 30-row screens.
 - Search: album and artist results open their detail pages from one overlay.
   Search result kinds tracked per row so Enter does the right thing.
 - TUI depth: all BRIEF checklist items covered; verified via render and key tests.

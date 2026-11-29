@@ -90,6 +90,8 @@ pub struct App {
     /// 3 album, 4 artist; and the labels for non-track rows.
     pub search_kinds: Vec<u8>,
     pub search_labels: Vec<String>,
+    /// Which generic source the quality picker is editing.
+    pub source_quality_sel: usize,
     pub muted: bool,
     pub sort_mode: ting_core::SortMode,
     /// When set, the library list shows only this artist's tracks.
@@ -258,6 +260,7 @@ pub async fn run() -> Result<(), String> {
             search_rects: Vec::new(),
             search_kinds: Vec::new(),
             search_labels: Vec::new(),
+            source_quality_sel: 0,
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             focused_list: FocusList::Sidebar,

@@ -31,6 +31,46 @@ pub async fn fetch_loop(
     }
 }
 
+/// Generic source categories used by the quality picker. Names describe
+/// the kind of link, never a particular service.
+pub const SOURCES: &[&str] = &[
+    "video",
+    "audio",
+    "shared link",
+    "cloud",
+    "mixes",
+    "podcasts",
+    "direct file",
+];
+
+pub fn source_for_url(url: &str) -> &'static str {
+    let lower = url.to_lowercase();
+    if lower.contains("video") || lower.contains("/watch") {
+        "video"
+    } else if lower.contains("podcast") {
+        "podcasts"
+    } else if lower.contains("cloud") || lower.contains("drive") {
+        "cloud"
+    } else if lower.contains("mix") || lower.contains("playlist") {
+        "mixes"
+    } else if lower.ends_with(".mp3") || lower.ends_with(".m4a") || lower.ends_with(".flac") {
+        "direct file"
+    } else if lower.contains("share") {
+        "shared link"
+    } else {
+        "audio"
+    }
+}
+
+pub fn quality_for_url(settings: &ting_core::Settings, url: &str) -> String {
+    let source = source_for_url(url);
+    settings
+        .source_qualities
+        .get(source)
+        .cloned()
+        .unwrap_or_else(|| settings.quality.clone())
+}
+
 async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>) {
     let _ = tx.send(FetchEvent::Started { url: url.clone() });
     let dir = ting_core::paths::ensure_ting_dir()
@@ -38,7 +78,8 @@ async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEven
         .unwrap_or_else(|_| std::path::PathBuf::from("ting-downloads"));
     let _ = std::fs::create_dir_all(&dir);
 
-    let quality = ting_core::Settings::load().quality;
+    let settings = ting_core::Settings::load();
+    let quality = quality_for_url(&settings, &url);
     let mut cmd = tokio::process::Command::new("ratata");
     cmd.arg("--mp3").arg("--no-tui");
     match quality.as_str() {
@@ -156,5 +197,41 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
                 std::time::Instant::now(),
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod quality_tests {
+    use super::*;
+
+    #[test]
+    fn source_categories_are_generic() {
+        assert_eq!(source_for_url("https://example.com/watch?v=1"), "video");
+        assert_eq!(
+            source_for_url("https://example.com/podcast/ep1"),
+            "podcasts"
+        );
+        assert_eq!(
+            source_for_url("https://example.com/song.mp3"),
+            "direct file"
+        );
+        assert_eq!(source_for_url("https://example.com/track"), "audio");
+    }
+
+    #[test]
+    fn per_source_quality_overrides_the_global_choice() {
+        let mut settings = ting_core::Settings::default();
+        settings.quality = "balanced".into();
+        settings
+            .source_qualities
+            .insert("video".into(), "hi".into());
+        assert_eq!(
+            quality_for_url(&settings, "https://example.com/watch?v=1"),
+            "hi"
+        );
+        assert_eq!(
+            quality_for_url(&settings, "https://example.com/track"),
+            "balanced"
+        );
     }
 }

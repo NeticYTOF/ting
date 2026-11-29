@@ -212,6 +212,8 @@ Stored in your platform's app data folder — `~/.local/share/ting` on Linux,
 - `pill.start_collapsed` — open the app already in pill mode
 - `crossfade_secs` — gapless crossfade length between tracks (0 = off)
 - `quality` — fetch quality from the palette: `auto` / `hi` / `balanced`
+- `source_qualities` — per-source overrides keyed by generic category (video,
+  audio, shared link, cloud, mixes, podcasts, direct file)
 - `theme` — color preset name (`album` derives colors from cover art); `T` cycles it live
 - `visualizer` — `spectrum` / `waveform` / `oscilloscope`
 - `show_art` — show the album art panel (default true)

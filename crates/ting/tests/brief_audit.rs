@@ -84,6 +84,7 @@ fn test_app() -> ting::app::App {
         search_rects: Vec::new(),
         search_kinds: Vec::new(),
         search_labels: Vec::new(),
+        source_quality_sel: 0,
         repeat: ting::audio::RepeatMode::Off,
         seekbar_held: false,
         pill_index: 0,

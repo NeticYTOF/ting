@@ -23,6 +23,9 @@ pub struct Settings {
     /// Fetch quality: "auto" | "hi" | "balanced".
     #[serde(default = "default_quality")]
     pub quality: String,
+    /// Per-source fetch quality overrides (source name -> auto/hi/balanced).
+    #[serde(default)]
+    pub source_qualities: std::collections::HashMap<String, String>,
     /// Theme preset name.
     #[serde(default = "default_theme")]
     pub theme: String,
@@ -110,6 +113,7 @@ impl Default for Settings {
             pill: PillPrefs::default(),
             crossfade_secs: 0,
             quality: "auto".into(),
+            source_qualities: std::collections::HashMap::new(),
             theme: "midnight".into(),
             eq: "flat".into(),
             presence_url: None,

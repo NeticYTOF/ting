@@ -108,6 +108,7 @@ fn test_app() -> ting::app::App {
         search_rects: Vec::new(),
         search_kinds: Vec::new(),
         search_labels: Vec::new(),
+        source_quality_sel: 0,
         art_rows: 0,
         scan_warnings: Vec::new(),
         watch_sig: (0, 0),
