@@ -384,3 +384,46 @@ async fn footer_hints_reflow_to_width() {
         );
     }
 }
+
+#[tokio::test]
+async fn bars_carry_a_real_vertical_gradient() {
+    use ratatui::backend::TestBackend;
+    let mut app = viz_app();
+    app.settings.viz_gradient = true;
+    let mut term = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    term.draw(|f| ting::ui::viznow::draw(f, &mut app)).unwrap();
+    let buffer = term.backend().buffer().clone();
+    let mut colors = std::collections::HashSet::new();
+    for (x, _row) in (0..140).enumerate() {
+        for y in 0..40 {
+            colors.insert(buffer[(x as u16, y as u16)].fg);
+        }
+    }
+    assert!(
+        colors.len() >= 5,
+        "full-screen bar should show several row colours: {colors:?}"
+    );
+}
+
+#[tokio::test]
+async fn player_strip_carries_real_gradient_cells() {
+    use ratatui::backend::TestBackend;
+    let mut app = viz_app();
+    app.view = ting::app::View::Player;
+    let mut term = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    term.draw(|f| ting::ui::draw(f, &mut app)).unwrap();
+    let buffer = term.backend().buffer().clone();
+    let mut colors = std::collections::HashSet::new();
+    for x in 0..140u16 {
+        for y in 0..40u16 {
+            colors.insert(buffer[(x, y)].fg);
+        }
+    }
+    for row in 30..40 {
+        colors.insert(buffer[(4, row as u16)].fg);
+    }
+    assert!(
+        colors.len() >= 5,
+        "player strip should show several heights and colours: {colors:?}"
+    );
+}

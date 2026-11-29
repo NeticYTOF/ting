@@ -163,11 +163,6 @@ pub fn wordmark_gradient() -> [ratatui::style::Color; 5] {
     ]
 }
 
-fn mix_rgb(a: (u8, u8, u8), b: (u8, u8, u8)) -> (u8, u8, u8) {
-    let mix = |x: u8, y: u8| (x as u16 / 3 * 2 + y as u16 / 3) as u8;
-    (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
-}
-
 fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
     let right = branding_rect(area);
     if right.height < 4 || right.width < 8 {

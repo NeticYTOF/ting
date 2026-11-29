@@ -799,16 +799,12 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
                 } else {
                     i as f32 / (band_pairs - 1) as f32
                 };
-                let horiz = gradient_between(ACCENT(), crate::ui::ACCENT_BRIGHT(), frac);
-                let vertical = gradient_between(crate::ui::ACCENT_DEEP(), ACCENT(), frac * 0.4);
-                if app.settings.viz_gradient {
-                    spans.push(Span::styled(
-                        format!("{} ", bar),
-                        Style::new().fg(gradient_between(horiz, vertical, level as f32 / 7.0)),
-                    ));
-                } else {
-                    spans.push(Span::styled(format!("{} ", bar), Style::new().fg(ACCENT())));
-                }
+                let sky = Color::Rgb(138, 212, 255);
+                let violet = Color::Rgb(183, 156, 255);
+                let height_frac = level as f32 / 7.0;
+                let horizontal = gradient_between(violet, sky, frac);
+                let color = gradient_between(horizontal, sky, height_frac * 0.4);
+                spans.push(Span::styled(format!("{} ", bar), Style::new().fg(color)));
             }
         }
         crate::ui::VisualizerKind::Waveform => {

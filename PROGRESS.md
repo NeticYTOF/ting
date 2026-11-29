@@ -68,6 +68,12 @@
   cached sorted/filtered lists, indexed per-frame lookups — guarded by a
   10k-track rescan test.
 
+
+## Final UI reference
+- Reference/default design size: 140×40. All layouts tune for this first;
+  80×24–120×34 only need clean degradation (no clipping, overlap, or hints cut
+  mid-word).
+
 ## Performance notes (10k-track library, measured on this workstation)
 - Cold scan of 10k fake files: ~2.32 s; warm rescan through the tag cache:
   ~0.78 s. Cache file ~1.88 MB, JSON decode back into memory: ~20 ms.

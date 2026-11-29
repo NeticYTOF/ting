@@ -370,7 +370,7 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         .enumerate()
         .map(|(row_i, s)| {
             let color = |bright: bool| {
-                if !app.settings.viz_gradient {
+                if false {
                     if bright {
                         crate::ui::ACCENT_BRIGHT()
                     } else {
@@ -379,9 +379,17 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 } else {
                     let frac = row_i as f32 / rows_out.max(1) as f32;
                     if bright {
-                        mix_rgb(crate::ui::ACCENT_BRIGHT(), crate::ui::ACCENT(), 1.0 - frac)
+                        mix_rgb(
+                            ratatui::style::Color::Rgb(138, 212, 255),
+                            ratatui::style::Color::Rgb(183, 156, 255),
+                            frac,
+                        )
                     } else {
-                        mix_rgb(crate::ui::ACCENT(), crate::ui::ACCENT_DEEP(), frac * 0.9)
+                        mix_rgb(
+                            ratatui::style::Color::Rgb(138, 212, 255),
+                            ratatui::style::Color::Rgb(152, 156, 255),
+                            frac,
+                        )
                     }
                 }
             };
