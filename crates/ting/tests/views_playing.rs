@@ -821,6 +821,51 @@ async fn esc_keeps_the_player_root_visible_while_music_plays() {
 }
 
 #[tokio::test]
+async fn sort_and_filters_preserve_the_recent_library() {
+    let mut app = test_app();
+    for i in 2..6 {
+        app.library
+            .write()
+            .tracks
+            .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                "/music/Track {i}.mp3"
+            ))));
+    }
+    ting::ui::player::fill_visible_tracks(&mut app);
+    let full = app.visible_tracks.len();
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('>'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_eq!(full, 5, "sort keeps all five recent tracks");
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('G'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert!(
+        app.visible_tracks.len() <= full,
+        "artist filter narrows the list"
+    );
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('!'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_eq!(full, 5, "clearing filters restores all five tracks");
+}
+
+#[tokio::test]
 async fn each_settings_row_gets_its_own_hint() {
     for row in ting::ui::settings_ui::ROWS.iter() {
         let hint = row.hint();

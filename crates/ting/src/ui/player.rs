@@ -105,10 +105,14 @@ pub fn fill_visible_tracks(app: &mut App) {
         SidebarSection::TopTracks => top_tracks(app),
         SidebarSection::TopArtists => top_artists(app),
     };
-    // Friendly first-run: any empty list falls back to the whole library
-    // so there is always something to select and play. The fallback clone
-    // is cached per library version so redraws stay cheap.
-    let mut list = if computed.is_empty() {
+    // Friendly first-run: an empty list falls back to the whole library so
+    // there is always something to select and play. Recently Played also
+    // falls back while the whole library still fits the "recent" list;
+    // sorting and filters must never shrink the source list by accident.
+    let mut list = if computed.is_empty()
+        || (app.selected_sidebar == SidebarSection::RecentlyPlayed
+            && computed.len() < app.library.read().tracks.len())
+    {
         let lib = app.library.read();
         // Trust the snapshot only while it matches the library's current
         // size AND version — a pushed-but-unbumped track still shows.
