@@ -908,7 +908,7 @@ fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
     // keeps the common keys, small stays don't-panic only.
     let wide = "space play/pause · n/b skip · ←→ seek · / search · ? help · q quit";
     let medium = "space play/pause · n/b skip · ←→ seek · / search · ? help";
-    let small = "space · n/b · ←→ · / · ? · q";
+    let small = "space play/pause · n/b · ←→ · / · ? · q";
     let hints = if area.width as usize >= wide.chars().count() {
         wide
     } else if area.width as usize >= medium.chars().count() {
