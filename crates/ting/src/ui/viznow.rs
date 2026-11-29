@@ -331,10 +331,14 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 "wave" => {
                     let center = rows_out / 2;
                     let phase = b as f32 * 0.22
-                        + std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_secs_f32() * 1.4)
-                            .unwrap_or(0.0);
+                        + if app.settings.reduced_motion {
+                            0.0
+                        } else {
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_secs_f32() * 1.4)
+                                .unwrap_or(0.0)
+                        };
                     let y = (center as f32 + phase.sin() * (lvl * center as f32)) as usize;
                     if row_idx == y.min(rows_out.saturating_sub(1)) {
                         '▀'

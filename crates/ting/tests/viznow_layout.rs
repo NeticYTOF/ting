@@ -342,3 +342,17 @@ async fn gradient_fill_fits_everywhere() {
     let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
     assert!(back.viz_gradient, "gradient choice persists");
 }
+
+#[tokio::test]
+async fn reduced_motion_freezes_the_wave_between_frames() {
+    let mut app = viz_app();
+    app.settings.viz_style = "wave".to_string();
+    app.settings.reduced_motion = true;
+    let first = rows_at(140, 40, &mut app);
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    let second = rows_at(140, 40, &mut app);
+    assert_eq!(
+        first, second,
+        "no time-driven motion when reduced motion is on"
+    );
+}
