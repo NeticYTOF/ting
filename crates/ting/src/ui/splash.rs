@@ -29,7 +29,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     .split(area);
 
     draw_info(f, app, rows[0]);
-    draw_branding(f, rows[1]);
+    draw_branding(f, app, rows[1]);
     draw_menu_and_progress(f, app, rows[2]);
 }
 
@@ -83,16 +83,7 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
                     Span::raw("local track"),
                 ]),
             ],
-            None if !lib.tracks.is_empty() => vec![
-                Line::from(""),
-                Line::from(Span::styled(
-                    format!(
-                        "{} tracks ready — press ENTER or P to open the player",
-                        lib.tracks.len()
-                    ),
-                    Style::new().fg(DIM()),
-                )),
-            ],
+            None if !lib.tracks.is_empty() => vec![Line::from("")],
             None => vec![
                 Line::from(""),
                 Line::from(Span::styled(
@@ -283,7 +274,7 @@ pub fn wordmark_gradient() -> [ratatui::style::Color; 5] {
     ]
 }
 
-fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
+fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let right = branding_rect(area);
     if right.height < 4 || right.width < 8 {
         return;
@@ -325,12 +316,18 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
         0
     };
     let caption_h = 1 + caption_gap;
+    let ready =
+        app.audio_status.borrow().now_playing.is_none() && !app.library.read().tracks.is_empty();
+    let ready_h = if ready { 1u16 } else { 0 };
     let disc_rows = if roomy {
-        (right.height.saturating_sub(title_rows + gap + caption_h)).min(disc.len() as u16)
+        (right
+            .height
+            .saturating_sub(title_rows + gap + caption_h + ready_h))
+        .min(disc.len() as u16)
     } else {
         0
     };
-    let total_h = disc_rows + gap + title_rows + caption_h;
+    let total_h = disc_rows + gap + title_rows + caption_h + ready_h;
     let start_y = right.y + (right.height.saturating_sub(total_h)) / 2;
 
     if disc_rows > 0 {
@@ -355,8 +352,29 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
         );
     }
 
-    // One blank row always separates the disc from the block letters.
+    // The counts line belongs beside the wordmark, not stranded in the
+    // top info strip. It occupies the row just above the block letters.
     let title_y = start_y + disc_rows + gap;
+    if ready {
+        let text = format!(
+            "{} tracks ready — press ENTER or P",
+            app.library.read().tracks.len()
+        );
+        let ready_area = Rect {
+            x: right.x,
+            y: title_y,
+            width: right.width,
+            height: 1,
+        };
+        f.render_widget(
+            Paragraph::new(text)
+                .style(Style::new().fg(DIM()))
+                .alignment(ratatui::layout::Alignment::Center),
+            ready_area,
+        );
+    }
+
+    let title_y = title_y + ready_h;
     let title_area = Rect {
         x: right.x,
         y: title_y,
@@ -398,7 +416,9 @@ fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         .flex(ratatui::layout::Flex::Start)
         .split(area);
     f.render_widget(crate::ui::motif::pills(app.pill_index), split[0]);
-    draw_progress(f, app, split[1]);
+    if app.audio_status.borrow().now_playing.is_some() {
+        draw_progress(f, app, split[1]);
+    }
 }
 
 fn draw_progress(f: &mut ratatui::Frame, app: &App, area: Rect) {
