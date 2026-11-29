@@ -71,3 +71,58 @@ fn derived_colors_stay_distinct_from_background() {
     let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
     assert!(ratio >= 4.5, "contrast floor met: {ratio:.2}");
 }
+
+#[test]
+fn fast_track_switches_never_produce_unreadable_frames() {
+    fn lum(c: (u8, u8, u8)) -> f32 {
+        let f = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.0) + 0.7152 * f(c.1) + 0.0722 * f(c.2)
+    }
+    fn ratio(a: (u8, u8, u8), b: (u8, u8, u8)) -> f32 {
+        let (la, lb) = (lum(a), lum(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    let dark = ting_core::Theme {
+        name: "album",
+        accent: (150, 165, 190),
+        dim: (60, 60, 60),
+        bg: (10, 12, 18),
+    };
+    let bright = ting_core::Theme {
+        name: "album",
+        accent: (255, 58, 43),
+        dim: (100, 90, 90),
+        bg: (62, 19, 16),
+    };
+    for direction in [0, 1] {
+        let (from, to) = if direction == 0 {
+            (dark, bright)
+        } else {
+            (bright, dark)
+        };
+        let state = ting::ui::AlbumThemeState {
+            enabled: true,
+            from,
+            pub_target: to,
+            started: std::time::Instant::now(),
+        };
+        // A rapid sequence of track changes yields many partial frames.
+        for n in 0..=100 {
+            let frame = state.blend(n as f32 / 100.0);
+            assert!(
+                ratio(frame.accent, frame.bg) >= 4.5,
+                "frame {n} unreadable: accent {:?} on bg {:?}",
+                frame.accent,
+                frame.bg
+            );
+        }
+    }
+}
