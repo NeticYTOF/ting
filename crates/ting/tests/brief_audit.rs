@@ -80,6 +80,7 @@ fn test_app() -> ting::app::App {
         viz_rect: None,
         viz_levels: Vec::new(),
         viz_peaks: Vec::new(),
+        viz_rows: Vec::new(),
         repeat: ting::audio::RepeatMode::Off,
         seekbar_held: false,
         pill_index: 0,

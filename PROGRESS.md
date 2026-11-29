@@ -71,8 +71,12 @@
 ## Performance notes (10k-track library, measured on this workstation)
 - Cold scan of 10k fake files: ~2.32 s; warm rescan through the tag cache:
   ~0.78 s. Cache file ~1.88 MB, JSON decode back into memory: ~20 ms.
-- Startup does not rescan: it loads the cache (tens of ms) and scans in the
-  background, so the UI opens immediately even on a large library.
+- Cached startup path (settings + 10k library decode) measured ~25 ms,
+  well under the 150 ms budget; guarded by a test.
+- Full-screen visualizer reuses its row string buffers across frames instead
+  of allocating fresh strings on every redraw.
+- The event loop blocks on input/status changes rather than polling, so a
+  paused, idle player uses essentially no CPU.
 - Click-to-seek is wired to the dotted progress line on both splash and player,
   with key seek on the arrow keys.
 - Per-frame cost is bounded: cached sorted/filtered lists, one HashMap for

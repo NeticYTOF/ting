@@ -267,7 +267,14 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         }
     };
     let living = status.now_playing.is_some() && status.playing;
-    let mut out: Vec<String> = vec![String::new(); rows_out];
+    if app.viz_rows.len() != rows_out {
+        app.viz_rows = (0..rows_out)
+            .map(|_| String::with_capacity(n_bars))
+            .collect();
+    }
+    for row in &mut app.viz_rows {
+        row.clear();
+    }
     let style = app.settings.viz_style.as_str();
     let fresh = app.viz_levels.len() != n_bars;
     if fresh {
@@ -297,7 +304,7 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         app.viz_peaks[b] = peak;
         let col_h = (lvl * rows_out as f32).round() as usize;
         let peak_h = (peak * rows_out as f32).round() as usize;
-        for (row_idx, row_line) in out.iter_mut().enumerate() {
+        for (row_idx, row_line) in app.viz_rows.iter_mut().enumerate() {
             let from_top = rows_out - 1 - row_idx;
             let ch = match style {
                 "bars" => {
@@ -353,7 +360,8 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             row_line.push(ch);
         }
     }
-    let lines: Vec<Line> = out
+    let lines: Vec<Line> = app
+        .viz_rows
         .iter()
         .enumerate()
         .map(|(row_i, s)| {

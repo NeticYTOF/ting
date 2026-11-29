@@ -81,6 +81,9 @@ pub struct App {
     /// full-screen visualizer.
     pub viz_levels: Vec<f32>,
     pub viz_peaks: Vec<f32>,
+    /// Reused row buffers: cleared and refilled each frame to avoid
+    /// allocating fresh strings in the redraw loop.
+    pub viz_rows: Vec<String>,
     pub muted: bool,
     pub sort_mode: ting_core::SortMode,
     /// When set, the library list shows only this artist's tracks.
@@ -245,6 +248,7 @@ pub async fn run() -> Result<(), String> {
             viz_rect: None,
             viz_levels: Vec::new(),
             viz_peaks: Vec::new(),
+            viz_rows: Vec::new(),
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             focused_list: FocusList::Sidebar,

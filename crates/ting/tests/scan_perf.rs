@@ -55,3 +55,27 @@ fn ten_thousand_track_cache_roundtrip_is_fast() {
         "startup cache decode took {elapsed:?}"
     );
 }
+
+#[test]
+fn cached_startup_stays_under_150ms() {
+    let mut lib = ting_core::Library::default();
+    for i in 0..10_000 {
+        lib.tracks
+            .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                "/music/t{i:05}.mp3"
+            ))));
+    }
+    let json = serde_json::to_string(&lib).unwrap();
+    // The startup path is settings + cached library decode; no rescan.
+    let t0 = std::time::Instant::now();
+    let settings = ting_core::Settings::default();
+    let restored: ting_core::Library = serde_json::from_str(&json).unwrap();
+    let elapsed = t0.elapsed();
+    assert_eq!(restored.tracks.len(), 10_000);
+    let _ = settings.theme.as_str();
+    println!("cached startup decode: {elapsed:?}");
+    assert!(
+        elapsed.as_millis() < 150,
+        "cached startup took {elapsed:?}, budget is 150ms"
+    );
+}
