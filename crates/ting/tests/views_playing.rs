@@ -926,6 +926,48 @@ async fn g_and_b_follow_the_highlighted_row() {
 }
 
 #[tokio::test]
+async fn clear_filters_keeps_the_highlighted_row() {
+    let mut app = test_app();
+    for i in 2..6 {
+        app.library
+            .write()
+            .tracks
+            .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                "/music/Track {i}.mp3"
+            ))));
+    }
+    app.library.write().bump();
+    app.list_cache.clear();
+    ting::ui::player::fill_visible_tracks(&mut app);
+    app.selected_index = 1;
+    let focused_id = app.visible_tracks[app.selected_index].id.clone();
+
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('G'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('!'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_eq!(
+        app.visible_tracks
+            .get(app.selected_index)
+            .map(|t| t.id.as_str()),
+        Some(focused_id.as_str()),
+        "the selected track survives clearing filters"
+    );
+}
+
+#[tokio::test]
 async fn each_settings_row_gets_its_own_hint() {
     for row in ting::ui::settings_ui::ROWS.iter() {
         let hint = row.hint();

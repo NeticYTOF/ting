@@ -1236,6 +1236,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('G') => {
             let focused = app.visible_tracks.get(app.selected_index).cloned();
             if let Some(t) = focused
+                .clone()
                 .or_else(|| app.visible_tracks.first().cloned())
                 .or_else(|| app.audio_status.borrow().now_playing.clone())
             {
@@ -1252,31 +1253,40 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                         std::time::Instant::now(),
                     ));
                 }
-                app.selected_index = 0;
+                crate::ui::player::fill_visible_tracks(app);
+                restore_focused_index(app, focused.as_ref());
             }
         }
         KeyCode::Char('B') => {
             let focused = app.visible_tracks.get(app.selected_index).cloned();
             if let Some(t) = focused
+                .clone()
                 .or_else(|| app.visible_tracks.first().cloned())
                 .or_else(|| app.audio_status.borrow().now_playing.clone())
             {
                 if !t.album.is_empty() && t.album != "Local files" {
                     app.filter_album = Some(t.album.clone());
                     app.filter_artist = None;
-                    app.selected_index = 0;
                     app.toast = Some((
                         "just one album — press ! to see everything".into(),
                         std::time::Instant::now(),
                     ));
+                    crate::ui::player::fill_visible_tracks(app);
+                    restore_focused_index(app, focused.as_ref());
                 }
             }
         }
         KeyCode::Char('!') => {
             if app.filter_artist.is_some() || app.filter_album.is_some() {
+                let focused = app.visible_tracks.get(app.selected_index).cloned();
                 app.filter_artist = None;
                 app.filter_album = None;
-                app.selected_index = 0;
+                app.list_cache.clear();
+                app.list_cache_artist = None;
+                app.list_cache_album = None;
+                app.list_cache_key = (0, 0, 0);
+                crate::ui::player::fill_visible_tracks(app);
+                restore_focused_index(app, focused.as_ref());
                 app.toast = Some(("back to the full library".into(), std::time::Instant::now()));
             }
         }
@@ -1692,6 +1702,16 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         }
         _ => {}
     }
+}
+
+fn restore_focused_index(app: &mut App, focused: Option<&ting_core::Track>) {
+    if let Some(track) = focused {
+        if let Some(pos) = app.visible_tracks.iter().position(|t| t.id == track.id) {
+            app.selected_index = pos;
+            return;
+        }
+    }
+    app.selected_index = 0;
 }
 
 fn adjust_volume(app: &mut App, delta: f32) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
