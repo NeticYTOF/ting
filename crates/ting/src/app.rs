@@ -77,6 +77,10 @@ pub struct App {
     pub tab_rects: Vec<ratatui::layout::Rect>,
     pub list_rect: Option<ratatui::layout::Rect>,
     pub viz_rect: Option<ratatui::layout::Rect>,
+    /// Smoothed column heights and slowly falling peak caps for the
+    /// full-screen visualizer.
+    pub viz_levels: Vec<f32>,
+    pub viz_peaks: Vec<f32>,
     pub muted: bool,
     pub sort_mode: ting_core::SortMode,
     /// When set, the library list shows only this artist's tracks.
@@ -239,6 +243,8 @@ pub async fn run() -> Result<(), String> {
             tab_rects: Vec::new(),
             list_rect: None,
             viz_rect: None,
+            viz_levels: Vec::new(),
+            viz_peaks: Vec::new(),
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             focused_list: FocusList::Sidebar,

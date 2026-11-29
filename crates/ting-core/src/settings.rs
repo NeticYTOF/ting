@@ -44,6 +44,9 @@ pub struct Settings {
     /// Use plain ASCII cover art on limited terminals.
     #[serde(default)]
     pub ascii_art: bool,
+    /// Optional gradient fill from the base accent toward a lighter accent.
+    #[serde(default)]
+    pub viz_gradient: bool,
 }
 
 fn default_true() -> bool {
@@ -114,6 +117,7 @@ impl Default for Settings {
             tour_seen: false,
             reduced_motion: false,
             ascii_art: false,
+            viz_gradient: false,
         }
     }
 }

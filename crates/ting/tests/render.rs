@@ -102,6 +102,8 @@ fn test_app() -> ting::app::App {
         tab_rects: Vec::new(),
         list_rect: None,
         viz_rect: None,
+        viz_levels: Vec::new(),
+        viz_peaks: Vec::new(),
         art_rows: 0,
         scan_warnings: Vec::new(),
         watch_sig: (0, 0),
