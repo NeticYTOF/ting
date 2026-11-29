@@ -269,11 +269,34 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let living = status.now_playing.is_some() && status.playing;
     let mut out: Vec<String> = vec![String::new(); rows_out];
     let style = app.settings.viz_style.as_str();
+    let fresh = app.viz_levels.len() != n_bars;
+    if fresh {
+        app.viz_levels.resize(n_bars, 0.0);
+        app.viz_peaks.resize(n_bars, 0.0);
+    }
     for b in 0..n_bars {
         let target = shaped(b);
         let live_lvl = if living { status.spectrum[b % 32] } else { 0.0 };
-        let lvl = (target * 0.7 + live_lvl * 0.7).clamp(0.0, 1.0);
+        let wanted = (target * 0.7 + live_lvl * 0.7).clamp(0.0, 1.0);
+        // Fast rise, slow fall: a hit jumps up, then gravity eases it down.
+        let prev = app.viz_levels[b];
+        let lvl = if fresh || app.settings.reduced_motion {
+            wanted
+        } else if wanted > prev {
+            prev + (wanted - prev) * 0.55
+        } else {
+            prev + (wanted - prev) * 0.12
+        };
+        app.viz_levels[b] = lvl;
+        let peak_prev = app.viz_peaks[b];
+        let peak = if lvl >= peak_prev || app.settings.reduced_motion {
+            lvl
+        } else {
+            (peak_prev - 0.035).max(lvl)
+        };
+        app.viz_peaks[b] = peak;
         let col_h = (lvl * rows_out as f32).round() as usize;
+        let peak_h = (peak * rows_out as f32).round() as usize;
         for (row_idx, row_line) in out.iter_mut().enumerate() {
             let from_top = rows_out - 1 - row_idx;
             let ch = match style {
@@ -313,7 +336,10 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     }
                 }
                 _ => {
-                    if from_top < col_h {
+                    let cap = peak_h > col_h && from_top == peak_h.saturating_sub(1);
+                    if cap {
+                        '▔'
+                    } else if from_top < col_h {
                         if from_top == col_h.saturating_sub(1) && col_h > 0 {
                             '▀'
                         } else {
@@ -329,34 +355,42 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     }
     let lines: Vec<Line> = out
         .iter()
-        .map(|s| {
+        .enumerate()
+        .map(|(row_i, s)| {
+            let color = |bright: bool| {
+                if !app.settings.viz_gradient {
+                    if bright {
+                        crate::ui::ACCENT_BRIGHT()
+                    } else {
+                        crate::ui::ACCENT_DEEP()
+                    }
+                } else {
+                    let frac = row_i as f32 / rows_out.max(1) as f32;
+                    if bright || frac < 0.25 {
+                        crate::ui::ACCENT_BRIGHT()
+                    } else if frac < 0.65 {
+                        crate::ui::ACCENT()
+                    } else {
+                        crate::ui::ACCENT_DEEP()
+                    }
+                }
+            };
             let mut spans = Vec::new();
             let mut run = String::new();
-            let mut run_bright = s.starts_with('▀');
+            let mut run_bright = matches!(s.chars().next(), Some('▀' | '▔'));
             for ch in s.chars() {
-                let bright = ch == '▀';
+                let bright = matches!(ch, '▀' | '▔');
                 if bright != run_bright && !run.is_empty() {
                     spans.push(Span::styled(
                         std::mem::take(&mut run),
-                        Style::new().fg(if run_bright {
-                            crate::ui::ACCENT_BRIGHT()
-                        } else {
-                            crate::ui::ACCENT_DEEP()
-                        }),
+                        Style::new().fg(color(run_bright)),
                     ));
                     run_bright = bright;
                 }
                 run.push(ch);
             }
             if !run.is_empty() {
-                spans.push(Span::styled(
-                    run,
-                    Style::new().fg(if run_bright {
-                        crate::ui::ACCENT_BRIGHT()
-                    } else {
-                        crate::ui::ACCENT_DEEP()
-                    }),
-                ));
+                spans.push(Span::styled(run, Style::new().fg(color(run_bright))));
             }
             Line::from(spans)
         })

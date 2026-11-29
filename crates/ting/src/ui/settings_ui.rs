@@ -26,6 +26,7 @@ pub enum Row {
     Contrast,
     ReducedMotion,
     AsciiArt,
+    Gradient,
     PillCorner,
     Presence,
 }
@@ -45,6 +46,7 @@ pub const ROWS: &[Row] = &[
     Row::Contrast,
     Row::ReducedMotion,
     Row::AsciiArt,
+    Row::Gradient,
     Row::PillCorner,
     Row::Presence,
 ];
@@ -66,6 +68,7 @@ impl Row {
             Row::Contrast => "Theme: contrast",
             Row::ReducedMotion => "Reduced motion",
             Row::AsciiArt => "ASCII-only art",
+            Row::Gradient => "Gradient fill",
             Row::PillCorner => "Pill corner",
             Row::Presence => "Presence URL",
         }
@@ -185,7 +188,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 Style::new().fg(Color::Gray),
             ))),
             Row::VizStyle => lines.push(Line::from(Span::styled(
-                format!("    {}  (← → cycles: filled / bars / mirrored / wave)", app.settings.viz_style),
+                format!(
+                    "    {}  (← → cycles: filled / bars / mirrored / wave)",
+                    app.settings.viz_style
+                ),
                 Style::new().fg(Color::Gray),
             ))),
             Row::CoverArt => lines.push(Line::from(Span::styled(
@@ -196,15 +202,39 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 Style::new().fg(Color::Gray),
             ))),
             Row::Contrast => lines.push(Line::from(Span::styled(
-                format!("    {}  (← → applies the high-contrast palette)", crate::ui::THEME.read().name),
+                format!(
+                    "    {}  (← → applies the high-contrast palette)",
+                    crate::ui::THEME.read().name
+                ),
                 Style::new().fg(Color::Gray),
             ))),
             Row::ReducedMotion => lines.push(Line::from(Span::styled(
-                format!("    {}  (← → toggles animation)", if app.settings.reduced_motion { "on" } else { "off" }),
+                format!(
+                    "    {}  (← → toggles animation)",
+                    if app.settings.reduced_motion {
+                        "on"
+                    } else {
+                        "off"
+                    }
+                ),
                 Style::new().fg(Color::Gray),
             ))),
             Row::AsciiArt => lines.push(Line::from(Span::styled(
-                format!("    {}  (← → toggles plain-character art)", if app.settings.ascii_art { "on" } else { "off" }),
+                format!(
+                    "    {}  (← → toggles plain-character art)",
+                    if app.settings.ascii_art { "on" } else { "off" }
+                ),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::Gradient => lines.push(Line::from(Span::styled(
+                format!(
+                    "    {}  (← → blends the spectrum from dark to light)",
+                    if app.settings.viz_gradient {
+                        "on"
+                    } else {
+                        "off"
+                    }
+                ),
                 Style::new().fg(Color::Gray),
             ))),
             Row::Presence => lines.push(Line::from(Span::styled(

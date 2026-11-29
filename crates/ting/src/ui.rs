@@ -1075,17 +1075,22 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     app.tab = Tab::Lyrics;
                     app.view = View::Player;
                     crate::ui::player::spawn_lyrics_fetch(
-                        app, &track.title, &track.artist, &track.id,
+                        app,
+                        &track.title,
+                        &track.artist,
+                        &track.id,
                     );
                     app.toast = Some((
                         "Looking for lyrics again — one moment".into(),
                         std::time::Instant::now(),
                     ));
                 }
-                None => app.toast = Some((
-                    "Start a song first, then press l for lyrics".into(),
-                    std::time::Instant::now(),
-                )),
+                None => {
+                    app.toast = Some((
+                        "Start a song first, then press l for lyrics".into(),
+                        std::time::Instant::now(),
+                    ))
+                }
             }
         }
         KeyCode::Char('f') | KeyCode::Char('F') => {
@@ -1948,6 +1953,7 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
                 }
                 Row::ReducedMotion => app.settings.reduced_motion = !app.settings.reduced_motion,
                 Row::AsciiArt => app.settings.ascii_art = !app.settings.ascii_art,
+                Row::Gradient => app.settings.viz_gradient = !app.settings.viz_gradient,
                 Row::CoverArt => app.settings.show_art = !app.settings.show_art,
                 Row::Presence => {
                     // Toggle off with ←; A opens the prompt to set it.

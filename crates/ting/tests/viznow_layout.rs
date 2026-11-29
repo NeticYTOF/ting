@@ -232,8 +232,10 @@ async fn empty_visualizer_has_a_warm_hint() {
     let mut app = viz_app();
     app.audio_status = tokio::sync::watch::channel(ting::audio::AudioStatus::default()).1;
     let rows = rows_at(140, 40, &mut app);
-    let joined = rows.join("
-");
+    let joined = rows.join(
+        "
+",
+    );
     assert!(
         joined.contains("nothing playing yet") && joined.contains("press /"),
         "empty state teaches the next step"
@@ -251,8 +253,10 @@ async fn all_visualizer_styles_fit_at_every_size() {
                 let n = row.trim_end().chars().count();
                 assert!(n <= w as usize, "{style} {w}x{h} row {i} overflows: {n}");
             }
-            let joined = rows.join("
-");
+            let joined = rows.join(
+                "
+",
+            );
             assert!(joined.contains("Now Playing"), "{style} keeps chrome");
         }
     }
@@ -273,11 +277,67 @@ async fn progress_shows_remaining_and_fits_everywhere() {
     for (w, h) in [(80u16, 24u16), (120, 30), (140, 40), (200, 50)] {
         let mut app = viz_app();
         let rows = rows_at(w, h, &mut app);
-        let joined = rows.join("
-");
+        let joined = rows.join(
+            "
+",
+        );
         assert!(joined.contains("-2:51"), "remaining at {w}x{h}");
         for row in &rows {
-            assert!(row.trim_end().chars().count() <= w as usize, "overflow at {w}x{h}");
+            assert!(
+                row.trim_end().chars().count() <= w as usize,
+                "overflow at {w}x{h}"
+            );
         }
     }
+}
+
+#[tokio::test]
+async fn peak_caps_fall_slower_than_the_fill() {
+    let mut loud = viz_app();
+    let mut st = loud.audio_status.borrow().clone();
+    st.spectrum[0] = 1.0;
+    loud.audio_status = tokio::sync::watch::channel(st.clone()).1;
+    for _ in 0..4 {
+        let _ = rows_at(140, 40, &mut loud); // loud frames lift levels and peaks
+    }
+    let peak_before = loud.viz_peaks.get(0).copied().unwrap_or(0.0);
+
+    let mut quiet = loud;
+    quiet.audio_status = tokio::sync::watch::channel(ting::audio::AudioStatus::default()).1;
+    let rows = rows_at(140, 40, &mut quiet);
+    let level_after = quiet.viz_levels[0];
+    let peak_after = quiet.viz_peaks[0];
+    assert!(
+        peak_before > 0.4,
+        "a loud band raises its peak: {peak_before}"
+    );
+    assert!(
+        peak_after > level_after,
+        "gravity leaves a falling cap above the fill: peak {peak_after:.2}, level {level_after:.2}"
+    );
+    assert!(
+        rows.join("\n").contains('▔'),
+        "the cap is drawn as its own glyph"
+    );
+}
+
+#[tokio::test]
+async fn gradient_fill_fits_everywhere() {
+    for (w, h) in [(80u16, 24u16), (120, 30), (140, 40), (200, 50)] {
+        let mut app = viz_app();
+        app.settings.viz_gradient = true;
+        let rows = rows_at(w, h, &mut app);
+        for row in &rows {
+            assert!(
+                row.trim_end().chars().count() <= w as usize,
+                "gradient overflow {w}x{h}"
+            );
+        }
+    }
+    let mut s = ting_core::Settings::default();
+    assert!(!s.viz_gradient, "flat fill is the default");
+    s.viz_gradient = true;
+    let json = serde_json::to_string(&s).unwrap();
+    let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
+    assert!(back.viz_gradient, "gradient choice persists");
 }
