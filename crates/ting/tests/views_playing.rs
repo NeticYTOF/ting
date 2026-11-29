@@ -564,6 +564,15 @@ async fn streaming_has_its_own_frame_at_all_sizes() {
         vis.view = ting::app::View::Visualizers;
         vis.audio_status = tokio::sync::watch::channel(Default::default()).1;
         let vis_rows = vec_for(w, h, &mut vis).await;
+        let vis_text = vis_rows.join("\n");
+        assert!(
+            vis_text.contains("VISUALIZERS") && vis_text.contains("SPECTRUM"),
+            "{w}x{h} visualizers screen missing: {vis_text:?}"
+        );
+        assert!(
+            !vis_text.contains("Now Playing · Lyrics · Queue"),
+            "{w}x{h} visualizers still shows the player frame"
+        );
 
         let mut stream = test_app();
         stream.view = ting::app::View::Streaming;

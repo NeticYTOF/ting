@@ -233,7 +233,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     match app.view {
         View::Splash => splash::draw(f, app),
         View::Player => player::draw(f, app),
-        View::Visualizers => viznow::draw(f, app),
+        View::Visualizers => splash::draw_visualizers(f, app),
         View::Streaming => splash::draw_streaming(f, app),
         View::Settings => settings_ui::draw(f, app),
         View::ArtistDetail => detail::draw(f, app),
