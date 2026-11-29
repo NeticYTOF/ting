@@ -714,16 +714,29 @@ async fn search_shows_a_result_count_and_whole_hint() {
 }
 
 #[tokio::test]
-async fn settings_footer_shows_position_and_more_below() {
+async fn settings_screen_is_grouped_and_decluttered() {
     let mut app = test_app();
     app.view = ting::app::View::Settings;
     let rows = vec_for(140, 40, &mut app).await;
     let joined = rows.join("\n");
+    for group in ["LIBRARY", "SOUND", "LOOK", "BEHAVIOUR", "ADVANCED"] {
+        assert!(joined.contains(group), "settings shows {group}");
+    }
     assert!(
-        joined.contains("1/18 settings"),
-        "settings position is shown"
+        joined.contains("↑↓ move · ←→ change · ? help · Esc back"),
+        "header keeps only the useful keys"
     );
-    assert!(joined.contains("more below"), "hidden rows are signalled");
+    assert!(
+        !joined.contains("(← → cycles)"),
+        "repeated cycling text is gone"
+    );
+
+    let non_empty: Vec<&String> = rows.iter().filter(|r| !r.trim().is_empty()).collect();
+    assert!(
+        non_empty.len() < 30,
+        "settings stay light at 140x40, got {} rows",
+        non_empty.len()
+    );
 }
 
 #[tokio::test]

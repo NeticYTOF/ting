@@ -76,248 +76,226 @@ impl Row {
             Row::Presence => "Presence URL",
         }
     }
-}
 
-pub fn draw(f: &mut Frame, app: &mut App) {
-    let area = f.area();
-    let rows = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(2),
-        Constraint::Length(2),
-        Constraint::Min(8),
-        Constraint::Length(2),
-    ])
-    .split(area);
-
-    motif::header(f, rows[0], 3, "SETTINGS");
-    motif::header_right(
-        f,
-        rows[0],
-        "↑↓ choose · ←→ change · A add · D remove · source row: ←→ pick ↑↓ quality · Esc back",
-    );
-    let mut pills = motif::pills(3);
-    pills.spans.insert(0, Span::raw(" "));
-    f.render_widget(pills, rows[1]);
-    f.render_widget(
-        motif::dotted_rule(rows[2].width as usize, "SETTINGS"),
-        rows[2],
-    );
-
-    let mut lines = Vec::new();
-    // Scroll the two-line rows so the highlighted setting is always on
-    // screen, even on short terminals.
-    let visible = (rows[3].height as usize / 2).max(1);
-    let start = app.settings_sel.saturating_sub(visible.saturating_sub(1));
-    for (i, row) in ROWS.iter().enumerate().skip(start).take(visible) {
-        let selected = i == app.settings_sel;
-        let marker = if selected { "▶ " } else { "  " };
-        let head_style = if selected {
-            Style::new()
-                .fg(Color::Black)
-                .bg(ACCENT())
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::new().fg(Color::White)
-        };
-        lines.push(Line::from(vec![
-            Span::styled(
-                marker,
-                Style::new().fg(if selected { Color::Black } else { DIM() }),
-            ),
-            Span::styled(format!("{} ", row.label()), head_style),
-        ]));
-        match row {
-            Row::MusicDirs => {
-                if app.settings.music_dirs.is_empty() {
-                    lines.push(Line::from(Span::styled(
-                        "    none yet — press A and type a folder path",
-                        Style::new().fg(DIM()),
-                    )));
-                }
-                for dir in &app.settings.music_dirs {
-                    lines.push(Line::from(vec![
-                        Span::styled("      ", Style::new()),
-                        Span::styled(
-                            dir.to_string_lossy().to_string(),
-                            Style::new().fg(Color::Gray),
-                        ),
-                        Span::styled("  (D removes the last one)", Style::new().fg(DIM())),
-                    ]));
+    pub fn value(self, app: &App) -> String {
+        match self {
+            Row::MusicDirs => app
+                .settings
+                .music_dirs
+                .last()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|| "none".into()),
+            Row::AddMusicDir => "add".into(),
+            Row::ArtCli => app
+                .settings
+                .art_cli
+                .as_ref()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|| "default".into()),
+            Row::Volume => format!("{:.0}%", app.settings.volume * 100.0),
+            Row::Crossfade => {
+                if app.settings.crossfade_secs == 0 {
+                    "off".into()
+                } else {
+                    format!("{}s", app.settings.crossfade_secs)
                 }
             }
-            Row::AddMusicDir => lines.push(Line::from(Span::styled(
-                "    press A, then type the folder path",
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::ArtCli => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}",
-                    app.settings
-                        .art_cli
-                        .as_ref()
-                        .map(|p| p.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "ting-art (default)".into())
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::Volume => lines.push(meter_line(app.settings.volume)),
-            Row::Crossfade => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}",
-                    if app.settings.crossfade_secs == 0 {
-                        "off  (← → sets 2 / 4 / 8 / off)"
-                    } else {
-                        "on  (← → cycles)"
-                    }
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::Quality => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}  (← → cycles auto / hi / balanced)",
-                    app.settings.quality
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
+            Row::Quality => app.settings.quality.clone(),
             Row::SourceQuality => {
                 let source = crate::fetch::SOURCES
                     .get(app.source_quality_sel)
                     .copied()
                     .unwrap_or("audio");
-                let quality = app
-                    .settings
+                app.settings
                     .source_qualities
                     .get(source)
-                    .map(String::as_str)
-                    .unwrap_or("auto");
-                lines.push(Line::from(Span::styled(
-                    format!("    {source}: {quality}  (← → source · ↑↓ quality)"),
-                    Style::new().fg(Color::Gray),
-                )));
+                    .cloned()
+                    .unwrap_or_else(|| "auto".into())
             }
-            Row::Eq => lines.push(Line::from(Span::styled(
-                format!("    {}  (← → cycles)", app.settings.eq),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::Theme => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}  (← → cycles presets, then album colors)",
-                    app.settings.theme
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::Visualizer => lines.push(Line::from(Span::styled(
-                format!("    {}  (← → cycles)", app.settings.visualizer),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::VizStyle => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}  (← → cycles: filled / bars / mirrored / wave)",
-                    app.settings.viz_style
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::CoverArt => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}  (← → toggles)",
-                    if app.settings.show_art { "on" } else { "off" }
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::Contrast => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}  (← → applies the high-contrast palette)",
-                    crate::ui::THEME.read().name
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::ReducedMotion => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}  (← → toggles animation)",
-                    if app.settings.reduced_motion {
-                        "on"
-                    } else {
-                        "off"
-                    }
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::AsciiArt => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}  (← → toggles plain-character art)",
-                    if app.settings.ascii_art { "on" } else { "off" }
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::Gradient => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}  (← → blends the spectrum from dark to light)",
-                    if app.settings.viz_gradient {
-                        "on"
-                    } else {
-                        "off"
-                    }
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::Presence => lines.push(Line::from(Span::styled(
-                format!(
-                    "    {}",
-                    app.settings
-                        .presence_url
-                        .as_deref()
-                        .unwrap_or("off  (A sets the URL)")
-                ),
-                Style::new().fg(Color::Gray),
-            ))),
-            Row::PillCorner => lines.push(Line::from(Span::styled(
-                format!("    {}  (← → cycles)", app.settings.pill.corner),
-                Style::new().fg(Color::Gray),
-            ))),
+            Row::Eq => app.settings.eq.clone(),
+            Row::Theme => app.settings.theme.clone(),
+            Row::Visualizer => app.settings.visualizer.clone(),
+            Row::VizStyle => app.settings.viz_style.clone(),
+            Row::CoverArt => bool_text(app.settings.show_art),
+            Row::Contrast => crate::ui::THEME.read().name.to_string(),
+            Row::ReducedMotion => bool_text(app.settings.reduced_motion),
+            Row::AsciiArt => bool_text(app.settings.ascii_art),
+            Row::Gradient => bool_text(app.settings.viz_gradient),
+            Row::PillCorner => app.settings.pill.corner.clone(),
+            Row::Presence => app
+                .settings
+                .presence_url
+                .clone()
+                .unwrap_or_else(|| "off".into()),
         }
     }
-    let block = Block::new()
-        .borders(Borders::NONE)
-        .style(Style::new().bg(crate::ui::BG()));
-    f.render_widget(Paragraph::new(lines).block(block), rows[3]);
-    let more = if start + visible < ROWS.len() {
-        "  · more below"
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Row::MusicDirs => "The folder where your music lives. A adds another one.",
+            Row::AddMusicDir => "Press A to add another folder.",
+            Row::ArtCli => "The tool that fetches cover art and palettes.",
+            Row::Volume => "Left and right lower or raise the volume.",
+            Row::Crossfade => "How songs blend into each other.",
+            Row::Quality => "Enter runs the fetch tool for this setting.",
+            Row::SourceQuality => "Left and right move between source kinds.",
+            Row::Eq => "Change the sound balance.",
+            Row::Theme => "The color palette for the app.",
+            Row::Visualizer => "The visualizer family.",
+            Row::VizStyle => "The full-screen visualizer style.",
+            Row::CoverArt => "Show album art when available.",
+            Row::Contrast => "Move to a vivid palette from cover art.",
+            Row::ReducedMotion => "Turn off animation if motion bothers you.",
+            Row::AsciiArt => "Use plain characters instead of art.",
+            Row::Gradient => "Blend the visualizer from sky to violet.",
+            Row::PillCorner => "The corner the compact little player parks in.",
+            Row::Presence => "Set a URL that tracks listening activity.",
+        }
+    }
+}
+
+fn bool_text(on: bool) -> String {
+    if on {
+        "on".into()
     } else {
-        ""
-    };
-    let note = if rows[4].width >= 60 {
-        format!(
-            "Every change saves instantly.  {}/{} settings{more}",
-            app.settings_sel + 1,
-            ROWS.len()
-        )
-    } else {
-        format!("{}/{} settings", app.settings_sel + 1, ROWS.len())
-    };
+        "off".into()
+    }
+}
+
+pub fn draw(f: &mut Frame, app: &mut App) {
+    let area = f.area();
+    let rows = Layout::vertical([
+        Constraint::Length(1), // header
+        Constraint::Length(1), // key hints
+        Constraint::Length(1), // dotted rule
+        Constraint::Min(8),    // settings
+        Constraint::Length(1), // selected hint
+    ])
+    .split(area);
+
+    motif::header(f, rows[0], 3, "SETTINGS");
+    motif::header_right(f, rows[0], "↑↓ move · ←→ change · ? help · Esc back");
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(note, Style::new().fg(DIM())))),
+        motif::dotted_rule(rows[2].width as usize, "SETTINGS"),
+        rows[2],
+    );
+
+    const GROUPS: &[(&str, &[Row])] = &[
+        ("LIBRARY", &[Row::MusicDirs, Row::AddMusicDir, Row::ArtCli]),
+        (
+            "SOUND",
+            &[
+                Row::Volume,
+                Row::Crossfade,
+                Row::Quality,
+                Row::SourceQuality,
+                Row::Eq,
+            ],
+        ),
+        (
+            "LOOK",
+            &[
+                Row::Theme,
+                Row::Contrast,
+                Row::Visualizer,
+                Row::VizStyle,
+                Row::CoverArt,
+                Row::AsciiArt,
+                Row::Gradient,
+            ],
+        ),
+        ("BEHAVIOUR", &[Row::ReducedMotion, Row::PillCorner]),
+        ("ADVANCED", &[Row::Presence]),
+    ];
+
+    let selected = ROWS.get(app.settings_sel).copied().unwrap_or(Row::Volume);
+    let mut flat: Vec<(Option<usize>, Line)> = Vec::new();
+    let mut idx = 0;
+    for (group_name, group_rows) in GROUPS {
+        flat.push((
+            None,
+            Line::from(Span::styled(
+                format!("  {group_name}"),
+                Style::new()
+                    .fg(ACCENT())
+                    .add_modifier(Modifier::BOLD)
+                    .bg(crate::ui::BG()),
+            )),
+        ));
+        for row in group_rows.iter() {
+            let sel = idx == app.settings_sel;
+            let label = row.label();
+            let value = row.value(app);
+            let label_w = label.chars().count();
+            let dot_n = 24usize.saturating_sub(label_w).max(3);
+            let style = if sel {
+                Style::new()
+                    .fg(Color::Black)
+                    .bg(ACCENT())
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::new().fg(Color::White).bg(crate::ui::BG())
+            };
+            flat.push((
+                Some(idx),
+                Line::from(vec![
+                    Span::styled(
+                        if sel { "▶ " } else { "  " },
+                        Style::new()
+                            .fg(if sel { Color::Black } else { DIM() })
+                            .bg(if sel { ACCENT() } else { crate::ui::BG() }),
+                    ),
+                    Span::styled(
+                        format!("{label} "),
+                        Style::new()
+                            .fg(if sel { Color::Black } else { Color::White })
+                            .bg(if sel { ACCENT() } else { crate::ui::BG() }),
+                    ),
+                    Span::styled(
+                        ".".repeat(dot_n),
+                        Style::new()
+                            .fg(if sel { Color::Black } else { DIM() })
+                            .bg(if sel { ACCENT() } else { crate::ui::BG() }),
+                    ),
+                    Span::styled(format!(" {value}"), style),
+                ]),
+            ));
+            idx += 1;
+        }
+        flat.push((
+            None,
+            Line::from(Span::styled("", Style::new().bg(crate::ui::BG()))),
+        ));
+    }
+
+    let visible = rows[3].height as usize;
+    let sel_pos = flat
+        .iter()
+        .position(|(i, _)| *i == Some(app.settings_sel))
+        .unwrap_or(0);
+    let start = sel_pos.saturating_add(1).saturating_sub(visible);
+    let end = (start + visible).min(flat.len());
+    let lines: Vec<Line> = flat
+        .iter()
+        .take(end)
+        .skip(start)
+        .map(|(_, line)| line.clone())
+        .collect();
+    let mut block = Block::new();
+    block = block.style(Style::new().bg(crate::ui::BG()));
+    f.render_widget(Paragraph::new(lines).block(block), rows[3]);
+
+    let hint = selected.hint();
+    let note_line = format!(" {hint}");
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(note_line, Style::new().fg(DIM()))))
+            .style(Style::new().bg(crate::ui::BG())),
         rows[4],
     );
     if app.settings_prompt.is_some() {
         draw_prompt(f, app);
     }
     let _ = Clear;
-}
-
-fn meter_line(volume: f32) -> Line<'static> {
-    let segs = ((volume * 12.0).ceil() as usize).min(12);
-    let mut m = String::from("    [");
-    for i in 0..12 {
-        m.push(if i < segs { '▪' } else { '⋅' });
-    }
-    m.push(']');
-    Line::from(vec![
-        Span::styled(m, Style::new().fg(ACCENT())),
-        Span::styled(
-            format!("  {:>3}%", (volume * 100.0) as u32),
-            Style::new().fg(DIM()),
-        ),
-    ])
 }
 
 fn draw_prompt(f: &mut Frame, app: &App) {
