@@ -5,8 +5,8 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 
 ## Unreleased
 
-- Failed fetches now give plain, kind messages without dumping raw links or
-  tool diagnostics, both in toasts and the search overlay.
+- README accuracy pass: theme count, progress line and tag-edit keys now match
+  the running app.
 - Empty artist/album detail pages now explain how to go back.
 - Empty Discover sections explain how to fill them; seek/volume feedback
   verified at 80×24 and 120×40, with a bogus 0× speed indicator fixed.

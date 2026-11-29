@@ -24,12 +24,12 @@ t i n g                                          Now Playing · Lyrics · Queue
                             ████████████████████████
                             ████████████████████████  ▮▮▮▯▯▯
                                                        100%
- 0:14 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3:05
+ 0:14 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -2:51 3:05
 ←→ view  / search  space play  n/b skip  ...  q quit
 ```
 
 The sidebar hides below 90 columns so the spectrum always has room. Themes:
-seven presets plus **album**, which derives accent, background tint, and
+eight presets plus **album**, which derives accent, background tint, and
 visualizer colors from the current cover art, eases over ~500 ms, and enforces
 a 4.5:1 contrast floor. `T` cycles; settings (`o`) has Theme, Visualizer style,
 and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
@@ -92,7 +92,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `N` | create a playlist |
 | `P` | add the selected (or playing) track to a playlist |
 | `U` | undo the last playlist deletion |
-| playlist chooser: `R` / `D` / `X` | rename / delete / export the highlighted playlist as m3u |
+| `Ctrl-E` / `Ctrl-Z` | edit title/artist tags safely / undo the last tag edit |
 | `J` / `K` | move the selected queue row (Queue tab) |
 | `x` | remove the selected queue row (Queue tab) |
 | `C` | clear the queue (Queue tab) |

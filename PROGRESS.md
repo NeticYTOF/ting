@@ -116,6 +116,10 @@
   10k-track perf notes above.
 - On Windows use `CARGO_BUILD_JOBS=1` (or 2) when linking many test binaries;
   full parallel jobs can exhaust the OS paging file.
+- Final end-to-end pass: `cargo build --release` succeeds, `cargo test --workspace`
+  green, the release binary runs (`--version` → 0.2.0, `--help` shows the
+  catchline), WSL Ubuntu 24.04 reports 22 green suites and a clean clippy
+  run, and README keys/themes/progress details match the app.
 
 - Lyrics: ratata-first lookup, disk cache and a refetch key (`l`).
 
@@ -127,6 +131,13 @@ cycle and pill. Rough edges found and fixed:
 - Search overlay documents that a pasted link becomes a fetch request.
 - Lyrics misses name the refetch key instead of leaving a dead end.
 - Themed hints and help list every added key (verified by render tests).
+
+## Done
+Final verified code commit: `8824e7c`. The player is polished and complete
+for the brief: audio engine, library cache, all views, themes, lyrics,
+visualizers, playlists, sleep/speed, mouse and keyboard control, Linux parity,
+friendly copy and docs all pass the end-to-end checks above. Known optional
+follow-ups are listed under Next; none block shipping.
 
 ## Next
 - Real waveform visualizer from ring-buffer samples (currently band-derived).
