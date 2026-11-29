@@ -125,7 +125,7 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
 }
 
 pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
-    let area = overlay_rect(f.area(), 64.min(f.area().width), 20);
+    let area = overlay_rect(f.area(), 72.min(f.area().width), 14);
     // One combined row set across everything ting knows: tracks, playlists,
     // and commands. Each row knows what it is so Enter does the right thing.
     #[derive(Clone)]
@@ -181,7 +181,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         .collect();
     let commands: Vec<String> = ACTIONS.iter().map(|a| a.to_string()).collect();
 
-    let budget = area.height as usize - 5;
+    let budget = area.height as usize - 6;
     let take_tracks = budget;
     let track_hits = fuzzy_filter(
         &app.search_query,
@@ -253,14 +253,24 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         })
         .collect();
 
-    let mut lines = vec![Line::from(vec![
-        Span::styled(" / ", Style::new().fg(ACCENT())),
-        Span::styled(
-            app.search_query.clone(),
-            Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("▏", Style::new().fg(ACCENT())),
-    ])];
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled(" / ", Style::new().fg(ACCENT())),
+            Span::styled(
+                app.search_query.clone(),
+                Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("▏", Style::new().fg(ACCENT())),
+        ]),
+        Line::from(Span::styled(
+            format!(
+                " {} result{}",
+                rows.len(),
+                if rows.len() == 1 { "" } else { "s" }
+            ),
+            Style::new().fg(DIM()),
+        )),
+    ];
     if rows.is_empty() {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
@@ -279,7 +289,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
     for (i, hit) in rows.iter().enumerate() {
         app.search_rects.push(ratatui::layout::Rect::new(
             area.x + 1,
-            area.y + 2 + i as u16,
+            area.y + 3 + i as u16,
             area.width.saturating_sub(2),
             1,
         ));
@@ -349,7 +359,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         lines.push(Line::from(Span::styled(note, Style::new().fg(DIM()))));
     }
     lines.push(Line::from(Span::styled(
-        " ↑↓ choose · ENTER plays/opens · paste a link + ENTER fetches · Esc close",
+        " ↑↓ choose · ENTER open · paste link + ENTER fetch · Esc close",
         Style::new().fg(DIM()),
     )));
     let block = Block::new()

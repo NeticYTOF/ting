@@ -691,3 +691,24 @@ async fn palette_marks_the_selected_command_and_counts_results() {
         "the selected row has a clear marker"
     );
 }
+
+#[tokio::test]
+async fn search_shows_a_result_count_and_whole_hint() {
+    let mut app = test_app();
+    app.search_open = true;
+    app.search_query = "Mid".to_string();
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(joined.contains("Search"), "search box title");
+    assert!(joined.contains("results"), "result count shown");
+    assert!(
+        joined.contains("paste link + ENTER fetch · Esc close"),
+        "the whole footer hint fits, got: {joined:?}"
+    );
+    for row in &rows {
+        assert!(
+            row.trim_end().chars().count() <= 140,
+            "row exceeds terminal width: {row:?}"
+        );
+    }
+}
