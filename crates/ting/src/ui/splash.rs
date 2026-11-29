@@ -317,12 +317,20 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
     // Small terminals drop the disc; roomy ones show a centred, sampled disc.
     let roomy = area.width >= 40 && right.height >= 12;
     let gap = if roomy { 1 } else { 0 };
-    let disc_rows = if roomy {
-        (right.height.saturating_sub(title_rows + gap + 1)).min(disc.len() as u16)
+    // At 100x30 the caption used to touch both the wordmark and the tab
+    // strip. Reserve one row on each side when vertical space is tight.
+    let caption_gap = if f.area().width < 110 && f.area().height < 32 {
+        1u16
     } else {
         0
     };
-    let total_h = disc_rows + gap + title_rows + 1;
+    let caption_h = 1 + caption_gap;
+    let disc_rows = if roomy {
+        (right.height.saturating_sub(title_rows + gap + caption_h)).min(disc.len() as u16)
+    } else {
+        0
+    };
+    let total_h = disc_rows + gap + title_rows + caption_h;
     let start_y = right.y + (right.height.saturating_sub(total_h)) / 2;
 
     if disc_rows > 0 {
@@ -368,7 +376,7 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
         title_area,
     );
 
-    let catch_y = title_y + title_rows;
+    let catch_y = title_y + title_rows + caption_gap;
     if catch_y < right.bottom() {
         let catch_area = Rect {
             x: right.x,
