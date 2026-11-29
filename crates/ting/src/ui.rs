@@ -303,22 +303,47 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
             ],
         ),
     };
-    let w = 60.min(f.area().width.saturating_sub(2));
-    let h = 10.min(f.area().height.saturating_sub(2));
-    let area = center_rect(f.area(), w, h);
+    // On small screens the box moves into the free upper-left area so it
+    // never covers the centred disc or wordmark; larger screens keep the
+    // roomy centred composition.
+    let compact = f.area().width < 100 || f.area().height < 28;
+    let (w, h, area) = if compact {
+        (
+            24.min(f.area().width.saturating_sub(2)),
+            6,
+            Rect::new(
+                f.area().x + 1,
+                f.area().y + 4,
+                24.min(f.area().width.saturating_sub(2)),
+                6,
+            ),
+        )
+    } else {
+        let w = 60.min(f.area().width.saturating_sub(2));
+        let h = 10.min(f.area().height.saturating_sub(2));
+        let area = center_rect(f.area(), w, h);
+        (w, h, area)
+    };
+    let hint = if compact {
+        "ENTER next · Esc skip"
+    } else {
+        "ENTER next  ·  Esc skip  ·  fades away on its own"
+    };
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(ACCENT()))
         .title(format!(" A quick tour · {}/4 ", step + 1))
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    let mut lines = vec![
-        Line::from(Span::styled(
-            title,
-            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-        )),
-        Line::from(""),
-    ];
+    let compact_body: &[&str] = &["Enter plays · ? shows keys"];
+    let body = if compact { compact_body } else { body };
+    let mut lines = vec![Line::from(Span::styled(
+        title,
+        Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+    ))];
+    if !compact {
+        lines.push(Line::from(""));
+    }
     for row in body {
         lines.push(Line::from(Span::styled(
             *row,
@@ -326,10 +351,9 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
         )));
     }
     lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        "ENTER next  ·  Esc skip  ·  fades away on its own",
-        Style::new().fg(DIM()),
-    )));
+    lines.push(Line::from(Span::styled(hint, Style::new().fg(DIM()))));
+    debug_assert_eq!(area.width, w);
+    debug_assert_eq!(area.height, h);
     f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }

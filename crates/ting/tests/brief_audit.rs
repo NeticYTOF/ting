@@ -565,3 +565,19 @@ async fn splash_tagline_is_centered_in_the_rendered_frame() {
         );
     }
 }
+
+#[tokio::test]
+async fn dump_splash_and_tour_frames() {
+    for (w, h) in [(80u16, 24u16), (100, 30), (120, 34), (120, 40), (140, 40)] {
+        for (name, tour) in [("splash", false), ("tour", true)] {
+            let mut app = test_app();
+            app.view = ting::app::View::Splash;
+            if tour {
+                app.tour_step = Some(0);
+            }
+            let text = rows_at(w, h, &mut app).join("\n");
+            let path = std::env::temp_dir().join(format!("ting-ref-{name}-{w}x{h}.txt"));
+            let _ = std::fs::write(path, text);
+        }
+    }
+}

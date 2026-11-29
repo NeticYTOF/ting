@@ -578,3 +578,32 @@ async fn tour_box_hides_splash_art_behind_it() {
         );
     }
 }
+
+#[tokio::test]
+async fn tour_box_keeps_the_wordmark_untouched() {
+    for (w, h) in [(80u16, 24u16), (120, 34)] {
+        let mut plain = test_app();
+        plain.view = ting::app::View::Splash;
+        let plain_rows = vec_for(w, h, &mut plain).await;
+
+        let mut tour = test_app();
+        tour.view = ting::app::View::Splash;
+        tour.tour_step = Some(0);
+        let tour_rows = vec_for(w, h, &mut tour).await;
+
+        for expected in ting::ui::splash::wordmark_rows() {
+            let needle = expected.trim();
+            let plain_idx = plain_rows
+                .iter()
+                .position(|r| r.contains(needle))
+                .unwrap_or_else(|| panic!("{w}x{h} plain frame misses {needle:?}"));
+            let Some(row) = tour_rows.get(plain_idx) else {
+                panic!("{w}x{h} lost wordmark row {plain_idx}");
+            };
+            assert!(
+                row.contains(needle),
+                "{w}x{h} tour altered wordmark row {plain_idx}: {row:?}"
+            );
+        }
+    }
+}
