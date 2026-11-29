@@ -1914,6 +1914,17 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
                     };
                     app.settings.viz_style = styles[idx].to_string();
                 }
+                Row::Contrast => {
+                    if forward {
+                        crate::ui::apply_theme("contrast");
+                        app.settings.theme = "contrast".to_string();
+                    } else {
+                        crate::ui::apply_theme("midnight");
+                        app.settings.theme = "midnight".to_string();
+                    }
+                }
+                Row::ReducedMotion => app.settings.reduced_motion = !app.settings.reduced_motion,
+                Row::AsciiArt => app.settings.ascii_art = !app.settings.ascii_art,
                 Row::CoverArt => app.settings.show_art = !app.settings.show_art,
                 Row::Presence => {
                     // Toggle off with ←; A opens the prompt to set it.

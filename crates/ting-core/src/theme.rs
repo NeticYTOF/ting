@@ -16,6 +16,13 @@ pub struct Theme {
 
 pub const THEMES: &[Theme] = &[
     Theme {
+        name: "contrast",
+        accent: (255, 231, 76),
+        dim: (168, 176, 190),
+        bg: (0, 0, 0),
+    },
+
+    Theme {
         name: "midnight",
         accent: (122, 162, 247),
         dim: (96, 104, 128),

@@ -38,6 +38,12 @@ pub struct Settings {
     /// The first-run tour only shows until it has been completed once.
     #[serde(default)]
     pub tour_seen: bool,
+    /// Freeze visualizer easing and pulse animations.
+    #[serde(default)]
+    pub reduced_motion: bool,
+    /// Use plain ASCII cover art on limited terminals.
+    #[serde(default)]
+    pub ascii_art: bool,
 }
 
 fn default_true() -> bool {
@@ -106,6 +112,8 @@ impl Default for Settings {
             presence_url: None,
             show_art: true,
             tour_seen: false,
+            reduced_motion: false,
+            ascii_art: false,
         }
     }
 }

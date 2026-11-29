@@ -10,6 +10,7 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 - Library: folder watch, duplicate-safe scans and reversible tag editing.
 - Lyrics: manual sync offset with Ctrl-[ / Ctrl-] while the Lyrics tab is open.
 - Discover view: recently added, most played and rediscover from local stats.
+- Accessibility: high-contrast theme, reduced motion and ASCII-only art.
 - Warmer toast copy across queue, EQ and visualizer changes.
 
 ## 0.2.0

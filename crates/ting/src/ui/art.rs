@@ -119,6 +119,17 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         );
         return;
     }
+    if app.settings.ascii_art {
+        // Limited terminals: plain characters only, no escapes or block art.
+        let art: Vec<Line> = (0..inner.height.min(6))
+            .map(|_| Line::from(Span::styled("+-------+", Style::new().fg(DIM()))))
+            .collect();
+        f.render_widget(
+            Paragraph::new(art).style(Style::new().bg(crate::ui::BG())),
+            inner,
+        );
+        return;
+    }
     let art: Vec<Line> = lines
         .iter()
         .take(inner.height as usize)

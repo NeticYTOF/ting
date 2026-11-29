@@ -332,3 +332,30 @@ async fn discover_view_fits_and_shows_all_three_sections() {
         }
     }
 }
+
+#[test]
+fn accessibility_settings_roundtrip() {
+    let mut s = ting_core::Settings::default();
+    assert!(!s.reduced_motion && !s.ascii_art);
+    s.reduced_motion = true;
+    s.ascii_art = true;
+    let json = serde_json::to_string(&s).unwrap();
+    let back: ting_core::Settings = serde_json::from_str(&json).unwrap();
+    assert!(back.reduced_motion && back.ascii_art);
+    assert!(ting_core::theme_by_name("contrast").is_some(), "high-contrast theme exists");
+}
+
+#[tokio::test]
+async fn ascii_art_and_contrast_theme_render() {
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.settings.ascii_art = true;
+        app.settings.reduced_motion = true;
+        ting::ui::apply_theme("contrast");
+        let rows = rows_at(w, h, &mut app);
+        for row in &rows {
+            assert!(row.trim_end().chars().count() <= w as usize, "a11y overflow {w}x{h}");
+        }
+    }
+    ting::ui::apply_theme("midnight");
+}

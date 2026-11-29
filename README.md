@@ -52,6 +52,8 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
   device (silent clock) so the UI never blocks.
 - **First-run tour** — four friendly steps on first launch, skippable with Esc,
   remembered afterwards, and quietly gone after twenty seconds.
+- **Accessibility** — high-contrast theme, reduced-motion setting and an
+  ASCII-only cover fallback for limited terminals, all in settings (`o`).
 - **Mini pill mode** — press `m` to collapse the whole app into a one-line black pill
   with a mini spectrum and cover glyph; park it in any corner with `,` / `.` (it
   remembers). Press `M` for a separate always-on-top desktop pill window with the

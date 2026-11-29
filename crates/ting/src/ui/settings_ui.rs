@@ -23,6 +23,9 @@ pub enum Row {
     Visualizer,
     VizStyle,
     CoverArt,
+    Contrast,
+    ReducedMotion,
+    AsciiArt,
     PillCorner,
     Presence,
 }
@@ -39,6 +42,9 @@ pub const ROWS: &[Row] = &[
     Row::Visualizer,
     Row::VizStyle,
     Row::CoverArt,
+    Row::Contrast,
+    Row::ReducedMotion,
+    Row::AsciiArt,
     Row::PillCorner,
     Row::Presence,
 ];
@@ -57,6 +63,9 @@ impl Row {
             Row::Visualizer => "Visualizer family",
             Row::VizStyle => "Full-screen style",
             Row::CoverArt => "Cover art",
+            Row::Contrast => "Theme: contrast",
+            Row::ReducedMotion => "Reduced motion",
+            Row::AsciiArt => "ASCII-only art",
             Row::PillCorner => "Pill corner",
             Row::Presence => "Presence URL",
         }
@@ -184,6 +193,18 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                     "    {}  (← → toggles)",
                     if app.settings.show_art { "on" } else { "off" }
                 ),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::Contrast => lines.push(Line::from(Span::styled(
+                format!("    {}  (← → applies the high-contrast palette)", crate::ui::THEME.read().name),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::ReducedMotion => lines.push(Line::from(Span::styled(
+                format!("    {}  (← → toggles animation)", if app.settings.reduced_motion { "on" } else { "off" }),
+                Style::new().fg(Color::Gray),
+            ))),
+            Row::AsciiArt => lines.push(Line::from(Span::styled(
+                format!("    {}  (← → toggles plain-character art)", if app.settings.ascii_art { "on" } else { "off" }),
                 Style::new().fg(Color::Gray),
             ))),
             Row::Presence => lines.push(Line::from(Span::styled(

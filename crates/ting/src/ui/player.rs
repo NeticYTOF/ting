@@ -742,7 +742,11 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f32())
         .unwrap_or(0.0);
-    let breath = ((t * std::f32::consts::TAU / 6.0).sin() + 1.0) * 0.5; // 6s sway
+    let breath = if app.settings.reduced_motion {
+        0.5
+    } else {
+        ((t * std::f32::consts::TAU / 6.0).sin() + 1.0) * 0.5
+    }; // 6s sway
     match kind {
         crate::ui::VisualizerKind::Spectrum => {
             let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
