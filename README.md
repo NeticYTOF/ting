@@ -82,6 +82,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `TAB` | switch Now Playing / Lyrics / Queue |
 | `Ctrl-[` / `Ctrl-]` | nudge lyric sync earlier / later by a second |
 | `+` / `-` | volume up / down |
+| `=` / `:` | playback speed up / down |
 | `0` | mute / unmute |
 | `c` | cycle visualizer family: spectrum / waveform / oscilloscope |
 | `V` | cycle full-screen style: filled / bars / mirrored / wave |
@@ -98,6 +99,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `C` | clear the queue (Queue tab) |
 | `L` | save the queue as a playlist (Queue tab) |
 | `>` | change sort: name / artist / newest |
+| `[` / `]` | switch Recent / Tracks / Artists |
 | `G` / `B` | filter the list to this artist / album |
 | `!` | clear all filters |
 | `g` | open this track's album |

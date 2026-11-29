@@ -17,7 +17,11 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 - Discover sections now show item counts with dotted rules.
 - Playlist prompts right-align the save mark; the tag editor clips values
   inside a label column.
-
+- Settings use one grouped row order for labels, cursor movement and hints;
+  the library header clips with an ellipsis and filters keep the highlighted
+  row. Help now lists the real `[ ]`, `>`/`G`/`B`/`!`, `=`/`:`, `+`/`-`,
+  `0`, and `E` keys, and clears the frame behind it.
+- Footer hints show only the keys that matter on the current screen.
 - README accuracy pass: theme count, progress line and tag-edit keys now match
   the running app.
 - Empty artist/album detail pages now explain how to go back.

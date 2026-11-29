@@ -5,7 +5,9 @@
      gutters, unified bar backgrounds, slow peak-hold marks; buffer-level tests.
    - Splash/help/palette/queue/search/settings/discover/playlist/tag-edit pass
      committed; smaller sizes degrade cleanly through the existing four-size suites.
-
+   - Settings use grouped one-line rows with identity-keyed hints; library sort
+     and filters keep the same source and selected track; help and footers list
+     only real, current keys; empty and error states name the recovery key.
 - Rust workspace: `ting-core` (paths, settings, library, playlists, stats, scrobbles,
   theme, eq, m3u), `ting` (TUI + engine), `ting-art` (pluggable cover-art CLI with
   `--palette`). Clippy-clean on Windows; 19 test suites green including a 10k rescan guard.
