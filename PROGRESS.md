@@ -21,6 +21,10 @@
      toasts size to content without leaking player glyphs; stats, settings,
      discover, pill and palette padding is consistent. Rendered-buffer tests
      cover 100×30, 140×40 and 180×50.
+   - Final five fix pass (2026-11-30): the tour box is centred with art
+     clearance; Streaming and Visualizers have distinct framed screens; large
+     splash art does not repeat source rows; the 100×30 tagline has a gap; the
+     search overlay clears its backdrop. Rendered-buffer tests cover all sizes.
 - Rust workspace: `ting-core` (paths, settings, library, playlists, stats, scrobbles,
   theme, eq, m3u), `ting` (TUI + engine), `ting-art` (pluggable cover-art CLI with
   `--palette`). Clippy-clean on Windows; 19 test suites green including a 10k rescan guard.

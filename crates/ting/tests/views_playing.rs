@@ -726,7 +726,7 @@ async fn tour_fits_and_centres_all_steps() {
                 .map(|(i, _)| i)
                 .collect();
             assert!(
-                art_rows.iter().all(|i| *i >= tour.bottom() as usize + 1),
+                art_rows.iter().all(|i| *i > tour.bottom() as usize),
                 "{w}x{h} step {step} tour hides art rows: {art_rows:?}, box {tour:?}"
             );
             for row in &rows {
