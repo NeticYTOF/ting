@@ -395,21 +395,24 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
         body
     };
     let body = compact_body;
-    let mut lines = vec![Line::from(Span::styled(
-        title,
-        Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-    ))];
-    if !compact {
-        lines.push(Line::from(""));
-    }
+    let pad = Span::raw(" ");
+    let mut lines = vec![Line::from(vec![
+        pad.clone(),
+        Span::styled(
+            title,
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+        ),
+    ])];
     for row in body {
-        lines.push(Line::from(Span::styled(
-            *row,
-            Style::new().fg(Color::White),
-        )));
+        lines.push(Line::from(vec![
+            pad.clone(),
+            Span::styled(*row, Style::new().fg(Color::White)),
+        ]));
     }
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(hint, Style::new().fg(DIM()))));
+    lines.push(Line::from(vec![
+        pad,
+        Span::styled(hint, Style::new().fg(Color::Gray)),
+    ]));
     debug_assert_eq!(area.width, w);
     debug_assert_eq!(area.height, h);
     f.render_widget(Clear, area);
