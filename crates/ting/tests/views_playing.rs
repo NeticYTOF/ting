@@ -415,7 +415,7 @@ async fn mouse_clicks_search_results() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     let mut app = test_app();
     app.search_open = true;
-    app.search_query = String::new();
+    app.search_query = "Mid".into();
     let _ = vec_for(120, 30, &mut app).await;
     assert!(!app.search_rects.is_empty(), "search rows recorded");
     app.search_sel = 0;
@@ -771,15 +771,25 @@ async fn search_shows_a_result_count_and_whole_hint() {
 #[tokio::test]
 async fn empty_search_shows_the_same_key_hint() {
     let mut app = test_app();
+    app.library.write().tracks.clear();
     app.search_open = true;
     assert_eq!(
         ting::ui::footer_hint(&app),
         "↑↓ choose · ENTER open · Esc close"
     );
-    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(
+        joined.contains("type a few letters"),
+        "the empty box carries its own hint, got: {joined:?}"
+    );
     assert!(
         joined.contains("↑↓ choose · ENTER open · Esc close"),
         "the empty search box explains its keys, got: {joined:?}"
+    );
+    assert!(
+        !joined.contains("[ ] switch"),
+        "search footer does not start with the switch hint, got: {joined:?}"
     );
 }
 

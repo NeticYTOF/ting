@@ -181,21 +181,42 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         .collect();
     let commands: Vec<String> = ACTIONS.iter().map(|a| a.to_string()).collect();
 
+    let empty_query = app.search_query.trim().is_empty();
     let budget = area.height as usize - 6;
     let take_tracks = budget;
-    let track_hits = fuzzy_filter(
-        &app.search_query,
-        track_labels.iter().map(|s| s.as_str()),
-        take_tracks,
-    );
-    let playlist_hits = fuzzy_filter(
-        &app.search_query,
-        playlist_labels.iter().map(|s| s.as_str()),
-        3,
-    );
-    let command_hits = fuzzy_filter(&app.search_query, commands.iter().map(|s| s.as_str()), 3);
-    let album_hits = fuzzy_filter(&app.search_query, albums.iter().map(|s| s.as_str()), 2);
-    let artist_hits = fuzzy_filter(&app.search_query, artists.iter().map(|s| s.as_str()), 2);
+    let track_hits = if empty_query {
+        Vec::new()
+    } else {
+        fuzzy_filter(
+            &app.search_query,
+            track_labels.iter().map(|s| s.as_str()),
+            take_tracks,
+        )
+    };
+    let playlist_hits = if empty_query {
+        Vec::new()
+    } else {
+        fuzzy_filter(
+            &app.search_query,
+            playlist_labels.iter().map(|s| s.as_str()),
+            3,
+        )
+    };
+    let command_hits = if empty_query {
+        Vec::new()
+    } else {
+        fuzzy_filter(&app.search_query, commands.iter().map(|s| s.as_str()), 3)
+    };
+    let album_hits = if empty_query {
+        Vec::new()
+    } else {
+        fuzzy_filter(&app.search_query, albums.iter().map(|s| s.as_str()), 2)
+    };
+    let artist_hits = if empty_query {
+        Vec::new()
+    } else {
+        fuzzy_filter(&app.search_query, artists.iter().map(|s| s.as_str()), 2)
+    };
 
     let mut rows: Vec<Hit> = Vec::new();
     for i in track_hits {
@@ -284,7 +305,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )));
         lines.push(Line::from(Span::styled(
-            crate::ui::footer_hint(app).to_string(),
+            "type a few letters · ↑↓ choose · ENTER open · Esc close",
             Style::new().fg(DIM()),
         )));
     }
