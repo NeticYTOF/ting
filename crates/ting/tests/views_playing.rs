@@ -1543,3 +1543,40 @@ async fn footer_hints_follow_the_current_screen() {
     app.show_help = true;
     assert_eq!(ting::ui::footer_hint(&app), "any key closes help");
 }
+
+#[tokio::test]
+async fn tab_cycles_player_views() {
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Tab,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_eq!(app.tab, ting::app::Tab::Lyrics, "Tab moves to Lyrics");
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Tab,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_eq!(app.tab, ting::app::Tab::Queue, "Tab moves to Queue");
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Tab,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_eq!(
+        app.tab,
+        ting::app::Tab::NowPlaying,
+        "Tab wraps back to Now Playing"
+    );
+}

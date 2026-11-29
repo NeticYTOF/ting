@@ -1085,6 +1085,20 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     }
 
     match key.code {
+        KeyCode::Tab if app.view == View::Player => {
+            app.tab = match app.tab {
+                Tab::NowPlaying => Tab::Lyrics,
+                Tab::Lyrics => Tab::Queue,
+                Tab::Queue => Tab::NowPlaying,
+            };
+        }
+        KeyCode::BackTab if app.view == View::Player => {
+            app.tab = match app.tab {
+                Tab::NowPlaying => Tab::Queue,
+                Tab::Lyrics => Tab::NowPlaying,
+                Tab::Queue => Tab::Lyrics,
+            };
+        }
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             app.should_quit = true
         }
