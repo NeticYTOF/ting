@@ -3,6 +3,7 @@
 pub mod art;
 pub mod desktop_pill;
 mod detail;
+mod discover;
 mod motif;
 pub mod overlays;
 mod pill;
@@ -195,6 +196,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         View::ArtistDetail => detail::draw(f, app),
         View::AlbumDetail => detail::draw(f, app),
         View::Stats => stats_ui::draw(f, app),
+        View::Discover => discover::draw(f, app),
     }
     if app.tag_edit.is_some() {
         draw_tag_edit(f, app);
@@ -393,6 +395,7 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
             ("o  S", "settings · stats"),
             ("T  E", "theme · equalizer"),
             ("N  P  U", "new playlist · add · undo"),
+            ("D", "discover — listen again"),
             ("q", "back / quit"),
         ]
         .iter()
@@ -479,6 +482,14 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                 ]
                 .iter()
                 .map(|(k, w)| hint(k, w)),
+            );
+        }
+        View::Discover => {
+            lines.push(section(" discover "));
+            lines.extend(
+                [("ENTER", "play the newest find"), ("Esc", "back")]
+                    .iter()
+                    .map(|(k, w)| hint(k, w)),
             );
         }
         View::Stats => {
@@ -863,6 +874,18 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 View::Player
             } else {
                 View::Stats
+            };
+        }
+        KeyCode::Enter if app.view == View::Discover => {
+            if let Some(track) = crate::ui::discover::first_track(app) {
+                crate::audio::play(app, track).await;
+            }
+        }
+        KeyCode::Char('D') => {
+            app.view = if app.view == View::Discover {
+                View::Player
+            } else {
+                View::Discover
             };
         }
         KeyCode::Char('N') => {

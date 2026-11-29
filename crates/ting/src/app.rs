@@ -15,6 +15,7 @@ pub enum View {
     AlbumDetail,
     ArtistDetail,
     Stats,
+    Discover,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

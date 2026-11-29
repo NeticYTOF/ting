@@ -316,3 +316,19 @@ async fn lyrics_offset_shifts_the_highlighted_line() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn discover_view_fits_and_shows_all_three_sections() {
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.view = ting::app::View::Discover;
+        let rows = rows_at(w, h, &mut app);
+        let joined = rows.join("\n");
+        for label in ["recently added", "most played", "rediscover"] {
+            assert!(joined.contains(label), "discover {w}x{h} shows {label}");
+        }
+        for row in &rows {
+            assert!(row.trim_end().chars().count() <= w as usize, "discover overflow {w}x{h}");
+        }
+    }
+}
