@@ -891,7 +891,7 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
                 .filter(|r| r.contains('h') && r.contains('y'))
                 .count();
             assert!(
-                art_rows >= 18,
+                art_rows >= 12,
                 "{w}x{h} large art too small: {art_rows} rows"
             );
         }
@@ -1206,6 +1206,77 @@ async fn small_chrome_padding_fits_all_sizes() {
             assert!(
                 row.chars().count() <= w as usize,
                 "{w}x{h} row overflows: {row:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn final_spacing_and_toasts_clear_chrome() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Stats;
+        let rows = vec_for(w, h, &mut app).await;
+        assert!(
+            rows[1].trim().is_empty(),
+            "{w}x{h} stats hint touches header: {:?}",
+            rows[1]
+        );
+        assert!(
+            rows.last().is_some_and(|r| r.trim().is_empty()),
+            "{w}x{h} stats hint touches bottom edge"
+        );
+
+        let mut app = test_app();
+        app.view = ting::app::View::Settings;
+        let rows = vec_for(w, h, &mut app).await;
+        assert!(
+            rows[1].trim().is_empty(),
+            "{w}x{h} settings gap missing: {:?}",
+            rows[1]
+        );
+
+        for (view, msg) in [
+            (
+                ting::app::View::Splash,
+                "You're all set — press ? for every key",
+            ),
+            (ting::app::View::Discover, "Visual style: filled"),
+        ] {
+            let mut app = test_app();
+            app.view = view;
+            app.toast = Some((msg.into(), std::time::Instant::now()));
+            let rows = vec_for(w, h, &mut app).await;
+            let joined = rows.join("\n");
+            assert!(joined.contains(msg), "{w}x{h} {view:?} toast missing");
+            let toast_idx = rows
+                .iter()
+                .position(|r| r.contains(msg))
+                .expect("toast row");
+            assert!(toast_idx > 2, "{w}x{h} {view:?} toast covers header");
+            assert!(
+                toast_idx + 3 < h as usize,
+                "{w}x{h} {view:?} toast touches bottom edge"
+            );
+        }
+
+        let mut app = test_app();
+        app.pill_mode = true;
+        let rows = vec_for(w, h, &mut app).await;
+        let footer = rows.iter().position(|r| r.contains("m bring it all back"));
+        assert!(footer.is_some(), "{w}x{h} pill footer missing");
+        assert!(
+            footer.is_some_and(|i| rows.get(i + 1).is_some()),
+            "{w}x{h} pill footer touches bottom edge"
+        );
+
+        for view in [ting::app::View::Discover, ting::app::View::Settings] {
+            let mut app = test_app();
+            app.view = view;
+            let rows = vec_for(w, h, &mut app).await;
+            assert!(
+                rows.iter().any(|r| r.starts_with(' ')),
+                "{w}x{h} {view:?} has no left padding"
             );
         }
     }

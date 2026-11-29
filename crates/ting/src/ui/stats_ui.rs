@@ -13,17 +13,21 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
     let rows = Layout::vertical([
         Constraint::Length(1), // header
+        Constraint::Length(1), // gap
         Constraint::Length(1), // rule
-        Constraint::Min(12),   // content
+        Constraint::Length(1), // gap
+        Constraint::Min(10),   // content
+        Constraint::Length(1), // gap
         Constraint::Length(1), // hint
+        Constraint::Length(1), // bottom spacing
     ])
     .split(area);
 
     motif::header(f, rows[0], app.pill_index, "LISTENING STATS");
     motif::header_right(f, rows[0], "S switch view · ? help · Esc back ");
     f.render_widget(
-        motif::dotted_rule(rows[1].width as usize, "your listens"),
-        rows[1],
+        motif::dotted_rule(rows[2].width as usize, "your listens"),
+        rows[2],
     );
 
     // ---- compute from persisted state ----
@@ -45,7 +49,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     drop(lib);
     by_title.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
 
-    let w = rows[2].width as usize;
+    let w = rows[4].width as usize;
     let top_pad = 1;
     let mut lines = Vec::new();
     for _ in 0..top_pad {
@@ -120,7 +124,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 
     f.render_widget(
         Paragraph::new(lines).style(Style::new().bg(crate::ui::BG())),
-        rows[2],
+        rows[4],
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
@@ -128,7 +132,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),
-        rows[3],
+        rows[6],
     );
 }
 

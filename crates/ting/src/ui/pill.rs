@@ -9,7 +9,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 
-pub const PILL_HEIGHT: u16 = 3;
+pub const PILL_HEIGHT: u16 = 5;
 pub const PILL_WIDTH: u16 = 64;
 
 /// Compute the pill rect for a corner name inside the full screen.
@@ -78,7 +78,8 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         ))
     };
 
-    let para = Paragraph::new(vec![row0, row1, row2]).style(Style::new().bg(Color::Black));
+    let para = Paragraph::new(vec![row0, row1, Line::from(""), row2, Line::from("")])
+        .style(Style::new().bg(Color::Black));
     f.render_widget(para, rect);
 }
 
