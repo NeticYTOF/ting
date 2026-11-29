@@ -27,6 +27,7 @@ fn viz_app() -> ting::app::App {
     let recent = vec![t1.clone(), t1.clone(), t1];
     let app = App {
         should_quit: false,
+        view_before_settings: None,
         view: View::Splash,
         tab: Tab::NowPlaying,
         settings,

@@ -1171,7 +1171,12 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.toast = Some(("Nothing to undo yet".into(), std::time::Instant::now()));
             }
         }
-        KeyCode::Char('o') => app.view = View::Settings,
+        KeyCode::Char('o') => {
+            if app.view != View::Settings {
+                app.view_before_settings = Some(app.view);
+            }
+            app.view = View::Settings;
+        }
         KeyCode::Char('q') if key.modifiers.is_empty() => {
             if app.view == View::Splash
                 || app.view == View::Visualizers
@@ -2199,7 +2204,12 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
         .copied()
         .unwrap_or(Row::Volume);
     match key.code {
-        KeyCode::Esc | KeyCode::Char('q') => app.view = View::Splash,
+        KeyCode::Esc => {
+            if let Some(previous) = app.view_before_settings.take() {
+                app.view = previous;
+            }
+        }
+        KeyCode::Char('q') => app.view = View::Splash,
         KeyCode::Up => app.settings_sel = app.settings_sel.saturating_sub(1),
         KeyCode::Down => {
             if app.settings_sel + 1 < crate::ui::settings_ui::ROWS.len() {

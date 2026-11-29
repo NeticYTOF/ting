@@ -27,6 +27,7 @@ pub enum Tab {
 
 pub struct App {
     pub should_quit: bool,
+    pub view_before_settings: Option<View>,
     pub view: View,
     pub tab: Tab,
     pub settings: Settings,
@@ -239,6 +240,7 @@ pub async fn run() -> Result<(), String> {
         &mut terminal,
         App {
             should_quit: false,
+            view_before_settings: None,
             view: View::Splash,
             tab: Tab::NowPlaying,
             settings: settings.clone(),

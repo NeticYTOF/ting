@@ -15,6 +15,7 @@ fn test_app() -> ting::app::App {
     let settings = ting_core::Settings::default();
     App {
         should_quit: false,
+        view_before_settings: None,
         view: View::Splash,
         tab: Tab::NowPlaying,
         settings,

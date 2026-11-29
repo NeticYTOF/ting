@@ -19,6 +19,7 @@ fn test_app() -> ting::app::App {
     let settings = ting_core::Settings::default();
     let app = App {
         should_quit: false,
+        view_before_settings: None,
         view: View::Player,
         tab: Tab::NowPlaying,
         settings,
@@ -1558,6 +1559,34 @@ async fn footer_hints_follow_the_current_screen() {
     let mut app = test_app();
     app.show_help = true;
     assert_eq!(ting::ui::footer_hint(&app), "any key closes help");
+}
+
+#[tokio::test]
+async fn esc_returns_settings_to_the_playing_view() {
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('o'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_eq!(app.view, ting::app::View::Settings);
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Esc,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_eq!(
+        app.view,
+        ting::app::View::Player,
+        "Esc from settings returns to the view it came from"
+    );
 }
 
 #[tokio::test]
