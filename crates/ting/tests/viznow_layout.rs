@@ -196,9 +196,9 @@ fn sidebar_hides_on_narrow_and_shows_on_wide() {
 fn spectrum_is_big_and_shaped_with_bass_peak() {
     let mut app = viz_app();
     let rows = rows_at(200, 50, &mut app);
-    // Filled columns: solid blocks must dominate the lower rows.
+    // Fret bars: two solid shaft cells per bar, with a one-column gutter.
     let solid: usize = rows.iter().map(|r| r.matches('█').count()).sum();
-    assert!(solid > 400, "big filled spectrum, got {solid} solid cells");
+    assert!(solid > 60, "big filled spectrum, got {solid} solid cells");
     // Bass-biased: the left third of the lowest spectrum row is fuller
     // than the right third.
     // The spectrum lives right of the sidebar; skip the sidebar columns.
@@ -426,4 +426,75 @@ async fn player_strip_carries_real_gradient_cells() {
         colors.len() >= 5,
         "player strip should show several heights and colours: {colors:?}"
     );
+}
+
+#[tokio::test]
+async fn fret_bars_have_gaps_one_background_and_gradient() {
+    let mut app = viz_app();
+    app.settings.viz_gradient = true;
+    let mut term = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    for _ in 0..10 {
+        term.draw(|f| ting::ui::viznow::draw(f, &mut app)).unwrap();
+    }
+    let buffer = term.backend().buffer().clone();
+    let rect = app.viz_rect.expect("visualizer area");
+    let glyph = |x: u16, y: u16| -> char { buffer[(x, y)].symbol().chars().next().unwrap_or(' ') };
+    let is_bar = |c: char| matches!(c, '█' | '▁' | '▂' | '▃' | '▄' | '▅' | '▆' | '▇' | '▔');
+    let mut visible_glyphs = std::collections::BTreeSet::new();
+    for x in rect.x..rect.right() {
+        for y in rect.y..rect.bottom() {
+            if is_bar(glyph(x, y)) {
+                visible_glyphs.insert(glyph(x, y));
+            }
+        }
+    }
+    assert!(
+        visible_glyphs
+            .iter()
+            .any(|c| matches!(c, '▁' | '▂' | '▃' | '▄' | '▅' | '▆' | '▇')),
+        "bar tops need sub-cell glyphs, got {visible_glyphs:?}"
+    );
+    assert!(
+        visible_glyphs.contains(&'▔'),
+        "peak-hold marks must be visible, got {visible_glyphs:?}"
+    );
+    let mut runs: Vec<(u16, u16)> = Vec::new();
+    for x in rect.x..rect.right() {
+        if (rect.y..rect.bottom()).any(|y| is_bar(glyph(x, y))) {
+            if let Some(last) = runs.last_mut() {
+                if x == last.1 + 1 {
+                    last.1 = x;
+                    continue;
+                }
+            }
+            runs.push((x, x));
+        }
+    }
+    assert!(runs.len() >= 20, "expected many bars, got {}", runs.len());
+    for run in runs.windows(2) {
+        let gap = run[1].0 - run[0].1;
+        assert_eq!(gap, 2, "bars must have exactly one gutter column");
+    }
+    for (start, end) in runs {
+        assert!(end - start <= 1, "bar wider than two cells: {start}..{end}");
+        let mut backgrounds = std::collections::HashSet::new();
+        let mut foregrounds = std::collections::HashSet::new();
+        for x in start..=end {
+            for y in rect.y..rect.bottom() {
+                if is_bar(glyph(x, y)) {
+                    backgrounds.insert(buffer[(x, y)].bg);
+                    foregrounds.insert(buffer[(x, y)].fg);
+                }
+            }
+        }
+        assert_eq!(
+            backgrounds.len(),
+            1,
+            "bar {start}..{end} mixes backgrounds: {backgrounds:?}"
+        );
+        assert!(
+            foregrounds.len() >= 5,
+            "bar {start}..{end} needs 5+ gradient colours, got {foregrounds:?}"
+        );
+    }
 }

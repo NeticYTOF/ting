@@ -276,6 +276,10 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         row.clear();
     }
     let style = app.settings.viz_style.as_str();
+    if style == "filled" {
+        draw_fret_bars(f, area, app, &status);
+        return;
+    }
     let fresh = app.viz_levels.len() != n_bars;
     if fresh {
         app.viz_levels.resize(n_bars, 0.0);
@@ -413,6 +417,138 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             Line::from(spans)
         })
         .collect();
+    f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
+}
+
+/// Two-cell "fret" bars: a solid shaft with a lighter right edge, a
+/// 1-column gutter, smooth eighth-block tops, and slow-falling peaks.
+fn draw_fret_bars(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    app: &mut App,
+    status: &crate::audio::AudioStatus,
+) {
+    const SHAFT: usize = 2;
+    const GUTTER: usize = 1;
+    let rows = area.height as usize;
+    let cols = area.width as usize;
+    let stride = SHAFT + GUTTER;
+    let n_bars = cols / stride;
+    if n_bars == 0 || rows < 2 {
+        return;
+    }
+    if app.viz_levels.len() != n_bars {
+        app.viz_levels.clear();
+        app.viz_levels.resize(n_bars, 0.0);
+        app.viz_peaks.clear();
+        app.viz_peaks.resize(n_bars, 0.0);
+    }
+    let t = if status.playing {
+        status.elapsed_secs as f32
+    } else {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f32())
+            .unwrap_or(0.0)
+    };
+    let living = status.now_playing.is_some();
+    for b in 0..n_bars {
+        let want = if living {
+            let idx = b * 32 / n_bars.max(1);
+            let raw = status.spectrum[idx.min(31)] * 0.5;
+            let x = b as f32 / n_bars as f32;
+            let shaped = if x < 0.08 {
+                0.72
+            } else if x < 0.24 {
+                0.72 - (x - 0.08) / 0.16 * 0.34
+            } else {
+                0.30 + 0.12 * (1.0 - x)
+            };
+            let sway = if app.settings.reduced_motion {
+                0.0
+            } else {
+                0.10 * (t * 0.9 + b as f32 * 0.31).sin() + 0.04 * (t * 0.42 + b as f32 * 0.11).cos()
+            };
+            (shaped * 0.65 + raw + sway + 0.04).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let prev = app.viz_levels[b];
+        let lvl = if app.settings.reduced_motion {
+            want
+        } else if want > prev {
+            prev + (want - prev) * 0.45
+        } else {
+            prev - (prev - want) * 0.18
+        };
+        app.viz_levels[b] = if living { lvl.max(0.06) } else { lvl };
+        let lvl = app.viz_levels[b];
+        let peak_prev = app.viz_peaks[b];
+        let peak_target = (lvl + 0.05).min(1.0);
+        app.viz_peaks[b] = if peak_target >= peak_prev {
+            peak_target
+        } else {
+            (peak_prev - 0.012).max(peak_target)
+        };
+    }
+    let blocks = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let mut lines: Vec<Line> = Vec::with_capacity(rows);
+    for r in 0..rows {
+        let from_top = rows - 1 - r;
+        let row_t = if rows > 1 {
+            r as f32 / (rows - 1) as f32
+        } else {
+            0.0
+        };
+        let shaft_color = mix_rgb(
+            ratatui::style::Color::Rgb(86, 196, 255),
+            ratatui::style::Color::Rgb(198, 104, 255),
+            row_t,
+        );
+        let edge_color = mix_rgb(
+            ratatui::style::Color::Rgb(190, 240, 255),
+            ratatui::style::Color::Rgb(236, 174, 255),
+            row_t,
+        );
+        let peak_color = ratatui::style::Color::Rgb(235, 248, 255);
+        let mut spans: Vec<Span> = Vec::with_capacity(n_bars * 2);
+        for b in 0..n_bars {
+            let lvl = app.viz_levels[b];
+            let peak = app.viz_peaks[b];
+            let scale = (rows - 1) as f32;
+            let col_h = lvl * scale;
+            let peak_h = peak * scale;
+            let full = (from_top as f32) + 1.0 <= col_h;
+            let partial = (col_h - (from_top as f32)).clamp(0.0, 1.0);
+            let is_top = (from_top as f32) < col_h && !full;
+            let peak_row = peak_h > col_h + 0.4 && from_top == (peak_h.ceil() as usize);
+            let glyph = if full {
+                '█'
+            } else if is_top {
+                let idx = (partial * 8.0).round() as usize;
+                blocks[idx.min(8)]
+            } else if peak_row {
+                '▔'
+            } else {
+                ' '
+            };
+            let shaft_fg = if peak_row { peak_color } else { shaft_color };
+            let edge_fg = if peak_row { peak_color } else { edge_color };
+            spans.push(Span::styled(
+                glyph.to_string(),
+                Style::new().fg(shaft_fg).bg(BG()),
+            ));
+            spans.push(Span::styled(
+                glyph.to_string(),
+                Style::new().fg(edge_fg).bg(BG()),
+            ));
+            spans.push(Span::styled(
+                " ".to_string(),
+                Style::new().fg(edge_color).bg(BG()),
+            ));
+        }
+        lines.push(Line::from(spans));
+    }
     f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
 }
 
