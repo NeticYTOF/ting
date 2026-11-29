@@ -359,7 +359,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         lines.push(Line::from(Span::styled(note, Style::new().fg(DIM()))));
     }
     lines.push(Line::from(Span::styled(
-        " ↑↓ choose · ENTER open · paste link + ENTER fetch · Esc close",
+        " ↑↓ choose · ENTER open · Esc close",
         Style::new().fg(DIM()),
     )));
     let block = Block::new()

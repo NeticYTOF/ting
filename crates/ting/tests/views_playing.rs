@@ -729,7 +729,7 @@ async fn search_shows_a_result_count_and_whole_hint() {
     assert!(joined.contains("Search"), "search box title");
     assert!(joined.contains("results"), "result count shown");
     assert!(
-        joined.contains("paste link + ENTER fetch · Esc close"),
+        joined.contains("↑↓ choose · ENTER open · Esc close"),
         "the whole footer hint fits, got: {joined:?}"
     );
     for row in &rows {
@@ -738,6 +738,29 @@ async fn search_shows_a_result_count_and_whole_hint() {
             "row exceeds terminal width: {row:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn footer_hints_keep_only_the_current_keys() {
+    let mut app = test_app();
+    app.search_open = true;
+    app.search_query = "Mid".into();
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("ENTER open · Esc close"));
+    assert!(!joined.contains("paste link + ENTER fetch"));
+
+    let mut app = test_app();
+    let track = app.library.read().tracks[0].clone();
+    app.playlist_prompt = Some(ting::app::PlaylistPrompt::Choose(track));
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("ENTER add · N new · Esc close"));
+    assert!(!joined.contains("export m3u"));
+
+    let mut app = test_app();
+    app.view = ting::app::View::Stats;
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("your listening history persists · ? help"));
+    assert!(!joined.contains("S switches back and forth"));
 }
 
 #[tokio::test]
