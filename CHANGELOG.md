@@ -5,8 +5,8 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 
 ## Unreleased
 
-- Performance: reused visualizer row buffers, cached startup budget test
-  (~25 ms for a 10k library) and idle event loop notes.
+- Mouse: queue rows and wheel now act on the visible queue; search rows are
+  clickable.
 - Album theme: rapid track-switch frames keep a 4.5:1 contrast floor.
 - Lyrics lookup tries the fetch tool before the direct service, caches
   misses and hits, and `l` starts a fresh lookup.
