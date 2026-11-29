@@ -529,9 +529,17 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
+/// Help box sized to its content, with a one-row header gap.
+pub fn help_rect(area: Rect, line_count: usize) -> Rect {
+    let w = 72.min(area.width);
+    let h = (line_count as u16 + 2)
+        .min(area.height.saturating_sub(2))
+        .max(8);
+    let x = area.x + (area.width.saturating_sub(w)) / 2;
+    let y = area.y + 1 + area.height.saturating_sub(1).saturating_sub(h) / 3;
+    Rect::new(x, y, w, h)
+}
 fn draw_help(f: &mut ratatui::Frame, app: &App) {
-    let hh = 31.min(f.area().height.saturating_sub(2)).max(8);
-    let area = center_rect(f.area(), 64.min(f.area().width.saturating_sub(2)), hh);
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -539,9 +547,21 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
         .title(" Keys — any key closes ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
 
-    let mut lines = vec![section(" everywhere ")];
-    lines.extend(
-        [
+    let compact = f.area().height < 36;
+    let global: &[(&str, &str)] = if compact {
+        &[
+            ("SPACE n p", "play/pause/next/prev"),
+            ("← → + - = : 0", "seek · volume · speed · mute"),
+            ("/ j ; i ^P", "search · jump · palette"),
+            ("m M , .", "pill · park"),
+            ("s e t z", "shuffle · repeat · sleep"),
+            ("V d F R", "style · device · fetch · rescan"),
+            ("o S T E", "settings · stats · theme · EQ"),
+            ("N P U Ctrl-E", "playlists · add · undo · tag edit"),
+            ("D q", "discover · quit"),
+        ]
+    } else {
+        &[
             ("SPACE n p", "play / pause / next / prev"),
             ("← → + -  = : 0", "seek · volume · speed · mute"),
             ("/", "search music, playlists, commands"),
@@ -558,9 +578,9 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
             ("D", "discover — listen again"),
             ("q", "back / quit"),
         ]
-        .iter()
-        .map(|(k, w)| hint(k, w)),
-    );
+    };
+    let mut lines = vec![section(" everywhere ")];
+    lines.extend(global.iter().map(|(k, w)| hint(k, w)));
     match app.view {
         View::Splash => {
             lines.push(section(" splash "));
@@ -675,7 +695,8 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
             );
         }
     }
-    f.render_widget(Clear, area);
+    let area = help_rect(f.area(), lines.len());
+    f.render_widget(Clear, f.area());
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 fn section(label: &str) -> Line<'static> {

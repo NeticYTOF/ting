@@ -644,21 +644,31 @@ async fn help_key_column_has_a_visible_gap() {
 }
 
 #[tokio::test]
-async fn help_overlay_keeps_the_player_behind_the_box() {
-    let mut app = test_app();
-    app.view = ting::app::View::Player;
-    app.show_help = true;
-    let rows = vec_for(140, 40, &mut app).await;
-    let joined = rows.join("\n");
-    assert!(joined.contains("PLAYER"), "player header stays behind help");
-    assert!(
-        joined.contains("ALBUM ART"),
-        "the player's art panel stays behind help"
-    );
-    assert!(
-        joined.contains("Keys — any key closes"),
-        "help still owns its box"
-    );
+async fn help_fits_player_at_all_sizes() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.show_help = true;
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("\n");
+        let rect = ting::ui::help_rect(ratatui::layout::Rect::new(0, 0, w, h), 30);
+        assert!(rect.y >= 1, "{w}x{h} help overlaps the header");
+        assert!(rect.bottom() <= h, "{w}x{h} help overflows");
+        assert!(
+            joined.contains("Keys — any key closes"),
+            "{w}x{h} help title missing"
+        );
+        for needed in ["change sort", "filter to this artist", "browse the sidebar"] {
+            assert!(joined.contains(needed), "{w}x{h} help cut off {needed:?}");
+        }
+
+        for row in &rows {
+            assert!(
+                row.chars().count() <= w as usize,
+                "{w}x{h} row overflows: {row:?}"
+            );
+        }
+    }
 }
 
 #[tokio::test]
