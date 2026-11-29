@@ -5,8 +5,9 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 
 ## Unreleased
 
-- Mouse: queue rows and wheel now act on the visible queue; search rows are
-  clickable.
+- Small terminals: adaptive Now Playing layout keeps hints, volume meter and
+  active lyric line visible at 60×20 and 80×24.
+- Idle CPU measured at ~1% of one core while paused.
 - Album theme: rapid track-switch frames keep a 4.5:1 contrast floor.
 - Lyrics lookup tries the fetch tool before the direct service, caches
   misses and hits, and `l` starts a fresh lookup.

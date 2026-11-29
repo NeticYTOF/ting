@@ -22,11 +22,20 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         Constraint::Length(2), // library switcher
     ])
     .split(cols[0]);
+    let h = area.height;
+    let (art_h, spec_h) = if h >= 32 {
+        (14, 8)
+    } else if h >= 24 {
+        (10, 5)
+    } else {
+        (6, 3)
+    };
+    let body_h = h.saturating_sub(art_h + spec_h + 2).max(1);
     let right_rows = Layout::vertical([
-        Constraint::Length(14), // art panel
-        Constraint::Min(8),     // title / tabs content
-        Constraint::Length(8),  // spectrum strip
-        Constraint::Length(2),  // hints
+        Constraint::Length(art_h),
+        Constraint::Length(body_h),
+        Constraint::Length(spec_h),
+        Constraint::Length(2),
     ])
     .split(cols[1]);
 
@@ -287,7 +296,13 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
-    let names = ["RECENT", "TRACKS", "ARTISTS"];
+    // Keep this row strictly inside the left column: on narrow terminals a
+    // full "RECENT · TRACKS · ARTISTS · ←→ switch" ran into the key hints.
+    let names: &[&str] = if area.width < 30 {
+        &["R", "T", "A"]
+    } else {
+        &["RECENT", "TRACKS", "ARTISTS"]
+    };
     let mut spans = Vec::new();
     for (i, name) in names.iter().enumerate() {
         if i > 0 {
@@ -308,7 +323,9 @@ fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
             },
         ));
     }
-    spans.push(Span::styled("   ←→ switch", Style::new().fg(DIM())));
+    if area.width >= 36 {
+        spans.push(Span::styled("   ←→ switch", Style::new().fg(DIM())));
+    }
     f.render_widget(
         Paragraph::new(Line::from(spans)).style(Style::new().bg(BG())),
         area,
@@ -316,7 +333,8 @@ fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
 }
 
 fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    let rows = Layout::vertical([Constraint::Length(4), Constraint::Min(1)]).split(area);
+    let tab_h = if area.height < 24 { 2 } else { 4 };
+    let rows = Layout::vertical([Constraint::Length(tab_h), Constraint::Min(1)]).split(area);
     let status = app.audio_status.borrow().clone();
 
     let titles = ["Now Playing", "Lyrics", "Queue"];
@@ -713,14 +731,17 @@ fn seekbar_line(status: &crate::audio::AudioStatus, width: usize, muted: bool) -
     } else {
         0.0
     };
+    // Reserve room for the volume meter (and, when there is space, the
+    // transport glyphs) before sizing the dotted wave.
+    let compact = width < 72;
+    let wave_width = width.saturating_sub(if compact { 18 } else { 26 });
     let wave = motif::wave(
         pct,
         status.playing,
-        width,
+        wave_width,
         status.total_secs,
         status.elapsed_secs,
     );
-    // Visible volume meter: 8 segments, accent for on, dim for off.
     let segs = ((status.volume * 8.0).ceil() as usize).min(8);
     let mut meter = String::from("[");
     for i in 0..8 {
@@ -732,11 +753,12 @@ fn seekbar_line(status: &crate::audio::AudioStatus, width: usize, muted: bool) -
     } else {
         format!(" {:>3}%", (status.volume * 100.0) as u32)
     };
+    let transport = if compact { "" } else { " ⏮ ─ ● ─ ⏭" };
     Line::from(vec![
         Span::styled(wave, Style::new().fg(ACCENT())),
         Span::styled(format!("  {meter}{vol_label}"), Style::new().fg(DIM())),
         Span::styled(
-            " ⏮ ─ ● ─ ⏭".to_string(),
+            transport.to_string(),
             Style::new().fg(if status.playing { ACCENT() } else { DIM() }),
         ),
     ])

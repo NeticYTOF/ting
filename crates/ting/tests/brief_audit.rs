@@ -397,6 +397,37 @@ async fn ascii_art_and_contrast_theme_render() {
 }
 
 #[tokio::test]
+async fn now_playing_polish_at_small_sizes() {
+    for (w, h) in [(60u16, 20u16), (80, 24)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.tab = ting::app::Tab::NowPlaying;
+        let rows = rows_at(w, h, &mut app);
+        for (i, row) in rows.iter().enumerate() {
+            assert!(
+                row.trim_end().chars().count() <= w as usize,
+                "now playing {w}x{h} row {i} overflows"
+            );
+        }
+        let joined = rows.join("\n");
+        assert!(joined.contains("Now Playing"), "tab label at {w}x{h}");
+        assert!(
+            joined.contains('%') && joined.contains(']'),
+            "complete volume meter at {w}x{h}"
+        );
+        let footer_text = rows[(h as usize).saturating_sub(2)..].join(" ");
+        assert!(
+            footer_text.contains("play/pause"),
+            "key hints own the bottom rows at {w}x{h}: {footer_text}"
+        );
+        assert!(
+            !footer_text.contains("RECENT"),
+            "sidebar switcher never runs into the hints at {w}x{h}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn empty_library_points_to_adding_a_folder() {
     for (w, h) in SIZES {
         let mut app = test_app();
