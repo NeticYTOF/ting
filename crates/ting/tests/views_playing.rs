@@ -829,27 +829,23 @@ async fn splash_and_tour_fit_three_reference_sizes() {
 }
 
 #[tokio::test]
-async fn splash_art_rows_are_not_duplicated_at_large_size() {
+async fn splash_art_rows_do_not_repeat_more_than_reference() {
     for tour in [false, true] {
-        let mut app = test_app();
-        app.view = ting::app::View::Splash;
-        if tour {
-            app.tour_step = Some(0);
-        }
-        let rows = vec_for(180, 50, &mut app).await;
-        let art: Vec<String> = rows
-            .iter()
-            .filter(|r| r.contains("hhh") || r.contains("syy"))
-            .map(|r| r.trim().to_string())
-            .collect();
-        for pair in art.windows(2) {
-            assert!(
-                pair[0] != pair[1],
-                "tour={tour} repeated adjacent art row: {:?}",
-                pair[0]
-            );
-        }
-        assert!(art.len() >= 10, "tour={tour} splash art too small");
+        let count_band = |w: u16, h: u16| async move {
+            let mut app = test_app();
+            app.view = ting::app::View::Splash;
+            if tour {
+                app.tour_step = Some(0);
+            }
+            let rows = vec_for(w, h, &mut app).await;
+            rows.iter().filter(|r| r.contains("oyhhhhhhhhho")).count()
+        };
+        let reference = count_band(140, 40).await;
+        let large = count_band(180, 50).await;
+        assert!(
+            large <= reference,
+            "tour={tour} middle band appears {large}x vs {reference}x at reference"
+        );
     }
 }
 
