@@ -388,6 +388,10 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         };
         lines.push(Line::from(Span::styled(note, Style::new().fg(DIM()))));
     }
+    lines.push(Line::from(Span::styled(
+        format!(" {}", crate::ui::footer_hint(app)),
+        Style::new().fg(DIM()),
+    )));
 
     area = search_rect(f.area(), lines.len());
     let block = Block::new()
@@ -396,7 +400,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         .border_style(Style::new().fg(ACCENT()))
         .title(" Search ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    f.render_widget(Clear, area);
+    f.render_widget(Clear, f.area());
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 

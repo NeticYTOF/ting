@@ -868,6 +868,27 @@ async fn splash_tagline_has_gap_at_small_size() {
 }
 
 #[tokio::test]
+async fn search_backdrop_has_no_leaks_at_small_size() {
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.search_open = true;
+    let rows = vec_for(100, 30, &mut app).await;
+    let rect = ting::ui::overlays::search_rect(ratatui::layout::Rect::new(0, 0, 100, 30), 5);
+    for (y, row) in rows.iter().enumerate() {
+        for (x, ch) in row.chars().enumerate() {
+            let inside = (rect.x as usize..rect.right() as usize).contains(&x)
+                && (rect.y as usize..rect.bottom() as usize).contains(&y);
+            if !inside {
+                assert!(
+                    ch.is_whitespace(),
+                    "100x30 search leaks background glyph {ch:?} at ({x},{y}): {row:?}"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         let mut app = test_app();
