@@ -12,15 +12,15 @@ use ratatui::widgets::Paragraph;
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
     let rows = Layout::vertical([
-        Constraint::Length(2), // header
-        Constraint::Length(2), // rule
-        Constraint::Min(14),   // content
-        Constraint::Length(2), // hints
+        Constraint::Length(1), // header
+        Constraint::Length(1), // rule
+        Constraint::Min(12),   // content
+        Constraint::Length(1), // hint
     ])
     .split(area);
 
     motif::header(f, rows[0], app.pill_index, "LISTENING STATS");
-    motif::header_right(f, rows[0], "S toggles · Esc back");
+    motif::header_right(f, rows[0], "S charts · ? help · Esc back");
     f.render_widget(
         motif::dotted_rule(rows[1].width as usize, "your listens"),
         rows[1],

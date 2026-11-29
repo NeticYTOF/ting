@@ -13,22 +13,19 @@ use ratatui::Frame;
 pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
     let rows = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(2),
-        Constraint::Length(2),
+        Constraint::Length(1),
+        Constraint::Length(1),
         Constraint::Min(1),
     ])
     .split(area);
     motif::header(f, rows[0], 2, "DISCOVER");
-    motif::header_right(f, rows[0], "ENTER play · Esc back");
-    f.render_widget(motif::pills(usize::MAX), rows[1]);
+    motif::header_right(f, rows[0], "ENTER play · ? help · Esc back");
     f.render_widget(
-        motif::dotted_rule(rows[2].width as usize, "DISCOVER"),
-        rows[2],
+        motif::dotted_rule(rows[1].width as usize, "DISCOVER"),
+        rows[1],
     );
 
     let mut lines: Vec<Line> = Vec::new();
-    let width = rows[3].width as usize;
     let lib = app.library.read();
     let mut heard: std::collections::HashMap<&str, u64> = std::collections::HashMap::new();
     for entry in &app.scrobbles.entries {
@@ -71,7 +68,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .collect();
     quiet.reverse();
 
-    section(&mut lines, "recently added", added.len(), width);
+    section(&mut lines, "recently added", added.len());
     for t in &added {
         row(&mut lines, &t.title, &t.artist);
     }
@@ -81,7 +78,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             "add a music folder with o to see new finds here",
         );
     }
-    section(&mut lines, "most played", played.len(), width);
+    section(&mut lines, "most played", played.len());
     for (t, n) in &played {
         row(&mut lines, &t.title, &format!("{} · {n} plays", t.artist));
     }
@@ -91,12 +88,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             "play a few songs and your favourites show up here",
         );
     }
-    section(
-        &mut lines,
-        "rediscover — quiet for a while",
-        quiet.len(),
-        width,
-    );
+    section(&mut lines, "rediscover — quiet for a while", quiet.len());
     for t in &quiet {
         row(&mut lines, &t.title, &t.artist);
     }
@@ -107,17 +99,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         );
     }
     drop(lib);
-    f.render_widget(Paragraph::new(lines), rows[3]);
+    f.render_widget(Paragraph::new(lines), rows[2]);
 }
 
-fn section(lines: &mut Vec<Line<'static>>, label: &str, count: usize, width: usize) {
+fn section(lines: &mut Vec<Line<'static>>, label: &str, count: usize) {
     lines.push(Line::from(Span::styled(
         format!("  {label} · {count}"),
         Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-    )));
-    lines.push(Line::from(Span::styled(
-        format!("  {}", "·".repeat(width.saturating_sub(4))),
-        Style::new().fg(DIM()),
     )));
 }
 
