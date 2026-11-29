@@ -897,6 +897,10 @@ async fn help_tells_the_real_keys_for_tabs_sort_and_speed() {
         !joined.contains("[ ] speed"),
         "square brackets no longer mean speed"
     );
+    assert!(
+        joined.contains("+ -  = :"),
+        "volume and speed have their own keys"
+    );
 }
 
 #[tokio::test]

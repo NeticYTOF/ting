@@ -503,7 +503,7 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
     lines.extend(
         [
             ("SPACE n p", "play / pause / next / prev"),
-            ("← → + - : 0", "seek · volume · speed · mute"),
+            ("← → + -  = : 0", "seek · volume · speed · mute"),
             ("/", "search music, playlists, commands"),
             ("j  ; i ^P", "jump · command palette"),
             ("m M  , .", "mini / desktop pill · park"),
