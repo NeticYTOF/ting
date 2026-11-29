@@ -280,15 +280,35 @@ async fn help_lists_every_new_key_and_fits() {
         let mut app = test_app();
         app.show_help = true;
         let rows = vec_for(w, h, &mut app).await;
-        let joined = rows.join("
-");
+        let joined = rows.join(
+            "
+",
+        );
         for key in ["sleep", "speed", "V", "undo", "discover", "Ctrl-E"] {
             assert!(joined.contains(key), "help at {w}x{h} mentions {key}");
         }
         for row in &rows {
-            assert!(row.trim_end().chars().count() <= w as usize, "help overflow at {w}x{h}");
+            assert!(
+                row.trim_end().chars().count() <= w as usize,
+                "help overflow at {w}x{h}"
+            );
         }
     }
+}
+
+#[tokio::test]
+async fn help_explains_lyrics_keys_in_context() {
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.tab = ting::app::Tab::Lyrics;
+    app.show_help = true;
+    let rows = vec_for(120, 30, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(joined.contains("shift sync"), "offset key explained");
+    assert!(
+        joined.contains("look up these lyrics"),
+        "refetch key explained"
+    );
 }
 
 #[tokio::test]
@@ -330,8 +350,14 @@ async fn inapp_pill_fits_at_every_size_with_and_without_a_track() {
         app.pill_mode = true;
         let rows = vec_for(w, h, &mut app).await;
         for row in &rows {
-            assert!(row.trim_end().chars().count() <= w as usize, "pill overflow {w}x{h}");
+            assert!(
+                row.trim_end().chars().count() <= w as usize,
+                "pill overflow {w}x{h}"
+            );
         }
-        assert!(rows.join("\n").contains("Midnight Station"), "pill shows the track");
+        assert!(
+            rows.join("\n").contains("Midnight Station"),
+            "pill shows the track"
+        );
     }
 }

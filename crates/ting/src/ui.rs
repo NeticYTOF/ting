@@ -436,7 +436,8 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                 ],
                 Tab::Lyrics => &[
                     ("TAB", "Now Playing / Lyrics / Queue"),
-                    ("(any)", "lyrics highlight follows playback"),
+                    ("Ctrl-[ ]", "shift sync earlier / later"),
+                    ("l", "look up these lyrics again"),
                 ],
                 Tab::Queue => &[
                     ("↑ ↓", "choose a queue row"),
