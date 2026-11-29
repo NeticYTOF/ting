@@ -65,7 +65,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     art::draw_art(f, app, right_rows[0]);
     draw_body(f, app, right_rows[1]);
     draw_spectrum(f, app, right_rows[2]);
-    draw_hints(f, right_rows[3]);
+    draw_hints(f, app, right_rows[3]);
 }
 
 /// Rebuild the on-screen list for the active sidebar section. The selection
@@ -914,21 +914,11 @@ fn gradient_between(a: Color, b: Color, f: f32) -> Color {
     }
 }
 
-fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
-    // Hints reflow with the terminal: widest fits 200+ cells, midwidth
-    // keeps the common keys, small stays don't-panic only.
-    let wide = "space play/pause · n/b skip · ←→ seek · / search · ? help · q quit";
-    let medium = "space play/pause · n/b skip · ←→ seek · / search · ? help";
-    let small = "space play/pause · n/b · ←→ · / · ? · q";
-    let hints = if area.width as usize >= wide.chars().count() {
-        wide
-    } else if area.width as usize >= medium.chars().count() {
-        medium
-    } else {
-        small
-    };
+fn draw_hints(f: &mut ratatui::Frame, app: &App, area: Rect) {
+    let hint = crate::ui::footer_hint(app);
+    let hint = clip(hint, area.width as usize);
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(hints, Style::new().fg(DIM()))))
+        Paragraph::new(Line::from(Span::styled(hint, Style::new().fg(DIM()))))
             .style(Style::new().bg(BG())),
         area,
     );

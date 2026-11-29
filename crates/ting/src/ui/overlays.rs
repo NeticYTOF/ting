@@ -111,7 +111,7 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
         ]));
     }
     lines.push(Line::from(Span::styled(
-        " ↑↓ choose · ENTER run · Esc close",
+        format!(" {}", crate::ui::footer_hint(app)),
         Style::new().fg(DIM()),
     )));
     let block = Block::new()
@@ -359,7 +359,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         lines.push(Line::from(Span::styled(note, Style::new().fg(DIM()))));
     }
     lines.push(Line::from(Span::styled(
-        " ↑↓ choose · ENTER open · Esc close",
+        format!(" {}", crate::ui::footer_hint(app)),
         Style::new().fg(DIM()),
     )));
     let block = Block::new()
@@ -415,7 +415,7 @@ pub fn draw_device_chooser(f: &mut ratatui::Frame, app: &mut App) {
         )));
     }
     lines.push(Line::from(Span::styled(
-        " ↑↓ choose · ENTER switch · Esc close",
+        format!(" {}", crate::ui::footer_hint(app)),
         Style::new().fg(DIM()),
     )));
     let block = Block::new()

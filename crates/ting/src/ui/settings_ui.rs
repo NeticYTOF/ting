@@ -295,7 +295,14 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .style(Style::new().bg(crate::ui::BG())),
         rows[1],
     );
-    let _ = rows[4];
+    f.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            crate::ui::footer_hint(app),
+            Style::new().fg(DIM()),
+        )))
+        .style(Style::new().bg(crate::ui::BG())),
+        rows[4],
+    );
     if app.settings_prompt.is_some() {
         draw_prompt(f, app);
     }

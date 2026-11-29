@@ -1513,3 +1513,33 @@ async fn bracket_keys_reach_tracks_and_artists() {
         "footer names the switch keys"
     );
 }
+
+#[tokio::test]
+async fn footer_hints_follow_the_current_screen() {
+    let mut app = test_app();
+    app.search_open = true;
+    assert_eq!(
+        ting::ui::footer_hint(&app),
+        "↑↓ choose · ENTER open · Esc close"
+    );
+
+    let mut app = test_app();
+    app.tab = ting::app::Tab::Queue;
+    assert!(ting::ui::footer_hint(&app).contains("J/K move"));
+
+    let mut app = test_app();
+    app.tab = ting::app::Tab::Lyrics;
+    assert!(ting::ui::footer_hint(&app).contains("l refetch"));
+
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    assert!(ting::ui::footer_hint(&app).contains("↑↓ move"));
+
+    let mut app = test_app();
+    app.selected_sidebar = ting::app::SidebarSection::TopArtists;
+    assert!(ting::ui::footer_hint(&app).contains("ENTER artist"));
+
+    let mut app = test_app();
+    app.show_help = true;
+    assert_eq!(ting::ui::footer_hint(&app), "any key closes help");
+}

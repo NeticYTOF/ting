@@ -21,6 +21,49 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use std::future::Future;
+
+/// Short footer key hint for the current screen and modal overlay.
+pub fn footer_hint(app: &App) -> &'static str {
+    if app.show_help {
+        "any key closes help"
+    } else if app.search_open {
+        "↑↓ choose · ENTER open · Esc close"
+    } else if app.palette_open {
+        "↑↓ choose · ENTER run · Esc close"
+    } else if app.show_fetch_prompt {
+        "ENTER fetch · Esc cancel"
+    } else if app.playlist_prompt.is_some() {
+        "ENTER add · N new · Esc close"
+    } else if app.device_chooser_open {
+        "↑↓ choose · ENTER switch · Esc close"
+    } else {
+        match app.view {
+            View::Settings => "↑↓ move · ←→ change · ? help · Esc back",
+            View::Discover => "ENTER play · ? help · Esc back",
+            View::Stats => "S switch view · ? help · Esc back",
+            View::Visualizers => "V style · c family · ? help · Esc back",
+            View::Streaming => "←→ source · F new link · ENTER fetch · q back",
+            View::Splash => "←→ choose · ENTER open · ? help · q quit",
+            View::AlbumDetail | View::ArtistDetail => "↑↓ choose · ENTER play · a queue · Esc back",
+            View::Player => match app.tab {
+                Tab::Queue => "J/K move · x remove · C clear · L save · ? help",
+                Tab::Lyrics => "l refetch · Ctrl-[ ] sync · TAB view · ? help",
+                Tab::NowPlaying => match app.selected_sidebar {
+                    crate::app::SidebarSection::TopTracks => {
+                        "↑↓ browse · ENTER play · > sort · G/B filter · ? help"
+                    }
+                    crate::app::SidebarSection::TopArtists => {
+                        "↑↓ browse · ENTER artist · G filter · ? help"
+                    }
+                    crate::app::SidebarSection::RecentlyPlayed => {
+                        "space play/pause · n/b skip · ←→ seek · / search · ? help"
+                    }
+                },
+            },
+        }
+    }
+}
+
 use std::pin::Pin;
 
 pub use art::ArtState;
