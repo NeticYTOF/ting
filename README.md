@@ -63,6 +63,8 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 - **Album art** — rendered by the separate `ting-art` CLI: a small pluggable tool
   that turns covers into half-block glyphs. Swap it for anything that speaks the
   same protocol.
+- **Visualizer quality** — gravity-smoothed columns with slow-falling peak
+  caps; an optional accent-to-light gradient is available in settings.
 - **Library cache** — scans in the background, starts instantly from disk cache,
   rescan any time with `R`.
 
@@ -106,7 +108,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `F` | fetch music from a link |
 | `l` | look up lyrics again (checks the download tool, then the service) |
 | `R` | rescan the library |
-| `T` | cycle theme (seven presets, then album colors; saved) |
+| `T` | cycle theme (eight presets, then album colors; saved) |
 | `t` | sleep timer: off → 15 → 30 → 60 → 90 min |
 | `z` | sleep at the end of the current track |
 | `[` / `]` | playback speed: 0.5× → 2× (smooth resampling) |
