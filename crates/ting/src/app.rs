@@ -84,6 +84,8 @@ pub struct App {
     /// Reused row buffers: cleared and refilled each frame to avoid
     /// allocating fresh strings in the redraw loop.
     pub viz_rows: Vec<String>,
+    /// Clickable rows in the search overlay, recorded during draw.
+    pub search_rects: Vec<ratatui::layout::Rect>,
     pub muted: bool,
     pub sort_mode: ting_core::SortMode,
     /// When set, the library list shows only this artist's tracks.
@@ -249,6 +251,7 @@ pub async fn run() -> Result<(), String> {
             viz_levels: Vec::new(),
             viz_peaks: Vec::new(),
             viz_rows: Vec::new(),
+            search_rects: Vec::new(),
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             focused_list: FocusList::Sidebar,

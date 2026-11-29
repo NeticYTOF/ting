@@ -2012,6 +2012,14 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
             ));
         }
         MouseEventKind::Down(MouseButton::Left) => {
+            if app.search_open {
+                for (i, rect) in app.search_rects.iter().enumerate() {
+                    if is_inside(Some(*rect), me.column, me.row) {
+                        app.search_sel = i;
+                        return;
+                    }
+                }
+            }
             if app.pill_mode {
                 // Remember where the drag began so Moved events can snap.
                 app.pill_drag_dx = me.column as i16;

@@ -197,7 +197,14 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )));
     }
+    app.search_rects.clear();
     for (i, hit) in rows.iter().enumerate() {
+        app.search_rects.push(ratatui::layout::Rect::new(
+            area.x + 1,
+            area.y + 2 + i as u16,
+            area.width.saturating_sub(2),
+            1,
+        ));
         let selected = i == app.search_sel;
         let style = if selected {
             Style::new()

@@ -82,6 +82,7 @@ fn test_app() -> ting::app::App {
         viz_levels: Vec::new(),
         viz_peaks: Vec::new(),
         viz_rows: Vec::new(),
+        search_rects: Vec::new(),
         repeat: ting::audio::RepeatMode::Off,
         seekbar_held: false,
         pill_index: 0,
@@ -360,4 +361,27 @@ async fn inapp_pill_fits_at_every_size_with_and_without_a_track() {
             "pill shows the track"
         );
     }
+}
+
+#[tokio::test]
+async fn mouse_clicks_search_results() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let mut app = test_app();
+    app.search_open = true;
+    app.search_query = String::new();
+    let _ = vec_for(120, 30, &mut app).await;
+    assert!(!app.search_rects.is_empty(), "search rows recorded");
+    app.search_sel = 0;
+    let target = 1.min(app.search_rects.len() - 1);
+    let r = app.search_rects[target];
+    ting::ui::on_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: r.x + 1,
+            row: r.y,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(app.search_sel, target, "clicked search row selected");
 }
