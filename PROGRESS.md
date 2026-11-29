@@ -86,8 +86,9 @@
 - Accessibility: contrast theme, reduced motion and ASCII art with render guards.
 
 ## Verification
-- Linux cross-check (WSL Ubuntu 24.04): `cargo clippy --workspace` clean with
-  zero warnings after this batch; 10k-track perf notes above.
+- Linux cross-check (WSL Ubuntu 24.04): `cargo test --workspace` 22 suites
+  green including all render tests; `cargo clippy --workspace` zero warnings.
+  10k-track perf notes above.
 - On Windows use `CARGO_BUILD_JOBS=1` (or 2) when linking many test binaries;
   full parallel jobs can exhaust the OS paging file.
 
