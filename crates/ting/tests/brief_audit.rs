@@ -627,18 +627,43 @@ async fn dump_library_queue_and_search_frames() {
         ("queue", ting::app::Tab::Queue, ""),
         ("search-empty", ting::app::Tab::NowPlaying, ""),
         ("search-mid", ting::app::Tab::NowPlaying, "Mid"),
+        ("library-many", ting::app::Tab::NowPlaying, ""),
+        ("library-artist-tab", ting::app::Tab::NowPlaying, ""),
+        ("library-album-tab", ting::app::Tab::NowPlaying, ""),
+        ("queue-empty", ting::app::Tab::Queue, ""),
     ] {
         let mut app = test_app();
-        if tab == ting::app::Tab::Queue {
-            let mut st = playing_status();
-            for i in 0..5 {
-                st.queue
-                    .push(ting_core::Track::local(std::path::PathBuf::from(format!(
-                        "/music/queued {i}.mp3"
-                    ))));
+        match name {
+            "library-many" => {
+                for i in 2..12 {
+                    app.library.write().tracks.push(ting_core::Track::local(
+                        std::path::PathBuf::from(format!(
+                            "/music/Track {i} — a long title that really wants space.mp3"
+                        )),
+                    ));
+                }
             }
-            app.audio_status = tokio::sync::watch::channel(st).1;
-            app.tab = tab;
+            "library-artist-tab" => {
+                app.selected_sidebar = ting::app::SidebarSection::TopArtists;
+            }
+            "library-album-tab" => {
+                app.selected_sidebar = ting::app::SidebarSection::TopTracks;
+            }
+            "queue" => {
+                let mut st = playing_status();
+                for i in 0..5 {
+                    st.queue
+                        .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                            "/music/queued {i}.mp3"
+                        ))));
+                }
+                app.audio_status = tokio::sync::watch::channel(st).1;
+                app.tab = tab;
+            }
+            "queue-empty" => {
+                app.tab = tab;
+            }
+            _ => {}
         }
         if !query.is_empty() {
             app.search_open = true;

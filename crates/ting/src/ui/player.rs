@@ -219,25 +219,35 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             } else {
                 Style::new().fg(Color::Gray)
             };
+            let title = clip(&t.title, title_w);
+            let heard = heard_at
+                .get(t.id.as_str())
+                .map(|at| ting_core::ScrobbleLog::relative(*at));
+            let artist = clip(&t.artist, sub_w);
+            let sub = match heard {
+                Some(rel) => format!("  {artist} · {rel} "),
+                None => format!("  {artist}"),
+            };
+            let row_pad = usable
+                .saturating_sub(title.chars().count() + 2 + sub.chars().count())
+                .saturating_sub(1);
             ListItem::new(Line::from(vec![
                 Span::styled(
                     if selected { "▶ " } else { "♪ " },
-                    Style::new().fg(if selected { Color::Black } else { DIM() }),
-                ),
-                Span::styled(clip(&t.title, title_w), style),
-                Span::styled(
-                    {
-                        let heard = heard_at
-                            .get(t.id.as_str())
-                            .map(|at| ting_core::ScrobbleLog::relative(*at));
-                        match heard {
-                            Some(rel) => {
-                                format!("  {} · {}", clip(&t.artist, sub_w), rel)
-                            }
-                            None => format!("  {}", clip(&t.artist, sub_w)),
-                        }
+                    if selected {
+                        Style::new().fg(Color::Black).bg(ACCENT())
+                    } else {
+                        Style::new().fg(DIM())
                     },
-                    Style::new().fg(DIM()),
+                ),
+                Span::styled(title, style),
+                Span::styled(
+                    format!("{sub}{}", " ".repeat(row_pad)),
+                    if selected {
+                        style
+                    } else {
+                        Style::new().fg(DIM())
+                    },
                 ),
             ]))
         })
@@ -567,12 +577,18 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             if status.queue.is_empty() {
                 vec![
                     Line::from(""),
+                    Line::from(vec![
+                        Span::styled("▶ ", Style::new().fg(Color::Black).bg(ACCENT())),
+                        Span::styled(
+                            "your queue is empty",
+                            Style::new()
+                                .fg(Color::Black)
+                                .bg(ACCENT())
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                    ]),
                     Line::from(Span::styled(
-                        "your queue is empty",
-                        Style::new().fg(ACCENT()),
-                    )),
-                    Line::from(Span::styled(
-                        "press A on any track to line it up next",
+                        "  press A on any track to line it up next",
                         Style::new().fg(DIM()),
                     )),
                     Line::from(Span::styled(
