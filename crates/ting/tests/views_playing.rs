@@ -856,6 +856,43 @@ async fn ctrl_e_opens_the_tag_editor() {
 }
 
 #[tokio::test]
+async fn equalizer_setting_cycles_with_real_keys() {
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    let eq_row = ting::ui::settings_ui::ROWS
+        .iter()
+        .position(|r| r.label() == "Equalizer")
+        .unwrap();
+    while app.settings_sel != eq_row {
+        let direction = if app.settings_sel < eq_row {
+            crossterm::event::KeyCode::Down
+        } else {
+            crossterm::event::KeyCode::Up
+        };
+        ting::ui::on_key(
+            &mut app,
+            crossterm::event::KeyEvent::new(direction, crossterm::event::KeyModifiers::NONE),
+        )
+        .await;
+    }
+    let before = app.settings.eq.clone();
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Right,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_ne!(app.settings.eq, before, "EQ changes with left or right");
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("Left and right change the sound balance."),
+        "EQ's hint stays on the EQ row"
+    );
+}
+
+#[tokio::test]
 async fn tag_edit_accepts_letters_tab_and_escape() {
     let mut app = test_app();
     let ctrl_e = crossterm::event::KeyEvent::new(
