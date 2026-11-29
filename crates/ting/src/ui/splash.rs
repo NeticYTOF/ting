@@ -143,23 +143,23 @@ pub fn wordmark_rows() -> &'static [&'static str] {
 }
 
 pub fn wordmark_gradient() -> [ratatui::style::Color; 5] {
-    let accent = crate::ui::THEME.read().accent;
-    let sky = mix_rgb(accent, (128, 204, 255));
-    let lavender = mix_rgb(accent, (196, 181, 253));
+    let sky = (138u8, 212, 255);
+    let lavender = (183u8, 156, 255);
+    let mix_row = |index: usize| -> (u8, u8, u8) {
+        let f = index as f32 / 4.0;
+        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
+        (
+            mix(sky.0, lavender.0),
+            mix(sky.1, lavender.1),
+            mix(sky.2, lavender.2),
+        )
+    };
     [
-        ratatui::style::Color::Rgb(sky.0, sky.1, sky.2),
-        ratatui::style::Color::Rgb(
-            (sky.0 as u16 * 2 / 3 + lavender.0 as u16 / 3) as u8,
-            (sky.1 as u16 * 2 / 3 + lavender.1 as u16 / 3) as u8,
-            (sky.2 as u16 * 2 / 3 + lavender.2 as u16 / 3) as u8,
-        ),
-        ratatui::style::Color::Rgb(lavender.0, lavender.1, lavender.2),
-        ratatui::style::Color::Rgb(
-            (lavender.0 as u16 * 2 / 3 + accent.0 as u16 / 3) as u8,
-            (lavender.1 as u16 * 2 / 3 + accent.1 as u16 / 3) as u8,
-            (lavender.2 as u16 * 2 / 3 + accent.2 as u16 / 3) as u8,
-        ),
-        ratatui::style::Color::Rgb(accent.0, accent.1, accent.2),
+        ratatui::style::Color::Rgb(mix_row(0).0, mix_row(0).1, mix_row(0).2),
+        ratatui::style::Color::Rgb(mix_row(1).0, mix_row(1).1, mix_row(1).2),
+        ratatui::style::Color::Rgb(mix_row(2).0, mix_row(2).1, mix_row(2).2),
+        ratatui::style::Color::Rgb(mix_row(3).0, mix_row(3).1, mix_row(3).2),
+        ratatui::style::Color::Rgb(mix_row(4).0, mix_row(4).1, mix_row(4).2),
     ]
 }
 
