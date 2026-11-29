@@ -677,6 +677,62 @@ async fn tour_box_keeps_the_wordmark_untouched() {
 }
 
 #[tokio::test]
+async fn splash_and_tour_fit_three_reference_sizes() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        for tour in [false, true] {
+            let mut app = test_app();
+            app.view = ting::app::View::Splash;
+            if tour {
+                app.tour_step = Some(0);
+            }
+            let rows = vec_for(w, h, &mut app).await;
+            let joined = rows.join("\n");
+            for row in &rows {
+                assert!(
+                    row.chars().count() <= w as usize,
+                    "{w}x{h} tour={tour} row overflows: {row:?}"
+                );
+            }
+            for expected in ting::ui::splash::wordmark_rows_for_frame(w, h) {
+                assert!(
+                    joined.contains(expected.trim()),
+                    "{w}x{h} tour={tour} misses wordmark row {expected:?}"
+                );
+            }
+            assert!(
+                joined.contains("Some \"ting\" to listen to music"),
+                "{w}x{h} tour={tour} loses the caption"
+            );
+            if !tour {
+                let title_rows = ting::ui::splash::wordmark_rows_for_frame(w, h);
+                let title_idx = rows
+                    .iter()
+                    .position(|r| r.contains(title_rows[0].trim()))
+                    .expect("wordmark row");
+                let caption_idx = rows
+                    .iter()
+                    .position(|r| r.contains("Some \"ting\""))
+                    .expect("caption row");
+                assert!(
+                    caption_idx > title_idx + title_rows.len().saturating_sub(1),
+                    "{w}x{h} caption touches wordmark"
+                );
+            }
+            if tour {
+                let area = ratatui::layout::Rect::new(0, 0, w, h);
+                let box_rect = ting::ui::tour_rect(area);
+                let brand = ting::ui::splash::branding_rect(area);
+                assert!(box_rect.width <= 60, "{w}x{h} tour too wide");
+                assert!(
+                    box_rect.right() <= brand.x,
+                    "{w}x{h} tour slices the branding group"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn long_fetch_error_toast_stays_whole() {
     let mut app = test_app();
     let long = "The download tool isn't available — install it, then press F to try again";
