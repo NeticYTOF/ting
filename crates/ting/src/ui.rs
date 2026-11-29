@@ -391,19 +391,14 @@ pub fn tour_lines(step: u8, inner_w: usize) -> Vec<String> {
     lines
 }
 
-/// Compact tour rectangle, centred in the free column beside the art.
+/// Compact tour rectangle, centred horizontally and placed just below the
+/// top info strip so the wordmark remains visible below it.
 pub fn tour_rect(area: Rect, step: u8) -> Rect {
-    let disc = crate::ui::splash::branding_rect(area);
-    let free = disc.x.saturating_sub(area.x);
-    let w = 60
-        .min(free.saturating_sub(4))
-        .max(12)
-        .min(area.width.saturating_sub(4));
+    let w = 60.min(area.width.saturating_sub(4)).max(12);
     let inner = w.saturating_sub(4) as usize;
     let h = (tour_lines(step, inner).len() as u16 + 2).min(area.height.saturating_sub(2));
-    let x = area.x + free.saturating_sub(w) / 2;
-    let y = area.y + area.height.saturating_sub(h) / 2;
-    Rect::new(x, y, w, h)
+    let x = area.x + (area.width.saturating_sub(w)) / 2;
+    Rect::new(x, area.y + 4, w, h)
 }
 
 /// A four-step, twenty-second first-run tour. Plain language, one idea per

@@ -677,24 +677,14 @@ async fn tour_fits_and_centres_all_steps() {
         for step in 0..4u8 {
             let area = ratatui::layout::Rect::new(0, 0, w, h);
             let tour = ting::ui::tour_rect(area, step);
-            let disc = ting::ui::splash::branding_rect(area);
             let inner = tour.width.saturating_sub(4) as usize;
             assert!(tour.width <= 60, "{w}x{h} step {step} tour too wide");
-            assert!(
-                tour.right() <= disc.x,
-                "{w}x{h} step {step} tour overlaps art"
-            );
-            let free = disc.x.saturating_sub(area.x);
             assert_eq!(
                 tour.x,
-                area.x + free.saturating_sub(tour.width) / 2,
-                "{w}x{h} step {step} tour not centred beside art"
+                (w - tour.width) / 2,
+                "{w}x{h} step {step} tour not horizontally centred"
             );
-            assert_eq!(
-                tour.y,
-                area.y + area.height.saturating_sub(tour.height) / 2,
-                "{w}x{h} step {step} tour not centred vertically"
-            );
+            assert!(tour.y >= 4, "{w}x{h} step {step} tour covers the top info");
 
             let mut app = test_app();
             app.view = ting::app::View::Splash;
@@ -794,11 +784,15 @@ async fn splash_and_tour_fit_three_reference_sizes() {
             if tour {
                 let area = ratatui::layout::Rect::new(0, 0, w, h);
                 let box_rect = ting::ui::tour_rect(area, 0);
-                let brand = ting::ui::splash::branding_rect(area);
                 assert!(box_rect.width <= 60, "{w}x{h} tour too wide");
+                assert_eq!(
+                    box_rect.x,
+                    (w - box_rect.width) / 2,
+                    "{w}x{h} tour not horizontally centred"
+                );
                 assert!(
-                    box_rect.right() <= brand.x,
-                    "{w}x{h} tour slices the branding group"
+                    box_rect.bottom() < h - 8,
+                    "{w}x{h} tour reaches the wordmark"
                 );
             }
         }
