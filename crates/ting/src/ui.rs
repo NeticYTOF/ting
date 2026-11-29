@@ -455,7 +455,7 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
         .border_style(Style::new().fg(ACCENT()))
         .title(" Keys — any key closes ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    f.render_widget(Clear, area);
+    f.render_widget(Clear, f.area());
     let mut lines = vec![section(" everywhere ")];
     lines.extend(
         [

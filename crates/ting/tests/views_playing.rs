@@ -562,6 +562,33 @@ async fn help_key_column_has_a_visible_gap() {
 }
 
 #[tokio::test]
+async fn help_overlay_leaves_no_border_fragments() {
+    use ratatui::backend::TestBackend;
+    let mut app = test_app();
+    app.show_help = true;
+    let mut term = Terminal::new(TestBackend::new(140, 40)).unwrap();
+    term.draw(|f| ting::ui::draw(f, &mut app)).unwrap();
+    let buffer = term.backend().buffer().clone();
+    // Help is 64x31, centered horizontally and one third down at 140x40.
+    let x0 = (140usize - 64) / 2;
+    let x1 = x0 + 64;
+    let y0 = (40usize - 31) / 3;
+    let y1 = y0 + 31;
+    for x in 0..140u16 {
+        for y in 0..40u16 {
+            if (x as usize) >= x0 && (x as usize) < x1 && (y as usize) >= y0 && (y as usize) < y1 {
+                continue;
+            }
+            assert_eq!(
+                buffer[(x, y)].symbol(),
+                " ",
+                "stray content at ({x},{y}) outside the help box"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn tour_box_hides_splash_art_behind_it() {
     let mut app = test_app();
     app.view = ting::app::View::Splash;
