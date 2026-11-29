@@ -359,3 +359,20 @@ async fn ascii_art_and_contrast_theme_render() {
     }
     ting::ui::apply_theme("midnight");
 }
+
+#[tokio::test]
+async fn empty_library_points_to_adding_a_folder() {
+    for (w, h) in SIZES {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.tab = ting::app::Tab::NowPlaying;
+        app.library.write().tracks.clear();
+        app.visible_tracks.clear();
+        let mut st = ting::audio::AudioStatus::default();
+        st.now_playing = None;
+        app.audio_status = tokio::sync::watch::channel(st).1;
+        let rows = rows_at(w, h, &mut app);
+        let joined = rows.join("\n");
+        assert!(joined.contains("press o to add"), "folder hint at {w}x{h}");
+    }
+}

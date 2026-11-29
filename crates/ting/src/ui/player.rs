@@ -459,8 +459,20 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     Line::from(vec![
                         pad(center.saturating_sub(9)),
                         Span::styled(
-                            "♪ pick a track  ·  / search  ·  F fetch",
-                            Style::new().fg(Color::Gray),
+                            if app.library.read().tracks.is_empty() {
+                                if w >= 56 {
+                                    "no music yet — press o to add your folder"
+                                } else {
+                                    "press o to add music"
+                                }
+                            } else {
+                                "♪ pick a track  ·  / search  ·  F fetch"
+                            },
+                            Style::new().fg(if app.library.read().tracks.is_empty() {
+                                ACCENT()
+                            } else {
+                                Color::Gray
+                            }),
                         ),
                     ]),
                 ]
