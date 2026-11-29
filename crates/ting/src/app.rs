@@ -34,6 +34,10 @@ pub struct App {
     pub audio_status: tokio::sync::watch::Receiver<AudioStatus>,
     pub fetch_events: tokio::sync::mpsc::UnboundedReceiver<FetchEvent>,
     pub scan_reports: tokio::sync::mpsc::UnboundedReceiver<crate::library::ScanReport>,
+    /// Cheap fingerprint of the music folders, checked every few seconds so
+    /// newly added files appear without waiting for a manual rescan.
+    pub watch_sig: (usize, u64),
+    pub watch_at: Option<std::time::Instant>,
     pub scan_note_tx: tokio::sync::mpsc::UnboundedSender<crate::library::ScanReport>,
     pub fetch_cmds: tokio::sync::mpsc::UnboundedSender<crate::fetch::FetchCommand>,
     pub toast: Option<(String, std::time::Instant)>,
@@ -106,6 +110,8 @@ pub struct App {
     pub lyrics_pending: std::collections::HashSet<String>,
     pub settings_sel: usize,
     pub settings_prompt: Option<String>,
+    pub tag_edit: Option<TagEdit>,
+    pub tag_undo: Option<TagEdit>,
     pub sleep_deadline: Option<std::time::Instant>,
     pub scrobbles: ting_core::ScrobbleLog,
     pub device_list: Vec<String>,
@@ -125,6 +131,17 @@ pub enum PlaylistPrompt {
     Name(String, String),
     /// Track pending assignment, choosing among existing playlists.
     Choose(Track),
+}
+
+/// Tag editor lite: a track plus the text currently being edited.
+#[derive(Clone, Debug)]
+pub struct TagEdit {
+    pub track: ting_core::Track,
+    pub title: String,
+    pub artist: String,
+    pub original: (String, String),
+    /// 0 = title field, 1 = artist field.
+    pub field: u8,
 }
 
 pub enum FocusList {
@@ -210,6 +227,8 @@ pub async fn run() -> Result<(), String> {
             audio_status: status_rx,
             fetch_events: fetch_event_rx,
             scan_reports: scan_note_rx,
+            watch_sig: (0, 0),
+            watch_at: Some(std::time::Instant::now()),
             scan_note_tx,
             art_cols: 0,
             art_rows: 0,
@@ -285,6 +304,8 @@ pub async fn run() -> Result<(), String> {
             lyrics_pending: std::collections::HashSet::new(),
             settings_sel: 0,
             settings_prompt: None,
+            tag_edit: None,
+            tag_undo: None,
             sleep_deadline: None,
             scrobbles: ting_core::ScrobbleLog::load(),
             device_list: Vec::new(),
@@ -322,6 +343,23 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
         }
         while let Ok(report) = app.scan_reports.try_recv() {
             app.scan_warnings = report.warnings;
+        }
+
+        // Folder watch: notice new files without waiting for the R key.
+        if app
+            .watch_at
+            .is_some_and(|at| at.elapsed() >= std::time::Duration::from_secs(5))
+        {
+            app.watch_at = Some(std::time::Instant::now());
+            let sig = crate::library::folder_signature(&app.settings.music_dirs);
+            if app.watch_sig != (0, 0) && sig != app.watch_sig {
+                crate::ui::rescan_library(&mut app);
+                app.toast = Some((
+                    "New music appeared — adding it to your library".into(),
+                    std::time::Instant::now(),
+                ));
+            }
+            app.watch_sig = sig;
         }
 
         // The tour fades away on its own after twenty seconds.

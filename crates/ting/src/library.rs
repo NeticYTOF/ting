@@ -51,6 +51,12 @@ pub fn scan_with_report(music_dirs: &[PathBuf]) -> (Library, ScanReport) {
     if cache_dirty > 0 && !new_cache.is_empty() {
         save_tag_cache(&new_cache);
     }
+    // Overlapping music folders can reach the same file twice (shared
+    // folders, junctions, symlinks). Keep one copy of each track id.
+    let before = tracks.len();
+    let mut ids = std::collections::HashSet::new();
+    tracks.retain(|t| ids.insert(t.id.clone()));
+    let duplicates = before - tracks.len();
     tracks.sort_by_key(|t| t.title.to_lowercase());
     let lib = Library {
         tracks,
@@ -83,12 +89,52 @@ pub fn scan_with_report(music_dirs: &[PathBuf]) -> (Library, ScanReport) {
             if unreadable == 1 { "" } else { "s" }
         ));
     }
+    if duplicates > 0 {
+        warnings.push(format!(
+            "found {duplicates} duplicate{} — kept one copy of each",
+            if duplicates == 1 { "" } else { "s" }
+        ));
+    }
     (lib, ScanReport { warnings, found })
 }
 
 /// Old signature kept for cache paths that only need the library.
 pub fn scan(music_dirs: &[PathBuf]) -> Library {
     scan_with_report(music_dirs).0
+}
+
+/// Cheap fingerprint of all music folders: file count plus newest mtime.
+/// Polling this is enough to notice added/removed files without a full scan.
+pub fn folder_signature(dirs: &[std::path::PathBuf]) -> (usize, u64) {
+    fn walk(path: &std::path::Path, count: &mut usize, newest: &mut u64) {
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                walk(&entry.path(), count, newest);
+            } else {
+                *count += 1;
+                if let Ok(modified) = meta.modified() {
+                    if let Ok(ms) = modified.duration_since(std::time::UNIX_EPOCH) {
+                        *newest = (*newest).max(ms.as_millis() as u64);
+                    }
+                }
+            }
+        }
+    }
+    let mut count = 0;
+    let mut newest = 0;
+    for dir in dirs {
+        walk(dir, &mut count, &mut newest);
+    }
+    (count, newest)
+}
+
+/// Test-visible wrapper for the folder watcher signature.
+pub fn test_folder_signature(dirs: &[std::path::PathBuf]) -> (usize, u64) {
+    folder_signature(dirs)
 }
 
 /// Path + modified-time -> parsed Track, so rescans of unchanged files

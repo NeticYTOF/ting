@@ -199,3 +199,34 @@ async fn missing_art_cli_renders_a_friendly_note() {
     assert!(!joined.contains("no-cover-here.jpg"), "no raw paths in the UI");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn overlapping_music_folders_do_not_duplicate_tracks() {
+    let dir = std::env::temp_dir().join("ting-overlap-dedupe");
+    let sub = dir.join("nested");
+    std::fs::create_dir_all(&sub).unwrap();
+    for p in [dir.join("one.mp3"), sub.join("two.mp3")] {
+        if !p.exists() {
+            std::fs::write(&p, b"fake audio").unwrap();
+        }
+    }
+    let (lib, report) = ting::library::scan_with_report(&[dir.clone(), dir.clone()]);
+    assert_eq!(lib.tracks.len(), 2, "each file appears exactly once");
+    assert!(
+        report.warnings.iter().all(|w| !w.contains("/") || w.contains("press")),
+        "warnings stay friendly: {:?}",
+        report.warnings
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn folder_watch_signature_changes_when_a_file_appears() {
+    let dir = std::env::temp_dir().join("ting-watch-signature");
+    std::fs::create_dir_all(&dir).unwrap();
+    let before = ting::library::test_folder_signature(&[dir.clone()]);
+    std::fs::write(dir.join("new-song.mp3"), b"fake audio").unwrap();
+    let after = ting::library::test_folder_signature(&[dir.clone()]);
+    assert!(before != after, "watcher notices added files: {before:?} -> {after:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

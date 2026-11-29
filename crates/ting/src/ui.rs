@@ -196,6 +196,9 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         View::AlbumDetail => detail::draw(f, app),
         View::Stats => stats_ui::draw(f, app),
     }
+    if app.tag_edit.is_some() {
+        draw_tag_edit(f, app);
+    }
     if app.tour_step.is_some() {
         draw_tour(f, app);
     }
@@ -224,6 +227,42 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     if app.show_help {
         draw_help(f, app);
     }
+}
+
+/// Safe, small tag editor: two fields, plain instructions, no raw paths.
+fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
+    let Some(edit) = &app.tag_edit else {
+        return;
+    };
+    let w = 52.min(f.area().width.saturating_sub(2));
+    let area = center_rect(f.area(), w, 7);
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT()))
+        .title(" Edit tags ")
+        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
+    let field = |n: u8, label: &str, value: &str| {
+        let style = if edit.field == n {
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(Color::Gray)
+        };
+        Line::from(vec![
+            Span::styled(format!(" {label} "), style),
+            Span::styled(format!("{value}▏"), style),
+        ])
+    };
+    let lines = vec![
+        field(0, "title ", &edit.title),
+        field(1, "artist", &edit.artist),
+        Line::from(""),
+        Line::from(Span::styled(
+            "Tab switches · Ctrl-S saves · Esc cancels",
+            Style::new().fg(DIM()),
+        )),
+    ];
+    f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
 /// A four-step, twenty-second first-run tour. Plain language, one idea per
@@ -533,6 +572,71 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             }
             _ => {}
         }
+        return;
+    }
+    if let Some(mut edit) = app.tag_edit.take() {
+        match key.code {
+            KeyCode::Esc => {
+                app.toast = Some(("Tag edit cancelled".into(), std::time::Instant::now()))
+            }
+            KeyCode::Tab => edit.field = (edit.field + 1) % 2,
+            KeyCode::Enter | KeyCode::Char('s')
+                if key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                if let Some(path) = edit.track.path.clone() {
+                    match crate::tag_edit::write_tags(&path, &edit.title, &edit.artist) {
+                        Ok((old_title, old_artist)) => {
+                            app.tag_undo = Some(crate::app::TagEdit {
+                                title: old_title,
+                                artist: old_artist,
+                                original: edit.original.clone(),
+                                field: 0,
+                                track: edit.track.clone(),
+                            });
+                            let lib = app.library.clone();
+                            let id = edit.track.id.clone();
+                            let (title, artist) = (edit.title.clone(), edit.artist.clone());
+                            tokio::spawn(async move {
+                                let mut guard = lib.write();
+                                if let Some(t) = guard.tracks.iter_mut().find(|t| t.id == id) {
+                                    t.title = title;
+                                    t.artist = artist;
+                                }
+                                guard.bump();
+                            });
+                            app.toast = Some((
+                                "Tags saved — press Ctrl-Z to undo".into(),
+                                std::time::Instant::now(),
+                            ));
+                        }
+                        Err(err) => app.toast = Some((err, std::time::Instant::now())),
+                    }
+                } else {
+                    app.toast = Some((
+                        "This track has no file to edit".into(),
+                        std::time::Instant::now(),
+                    ));
+                }
+            }
+            KeyCode::Backspace => {
+                let target = if edit.field == 0 {
+                    &mut edit.title
+                } else {
+                    &mut edit.artist
+                };
+                target.pop();
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                let target = if edit.field == 0 {
+                    &mut edit.title
+                } else {
+                    &mut edit.artist
+                };
+                target.push(c);
+            }
+            _ => {}
+        }
+        app.tag_edit = Some(edit);
         return;
     }
     if matches!(app.view, View::ArtistDetail | View::AlbumDetail) {
@@ -851,6 +955,27 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 std::time::Instant::now(),
             ));
         }
+        KeyCode::Char('E') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if let Some(track) = app
+                .visible_tracks
+                .get(app.selected_index)
+                .cloned()
+                .or_else(|| app.audio_status.borrow().now_playing.clone())
+            {
+                app.tag_edit = Some(crate::app::TagEdit {
+                    title: track.title.clone(),
+                    artist: track.artist.clone(),
+                    original: (track.title.clone(), track.artist.clone()),
+                    field: 0,
+                    track,
+                });
+            } else {
+                app.toast = Some((
+                    "Pick a track to edit first".into(),
+                    std::time::Instant::now(),
+                ));
+            }
+        }
         KeyCode::Char('E') => {
             let cur = ting_core::eq_by_name(&app.settings.eq).unwrap_or(ting_core::EQ_PRESETS[0]);
             let next = cur.next();
@@ -1056,6 +1181,36 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.device_list = crate::audio::output_devices();
             app.device_sel = 0;
             app.device_chooser_open = true;
+        }
+        KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if let Some(edit) = app.tag_undo.take() {
+                if let Some(path) = edit.track.path.clone() {
+                    match crate::tag_edit::write_tags(&path, &edit.title, &edit.artist) {
+                        Ok(_) => {
+                            app.toast =
+                                Some(("Tag change undone".into(), std::time::Instant::now()))
+                        }
+                        Err(err) => app.toast = Some((err, std::time::Instant::now())),
+                    }
+                }
+            } else {
+                app.toast = Some(("Nothing to undo yet".into(), std::time::Instant::now()));
+            }
+        }
+        KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if let Some(edit) = app.tag_undo.take() {
+                if let Some(path) = edit.track.path.clone() {
+                    match crate::tag_edit::write_tags(&path, &edit.title, &edit.artist) {
+                        Ok(_) => {
+                            app.toast =
+                                Some(("Tag change undone".into(), std::time::Instant::now()))
+                        }
+                        Err(err) => app.toast = Some((err, std::time::Instant::now())),
+                    }
+                }
+            } else {
+                app.toast = Some(("Nothing to undo yet".into(), std::time::Instant::now()));
+            }
         }
         KeyCode::Char('z') => {
             let arm = !app.audio_status.borrow().sleep_at_end;
@@ -1386,7 +1541,7 @@ async fn run_action(app: &mut App, action: &str) {
     }
 }
 
-fn rescan_library(app: &mut App) {
+pub fn rescan_library(app: &mut App) {
     let lib = app.library.clone();
     let dirs = app.settings.music_dirs.clone();
     app.toast = Some(("Rescanning library...".into(), std::time::Instant::now()));
@@ -1800,9 +1955,7 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
                         if idx < app.visible_tracks.len() {
                             app.selected_index = idx;
                             if let Some(track) = app.visible_tracks.get(idx).cloned() {
-                                let _ = app
-                                    .audio_cmd
-                                    .send(crate::audio::AudioCommand::Play(track));
+                                let _ = app.audio_cmd.send(crate::audio::AudioCommand::Play(track));
                             }
                             return;
                         }

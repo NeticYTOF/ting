@@ -26,6 +26,8 @@ fn test_app() -> ting::app::App {
         audio_cmd: audio_cmd_tx,
         audio_status: status_rx,
         fetch_events: fetch_event_rx,
+        watch_sig: (0, 0),
+        watch_at: None,
         scan_reports: {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             drop(tx);
@@ -110,6 +112,8 @@ fn test_app() -> ting::app::App {
         lyrics_pending: std::collections::HashSet::new(),
         settings_sel: 0,
         settings_prompt: None,
+        tag_edit: None,
+        tag_undo: None,
         sleep_deadline: None,
         scrobbles: ting_core::ScrobbleLog::default(),
         device_list: Vec::new(),

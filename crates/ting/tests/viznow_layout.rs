@@ -98,6 +98,8 @@ fn viz_app() -> ting::app::App {
         play_counts: std::collections::HashMap::new(),
         settings_sel: 0,
         settings_prompt: None,
+        tag_edit: None,
+        tag_undo: None,
         sleep_deadline: None,
         scrobbles: ting_core::ScrobbleLog::default(),
         device_list: Vec::new(),
@@ -114,6 +116,8 @@ fn viz_app() -> ting::app::App {
         viz_rect: None,
         art_rows: 0,
         scan_warnings: Vec::new(),
+        watch_sig: (0, 0),
+        watch_at: None,
         scan_reports: {
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
             drop(tx);
