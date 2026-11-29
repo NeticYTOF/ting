@@ -764,6 +764,36 @@ async fn footer_hints_keep_only_the_current_keys() {
 }
 
 #[tokio::test]
+async fn error_states_name_the_recovery_key() {
+    // No output device.
+    let mut app = test_app();
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("no speakers found yet — press d to pick a device"));
+
+    // Fetch failure toast.
+    let mut app = test_app();
+    app.toast = Some((
+        ting::fetch::friendly_fetch_error("could not run downloader: not found"),
+        std::time::Instant::now(),
+    ));
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("install it"), "fetch error names the fix");
+
+    // No lyrics, with a refetch key.
+    let mut app = test_app();
+    app.tab = ting::app::Tab::Lyrics;
+    let id = app.audio_status.borrow().now_playing.clone().unwrap().id;
+    app.lyrics_shared.write().insert(
+        id,
+        ting::lyrics_net::LyricsHit {
+            plain: None,
+            synced: None,
+        },
+    );
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("Press l to try again"));
+}
+#[tokio::test]
 async fn settings_screen_is_grouped_and_decluttered() {
     let mut app = test_app();
     app.view = ting::app::View::Settings;
