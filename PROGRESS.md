@@ -14,13 +14,13 @@
      longer appears twice; the queue footer owns the `J/K` hint while the panel
      keeps its list keys; `a` on two rows is proven to queue both tracks;
      splash names a missing folder and its `o` fix. Settings keeps one hint
-     in the footer, and help leaves the player visible behind its box.
-     Overlay and footer truth tests pass at 140×40.
-   - Final verification pass (2026-11-30): the engine keeps preloaded rows in
-     the published queue until they actually play; the queue panel leaves key
-     hints to the footer; a configured missing folder is named on the splash
-     with its `o` fix; the empty search box shows its own key line; splash art,
-     wordmark and tour box scale cleanly at 100×30, 140×40 and 180×50.
+     in the footer. Overlay and footer truth tests pass at 140×40.
+   - Final render pass (2026-11-30): tour wraps and centres at every size;
+     splash copy, tabs, art and toast stay clear; Streaming has its own frame;
+     search keeps one hint; player rows and tall art fit; help, modals and
+     toasts size to content without leaking player glyphs; stats, settings,
+     discover, pill and palette padding is consistent. Rendered-buffer tests
+     cover 100×30, 140×40 and 180×50.
 - Rust workspace: `ting-core` (paths, settings, library, playlists, stats, scrobbles,
   theme, eq, m3u), `ting` (TUI + engine), `ting-art` (pluggable cover-art CLI with
   `--palette`). Clippy-clean on Windows; 19 test suites green including a 10k rescan guard.
