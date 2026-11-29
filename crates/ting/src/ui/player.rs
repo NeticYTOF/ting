@@ -771,12 +771,8 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
     let kind = app.visualizer;
     let live = status.now_playing.is_some() && status.playing;
-    // Every kind fills exactly the strip width — 32 bands with spacing, or
-    // clipped/widened glyphs on unusual sizes — never past the right edge.
-    let cells = area.width.saturating_sub(2) as usize; // 2 for the title gutters
-    let mut line = String::with_capacity(cells * 4);
-    // A gentle breathing idle drives all three kinds when nothing plays,
-    // so the strip feels alive the instant you glance at it.
+    let cells = area.width.saturating_sub(2) as usize;
+    let mut spans: Vec<Span<'static>> = Vec::with_capacity(cells);
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f32())
@@ -785,12 +781,10 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
         0.5
     } else {
         ((t * std::f32::consts::TAU / 6.0).sin() + 1.0) * 0.5
-    }; // 6s sway
+    };
     match kind {
         crate::ui::VisualizerKind::Spectrum => {
             let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-            // 32 bands at 2 cells each = 64; on wider strips we hold at 64
-            // glyphs leaving calm margins, narrower strips drop high bands.
             let band_pairs = (cells / 2).min(status.spectrum.len());
             for (i, b) in status.spectrum.iter().enumerate().take(band_pairs) {
                 let level = if live {
@@ -799,8 +793,17 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
                     let hill = ((i as f32 * 0.7).sin() + ((i as f32 * 0.31) + t).cos()) * 0.5;
                     ((hill * 0.5 + 0.5) * (1.0 + breath)).round() as usize
                 };
-                line.push(blocks[level.min(7)]);
-                line.push(' ');
+                let frac = if band_pairs <= 1 {
+                    0.0
+                } else {
+                    i as f32 / (band_pairs - 1) as f32
+                };
+                let color =
+                    gradient_between(crate::ui::ACCENT_BRIGHT(), crate::ui::ACCENT_DEEP(), frac);
+                spans.push(Span::styled(
+                    format!("{} ", blocks[level.min(7)]),
+                    Style::new().fg(color),
+                ));
             }
         }
         crate::ui::VisualizerKind::Waveform => {
@@ -818,11 +821,21 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
                 } else {
                     (amp * 2.5).round() as usize
                 };
-                line.push(if even { dots[level.min(6)] } else { ' ' });
+                let frac = i as f32 / band_pairs.max(1) as f32;
+                let color =
+                    gradient_between(crate::ui::ACCENT_BRIGHT(), crate::ui::ACCENT_DEEP(), frac);
+                spans.push(Span::styled(
+                    if even {
+                        dots[level.min(6)].to_string()
+                    } else {
+                        " ".to_string()
+                    },
+                    Style::new().fg(color),
+                ));
             }
         }
         crate::ui::VisualizerKind::Oscilloscope => {
-            let w = cells; // exact width, never past the edge
+            let w = cells;
             for x in 0..w {
                 let ft = x as f32 / w.max(1) as f32;
                 let phase = ft * std::f32::consts::TAU;
@@ -832,11 +845,10 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
                         3.0,
                     )
                 } else {
-                    // Idle: one slow, breathing sine trace.
                     (0.18 + breath * 0.22, 1.0)
                 };
                 let v = (amp * (phase * freq + t).sin() * 4.0).round() as i32;
-                line.push(match v {
+                let ch = match v {
                     3.. => '▄',
                     2 => '▂',
                     1 => '▁',
@@ -844,7 +856,10 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
                     -2 => '▒',
                     -3.. => '▀',
                     _ => '─',
-                });
+                };
+                let color =
+                    gradient_between(crate::ui::ACCENT_BRIGHT(), crate::ui::ACCENT_DEEP(), ft);
+                spans.push(Span::styled(ch.to_string(), Style::new().fg(color)));
             }
         }
     }
@@ -855,10 +870,17 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
             format!(" {} ", kind.label()),
             Style::new().fg(DIM()),
         ));
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(line, Style::new().fg(ACCENT())))).block(block),
-        area,
-    );
+    f.render_widget(Paragraph::new(Line::from(spans)).block(block), area);
+}
+
+fn gradient_between(a: Color, b: Color, f: f32) -> Color {
+    let f = f.clamp(0.0, 1.0);
+    if let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) {
+        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
+        Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
+    } else {
+        a
+    }
 }
 
 fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
