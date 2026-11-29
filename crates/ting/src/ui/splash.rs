@@ -113,14 +113,16 @@ const DISC: &[&str] = &[
     "        .:/+oosssoo+/:.        ",
 ];
 
-/// Crisp five-row block font: uniform one-cell strokes, equal heights and
-/// even two-cell spacing between letters.
+/// Lowercase pixel font. Strokes are two cells wide and `g` drops below
+/// the shared baseline.
 const TITLE: &[&str] = &[
-    "█████  █████  ██  █  █████",
-    "  █      █    ███ █  ██   ",
-    "  █      █    ██ ██  ██ ██",
-    "  █      █    ██  █  ██ ██",
-    "  █    █████  ██  █   ████",
+    " ██       ██      ████     ████",
+    " ██      ████    ██  ██    ██  ██",
+    " ████     ██         ██  ████",
+    " ██      ██      ██  ██    ██ ██",
+    " ██      ██        ████    ██",
+    "                            ██",
+    "  ██████████",
 ];
 
 /// Width of the centred branding group (disc, wordmark and tagline).
@@ -140,6 +142,30 @@ pub fn branding_rect(area: Rect) -> Rect {
 
 pub fn wordmark_rows() -> &'static [&'static str] {
     TITLE
+}
+
+pub fn wordmark_gradient() -> [ratatui::style::Color; 7] {
+    let accent = crate::ui::THEME.read().accent;
+    let sky = mix_rgb(accent, (128, 204, 255));
+    let lavender = mix_rgb(accent, (196, 181, 253));
+    [
+        ratatui::style::Color::Rgb(sky.0, sky.1, sky.2),
+        ratatui::style::Color::Rgb(
+            (sky.0 as u16 * 3 / 4 + lavender.0 as u16 / 4) as u8,
+            (sky.1 as u16 * 3 / 4 + lavender.1 as u16 / 4) as u8,
+            (sky.2 as u16 * 3 / 4 + lavender.2 as u16 / 4) as u8,
+        ),
+        ratatui::style::Color::Rgb(lavender.0, lavender.1, lavender.2),
+        ratatui::style::Color::Rgb(lavender.0, lavender.1, lavender.2),
+        ratatui::style::Color::Rgb(accent.0, accent.1, accent.2),
+        ratatui::style::Color::Rgb(accent.0, accent.1, accent.2),
+        ratatui::style::Color::Rgb(accent.0, accent.1, accent.2),
+    ]
+}
+
+fn mix_rgb(a: (u8, u8, u8), b: (u8, u8, u8)) -> (u8, u8, u8) {
+    let mix = |x: u8, y: u8| (x as u16 / 3 * 2 + y as u16 / 3) as u8;
+    (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
 }
 
 fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
@@ -206,9 +232,11 @@ fn draw_branding(f: &mut ratatui::Frame, area: Rect) {
         width: right.width,
         height: title_rows,
     };
+    let gradient = wordmark_gradient();
     let title: Vec<Line> = TITLE
         .iter()
-        .map(|l| Line::from(Span::styled(*l, Style::new().fg(ACCENT()))))
+        .zip(gradient.iter())
+        .map(|(l, color)| Line::from(Span::styled(*l, Style::new().fg(*color))))
         .collect();
     f.render_widget(
         Paragraph::new(title)

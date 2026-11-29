@@ -567,6 +567,25 @@ async fn splash_tagline_is_centered_in_the_rendered_frame() {
 }
 
 #[tokio::test]
+async fn lowercase_wordmark_renders_with_gradient() {
+    for (w, h) in [(80u16, 24u16), (140, 40)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Splash;
+        let rows = rows_at(w, h, &mut app);
+        let joined = rows.join("\n");
+        for row in ting::ui::splash::wordmark_rows() {
+            let needle = row.trim_matches(' ');
+            assert!(
+                joined.contains(needle),
+                "{w}x{h} wordmark row {needle:?} missing"
+            );
+        }
+        let gradient = ting::ui::splash::wordmark_gradient();
+        assert_ne!(gradient[0], gradient[6], "gradient changes top to bottom");
+    }
+}
+
+#[tokio::test]
 async fn dump_splash_and_tour_frames() {
     for (w, h) in [(80u16, 24u16), (100, 30), (120, 34), (120, 40), (140, 40)] {
         for (name, tour) in [("splash", false), ("tour", true)] {
