@@ -304,19 +304,20 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
         ),
     };
     // On small screens the box moves into the free upper-left area so it
-    // never covers the centred disc or wordmark; larger screens keep the
-    // roomy centred composition.
+    // never covers the centred disc or wordmark. It also stops at least one
+    // column before the centred disc's left edge.
     let compact = f.area().width < 100 || f.area().height < 28;
     let (w, h, area) = if compact {
+        let disc_left = crate::ui::splash::branding_rect(f.area()).x;
+        let width = disc_left
+            .saturating_sub(f.area().x)
+            .saturating_sub(3)
+            .max(10)
+            .min(f.area().width.saturating_sub(2));
         (
-            24.min(f.area().width.saturating_sub(2)),
+            width,
             6,
-            Rect::new(
-                f.area().x + 1,
-                f.area().y + 4,
-                24.min(f.area().width.saturating_sub(2)),
-                6,
-            ),
+            Rect::new(f.area().x + 1, f.area().y + 4, width, 6),
         )
     } else {
         let w = 60.min(f.area().width.saturating_sub(2));
@@ -325,7 +326,7 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
         (w, h, area)
     };
     let hint = if compact {
-        "ENTER next · Esc skip"
+        "ENTER · Esc skip"
     } else {
         "ENTER next  ·  Esc skip  ·  fades away on its own"
     };
@@ -335,8 +336,14 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
         .border_style(Style::new().fg(ACCENT()))
         .title(format!(" A quick tour · {}/4 ", step + 1))
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    let compact_body: &[&str] = &["Enter plays · ? shows keys"];
-    let body = if compact { compact_body } else { body };
+    let compact_body: &[&str] = if compact && w < 22 {
+        &["Enter plays · ?"]
+    } else if compact {
+        &["Enter plays · ? keys"]
+    } else {
+        body
+    };
+    let body = compact_body;
     let mut lines = vec![Line::from(Span::styled(
         title,
         Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),

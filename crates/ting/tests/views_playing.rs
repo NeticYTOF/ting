@@ -580,6 +580,25 @@ async fn tour_box_hides_splash_art_behind_it() {
 }
 
 #[tokio::test]
+async fn compact_tour_keeps_a_gap_from_the_disc() {
+    for (w, h) in [(80u16, 24u16), (100, 30)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Splash;
+        app.tour_step = Some(0);
+        let rows = vec_for(w, h, &mut app).await;
+        let width = 14.min(w as usize);
+        let prefix_width = width;
+        for row in rows.iter().skip(3).take(2) {
+            let prefix: String = row.chars().take(prefix_width).collect();
+            assert!(
+                !prefix.contains("╯") && !prefix.contains("│"),
+                "{w}x{h} tour box touches disc: {prefix:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn tour_box_keeps_the_wordmark_untouched() {
     for (w, h) in [(80u16, 24u16), (120, 34)] {
         let mut plain = test_app();
