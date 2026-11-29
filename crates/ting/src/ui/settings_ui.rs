@@ -42,13 +42,13 @@ pub const ROWS: &[Row] = &[
     Row::SourceQuality,
     Row::Eq,
     Row::Theme,
+    Row::Contrast,
     Row::Visualizer,
     Row::VizStyle,
     Row::CoverArt,
-    Row::Contrast,
-    Row::ReducedMotion,
     Row::AsciiArt,
     Row::Gradient,
+    Row::ReducedMotion,
     Row::PillCorner,
     Row::Presence,
 ];
@@ -202,9 +202,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 Row::CoverArt,
                 Row::AsciiArt,
                 Row::Gradient,
+                Row::ReducedMotion,
             ],
         ),
-        ("BEHAVIOUR", &[Row::ReducedMotion, Row::PillCorner]),
+        ("BEHAVIOUR", &[Row::PillCorner]),
         ("ADVANCED", &[Row::Presence]),
     ];
 

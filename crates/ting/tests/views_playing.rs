@@ -929,6 +929,53 @@ async fn artist_filter_toggles_with_real_keys() {
 }
 
 #[tokio::test]
+async fn empty_states_point_to_the_fix() {
+    let mut app = test_app();
+    app.library.write().tracks.clear();
+    app.audio_status = tokio::sync::watch::channel(Default::default()).1;
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("no music yet — press o to add your folder"),
+        "empty library names its fix"
+    );
+
+    let mut app = test_app();
+    app.search_open = true;
+    app.search_query = "zzzz".to_string();
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("nothing for “zzzz” yet"),
+        "empty search explains itself"
+    );
+
+    let mut app = test_app();
+    app.scrobbles.entries.clear();
+    app.view = ting::app::View::Discover;
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("nothing to rediscover yet — play more music"),
+        "Discover explains its empty rediscover list"
+    );
+
+    let mut app = test_app();
+    app.view = ting::app::View::Stats;
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("play something and your history grows here"),
+        "Stats names its fix"
+    );
+
+    let mut app = test_app();
+    let track = app.library.read().tracks[0].clone();
+    app.playlist_prompt = Some(ting::app::PlaylistPrompt::Choose(track));
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("No playlists yet — press N"),
+        "playlist chooser names its fix"
+    );
+}
+
+#[tokio::test]
 async fn tag_edit_accepts_letters_tab_and_escape() {
     let mut app = test_app();
     let ctrl_e = crossterm::event::KeyEvent::new(

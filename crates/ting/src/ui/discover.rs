@@ -95,7 +95,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if quiet.is_empty() {
         empty(
             &mut lines,
-            "nothing here yet — come back after a month of listening",
+            "nothing to rediscover yet — play more music and come back later",
         );
     }
     drop(lib);
