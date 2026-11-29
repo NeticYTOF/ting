@@ -3,7 +3,20 @@
 All notable changes to ting are recorded here. Versions follow semantic
 versioning; unreleased work accumulates at the top until a tag is cut.
 
-## Unreleased
+
+## Unreleased — visual polish pass
+
+- Full-screen visualizer reworked into distinct space-to-violet bars with
+  smooth sub-cell tops, 1-column gutters, unified backgrounds and slow
+  peak-hold marks, still animated by the playback clock.
+- Splash, help and command palette cleared their backgrounds; help gained a
+  fixed key column and the palette shows result counts and selection.
+- Queue reads as an aligned table (rank, title, artist).
+- Search compacted to a 72×14 overlay with result counts and whole hints.
+- Settings show scroll position and hidden-row hints at 140×40.
+- Discover sections now show item counts with dotted rules.
+- Playlist prompts right-align the save mark; the tag editor clips values
+  inside a label column.
 
 - README accuracy pass: theme count, progress line and tag-edit keys now match
   the running app.

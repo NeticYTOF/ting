@@ -1,7 +1,11 @@
 # PROGRESS
 
-## Done
-- Public GitHub repo: https://github.com/NeticYTOF/ting (all commits authored as NeticYTOF).
+## Done — visual polish pass (140×40 reference)
+   - Visualizer: distinct sky-to-violet bars, smooth sub-cell tops, 1-column
+     gutters, unified bar backgrounds, slow peak-hold marks; buffer-level tests.
+   - Splash/help/palette/queue/search/settings/discover/playlist/tag-edit pass
+     committed; smaller sizes degrade cleanly through the existing four-size suites.
+
 - Rust workspace: `ting-core` (paths, settings, library, playlists, stats, scrobbles,
   theme, eq, m3u), `ting` (TUI + engine), `ting-art` (pluggable cover-art CLI with
   `--palette`). Clippy-clean on Windows; 19 test suites green including a 10k rescan guard.
@@ -138,7 +142,7 @@ cycle and pill. Rough edges found and fixed:
 - Lyrics misses name the refetch key instead of leaving a dead end.
 - Themed hints and help list every added key (verified by render tests).
 
-## Done
+## Done — pre-polish baseline
 Final verified code commit: `8824e7c`. The player is polished and complete
 for the brief: audio engine, library cache, all views, themes, lyrics,
 visualizers, playlists, sleep/speed, mouse and keyboard control, Linux parity,
