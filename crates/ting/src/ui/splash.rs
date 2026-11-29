@@ -471,43 +471,58 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     .split(area);
 
     motif::header(f, rows[0], app.pill_index, "VISUALIZERS");
-    motif::header_right(f, rows[0], "SPACE play/pause · q back");
-    f.render_widget(motif::pills(app.pill_index), rows[1]);
+    motif::header_right(f, rows[0], "SPACE play/pause · q back ");
+    let tabs = Rect {
+        x: rows[1].x + 1,
+        width: rows[1].width.saturating_sub(2),
+        ..rows[1]
+    };
+    f.render_widget(motif::pills(app.pill_index), tabs);
 
     let status = app.audio_status.borrow().clone();
     let bar_chars = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let mut lines = Vec::new();
+    let spectrum = Rect {
+        x: rows[2].x + 1,
+        width: rows[2].width.saturating_sub(2),
+        ..rows[2]
+    };
+    let cells = spectrum.width.saturating_sub(4) as usize;
+    let mut lines = vec![motif::dotted_rule(spectrum.width as usize, "SPECTRUM")];
     for band in 0..8usize {
-        let mut glyphs = String::new();
-        for b in status.spectrum.iter().skip(band).step_by(8) {
-            let lvl = (*b * 7.0).round() as usize;
-            glyphs.push(bar_chars[lvl.min(7)]);
-            glyphs.push(' ');
-        }
+        let glyphs: String = (0..cells)
+            .map(|i| {
+                let idx = (band * 4 + i * 32 / cells.max(1)) % 32;
+                let level = (status.spectrum[idx] * 7.0).round() as usize;
+                bar_chars[level.min(7)]
+            })
+            .collect();
         lines.push(Line::from(vec![
             Span::styled(format!(" {:>2} ", band + 1), Style::new().fg(DIM())),
             Span::styled(glyphs, Style::new().fg(ACCENT())),
         ]));
     }
-    let rule = motif::dotted_rule(rows[2].width as usize, "SPECTRUM");
-    lines.insert(0, rule);
-    f.render_widget(Paragraph::new(lines), rows[2]);
+    f.render_widget(Paragraph::new(lines), spectrum);
 
     let pct = if status.total_secs > 0.0 {
         (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
     } else {
         0.0
     };
+    let wave_area = Rect {
+        x: rows[3].x + 1,
+        width: rows[3].width.saturating_sub(2),
+        ..rows[3]
+    };
     let wave = motif::wave(
         pct,
         status.playing,
-        rows[3].width as usize,
+        wave_area.width as usize,
         status.total_secs,
         status.elapsed_secs,
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT())))),
-        rows[3],
+        wave_area,
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
@@ -545,8 +560,13 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     .split(area);
 
     motif::header(f, rows[0], app.pill_index, "STREAMING");
-    motif::header_right(f, rows[0], "←→ source · F new link · ENTER fetch · q back");
-    f.render_widget(motif::pills(app.pill_index), rows[1]);
+    motif::header_right(f, rows[0], "←→ source · F new link · ENTER fetch · q back ");
+    let tabs = Rect {
+        x: rows[1].x + 1,
+        width: rows[1].width.saturating_sub(2),
+        ..rows[1]
+    };
+    f.render_widget(motif::pills(app.pill_index), tabs);
 
     // Source chips: generic descriptions of what the fetch engine accepts.
     let sources = crate::ui::splash::STREAM_SOURCES;
@@ -579,7 +599,15 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         )),
     ];
     f.render_widget(Paragraph::new(lines), rows[3]);
-    let mut log_lines = vec![motif::dotted_rule(rows[4].width as usize, "RECENT FETCHES")];
+    let log_area = Rect {
+        x: rows[4].x + 1,
+        width: rows[4].width.saturating_sub(2),
+        ..rows[4]
+    };
+    let mut log_lines = vec![motif::dotted_rule(
+        log_area.width as usize,
+        "RECENT FETCHES",
+    )];
     for ev in app
         .fetch_log
         .iter()
@@ -600,7 +628,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )));
     }
-    f.render_widget(Paragraph::new(log_lines), rows[4]);
+    f.render_widget(Paragraph::new(log_lines), log_area);
 
     let status = app.audio_status.borrow().clone();
     let pct = if status.total_secs > 0.0 {
@@ -608,16 +636,21 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     } else {
         0.0
     };
+    let wave_area = Rect {
+        x: rows[5].x + 1,
+        width: rows[5].width.saturating_sub(2),
+        ..rows[5]
+    };
     let wave = motif::wave(
         pct,
         status.playing,
-        rows[5].width as usize,
+        wave_area.width as usize,
         status.total_secs,
         status.elapsed_secs,
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT())))),
-        rows[5],
+        wave_area,
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(

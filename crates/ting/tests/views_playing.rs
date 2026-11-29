@@ -581,12 +581,22 @@ async fn streaming_has_its_own_frame_at_all_sizes() {
         let stream_rows = vec_for(w, h, &mut stream).await;
         let stream_text = stream_rows.join("\n");
         assert!(
-            stream_text.contains("STREAMING"),
-            "{w}x{h} streaming header missing: {stream_text:?}"
+            stream_text.contains("sources:")
+                && stream_text.contains("RECENT FETCHES")
+                && stream_text.contains("Fetch music from a link"),
+            "{w}x{h} streaming content missing: {stream_text:?}"
         );
         assert!(
-            stream_text.contains("Fetch music from a link"),
-            "{w}x{h} streaming note missing"
+            !stream_text.contains("SPECTRUM"),
+            "{w}x{h} streaming still uses the spectrum layout"
+        );
+        let spectrum_row = vis_rows
+            .iter()
+            .find(|r| r.contains("▂") || r.contains("▁") || r.contains("▃"))
+            .expect("spectrum bars");
+        assert!(
+            spectrum_row.chars().count() >= (w as usize).saturating_sub(8),
+            "{w}x{h} spectrum bars too narrow: {spectrum_row:?}"
         );
         assert_ne!(
             vis_rows.join("\n"),
