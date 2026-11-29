@@ -5,6 +5,8 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 
 ## Unreleased
 
+- Lyrics lookup tries the fetch tool before the direct service, caches
+  misses and hits, and `l` starts a fresh lookup.
 - First-run 20-second tour, skippable and remembered.
 - Mouse: click tabs, list rows and visualizer style; wheel scrolls lists.
 - Library: folder watch, duplicate-safe scans and reversible tag editing.

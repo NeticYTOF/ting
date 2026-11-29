@@ -1066,6 +1066,28 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.toast = Some(("back to the full library".into(), std::time::Instant::now()));
             }
         }
+        KeyCode::Char('l') => {
+            let t = app.audio_status.borrow().now_playing.clone();
+            match t {
+                Some(track) => {
+                    app.lyrics_shared.write().remove(&track.id);
+                    app.lyrics_pending.remove(&track.id);
+                    app.tab = Tab::Lyrics;
+                    app.view = View::Player;
+                    crate::ui::player::spawn_lyrics_fetch(
+                        app, &track.title, &track.artist, &track.id,
+                    );
+                    app.toast = Some((
+                        "Looking for lyrics again — one moment".into(),
+                        std::time::Instant::now(),
+                    ));
+                }
+                None => app.toast = Some((
+                    "Start a song first, then press l for lyrics".into(),
+                    std::time::Instant::now(),
+                )),
+            }
+        }
         KeyCode::Char('f') | KeyCode::Char('F') => {
             app.show_fetch_prompt = true;
             app.focused_list = FocusList::FetchPrompt;

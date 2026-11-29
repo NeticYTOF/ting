@@ -104,6 +104,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `M` | floating desktop pill window |
 | `,` / `.` | park the pill in another corner |
 | `F` | fetch music from a link |
+| `l` | look up lyrics again (checks the download tool, then the service) |
 | `R` | rescan the library |
 | `T` | cycle theme (seven presets, then album colors; saved) |
 | `t` | sleep timer: off → 15 → 30 → 60 → 90 min |

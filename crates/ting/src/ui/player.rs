@@ -482,6 +482,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             let budget = rows[1].height.saturating_sub(1) as usize;
             if let Some(t) = &status.now_playing {
                 let elapsed = status.elapsed_secs;
+                // A finished fetch no longer counts as pending, so a
+                // later refetch key can start a fresh lookup.
+                if app.lyrics_shared.read().contains_key(&t.id) {
+                    app.lyrics_pending.remove(&t.id);
+                }
                 match crate::audio::decode::lyrics_for(t) {
                     Some(raw) => synced_lyrics(&raw, elapsed + app.lyrics_offset as f64, budget),
                     None => {
@@ -495,11 +500,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                             Some(_) => vec![
                                 Line::from(""),
                                 Line::from(Span::styled(
-                                    "no lyrics for this one",
+                                    "no lyrics turned up for this one",
                                     Style::new().fg(ACCENT()),
                                 )),
                                 Line::from(Span::styled(
-                                    "ting looked in the file and online — some songs just play without words",
+                                    "checked the file and online — some songs just play without words. Press l to try again",
                                     Style::new().fg(DIM()),
                                 )),
                                 Line::from(Span::styled(
@@ -856,7 +861,7 @@ fn draw_hints(f: &mut ratatui::Frame, area: Rect) {
 
 /// Kick a background lyrics search; the shared cache is updated from the
 /// worker thread, and the next frame picks it up. Never blocks the UI.
-fn spawn_lyrics_fetch(app: &mut App, title: &str, artist: &str, id: &str) {
+pub fn spawn_lyrics_fetch(app: &mut App, title: &str, artist: &str, id: &str) {
     app.lyrics_pending.insert(id.to_string());
     let shared = app.lyrics_shared.clone();
     let (title, artist, id) = (title.to_string(), artist.to_string(), id.to_string());

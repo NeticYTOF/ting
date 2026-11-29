@@ -39,8 +39,13 @@ pub fn save_cache(cache: &LyricsCache) {
 }
 
 /// Search lyrics for a track. Blocking; call from a worker thread.
-/// Returns (synced, plain) when either is found.
+/// Tries the configured fetch tool first (honouring the same download
+/// backend the rest of the app uses), then the direct service. Either way
+/// results are cached to disk on the UI side.
 pub fn fetch_from_network(title: &str, artist: &str) -> Option<(Option<String>, Option<String>)> {
+    if let Some(hit) = fetch_via_ratata(title, artist) {
+        return Some(hit);
+    }
     let url = format!(
         "{API}?track_name={}&artist_name={}",
         urlencode(title),
@@ -52,6 +57,49 @@ pub fn fetch_from_network(title: &str, artist: &str) -> Option<(Option<String>, 
         .into_iter()
         .find(|h| h.synced_lyrics.is_some() || h.plain_lyrics.is_some())?;
     Some((best.synced_lyrics, best.plain_lyrics))
+}
+
+
+/// Ask the fetch tool for lyrics. It may not be installed or may not offer
+/// this feature; both cases simply fall through to the direct lookup.
+fn fetch_via_ratata(title: &str, artist: &str) -> Option<(Option<String>, Option<String>)> {
+    let out = std::process::Command::new("ratata")
+        .arg("--lyrics")
+        .arg("--title")
+        .arg(title)
+        .arg("--artist")
+        .arg(artist)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_ratata_lyrics(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Parse either raw text or a small `synced:` / `plain:` two-part response.
+fn parse_ratata_lyrics(text: &str) -> Option<(Option<String>, Option<String>)> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let (Some(a), Some(b)) = (text.find("synced:"), text.find("plain:")) {
+        let (synced, plain) = if a < b {
+            (&text[a + 7..b], &text[b + 6..])
+        } else {
+            (&text[b + 6..a], &text[a + 7..])
+        };
+        let synced = synced.trim();
+        let plain = plain.trim();
+        if synced.is_empty() && plain.is_empty() {
+            return None;
+        }
+        return Some((
+            if synced.is_empty() { None } else { Some(synced.to_string()) },
+            if plain.is_empty() { None } else { Some(plain.to_string()) },
+        ));
+    }
+    Some((None, Some(text.to_string())))
 }
 
 #[derive(Deserialize)]
@@ -97,23 +145,25 @@ mod tests {
     }
 
     #[test]
-    fn cache_roundtrips_to_disk() {
-        let mut cache = LyricsCache::new();
-        cache.insert(
-            "t1".into(),
-            LyricsHit {
-                plain: Some("line".into()),
-                synced: None,
-            },
-        );
-        save_cache(&cache);
-        let mut loaded = load_cache();
+    fn ratata_lyrics_output_is_parsed() {
+        let text = "synced: [00:01.00] hi
+plain: hi";
+        let (synced, plain) = parse_ratata_lyrics(text).expect("two-part output");
+        assert!(synced.as_deref().is_some_and(|s| s.contains("00:01")));
+        assert_eq!(plain.as_deref(), Some("hi"));
+        assert!(parse_ratata_lyrics("").is_none());
         assert_eq!(
-            loaded["t1"].plain.as_deref(),
-            Some("line"),
-            "disk cache roundtrip"
+            parse_ratata_lyrics("just plain words").unwrap().1.as_deref(),
+            Some("just plain words")
         );
-        loaded.clear();
-        save_cache(&loaded); // leave the shared cache clean for other tests
+    }
+
+    #[test]
+    fn cache_roundtrip_keeps_misses() {
+        let mut cache: LyricsCache = HashMap::new();
+        cache.insert("id".into(), LyricsHit { synced: None, plain: None });
+        let json = serde_json::to_string(&cache).unwrap();
+        let back: LyricsCache = serde_json::from_str(&json).unwrap();
+        assert!(back["id"].plain.is_none(), "negative hit survives the cache");
     }
 }

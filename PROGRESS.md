@@ -91,6 +91,8 @@
 - On Windows use `CARGO_BUILD_JOBS=1` (or 2) when linking many test binaries;
   full parallel jobs can exhaust the OS paging file.
 
+- Lyrics: ratata-first lookup, disk cache and a refetch key (`l`).
+
 ## Next
 - Real waveform visualizer from ring-buffer samples (currently band-derived).
 - X11 desktop pill drawing beyond the current graceful stub.
