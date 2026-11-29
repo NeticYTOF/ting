@@ -124,8 +124,18 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
+/// Search box sized to its lines and kept below the art frame.
+pub fn search_rect(area: Rect, line_count: usize) -> Rect {
+    let w = 72.min(area.width);
+    let h = (line_count as u16 + 2)
+        .min(area.height.saturating_sub(2))
+        .max(5);
+    let x = area.x + (area.width.saturating_sub(w)) / 2;
+    let y = area.y + area.height.saturating_sub(h + 6);
+    Rect::new(x, y, w, h)
+}
 pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
-    let area = overlay_rect(f.area(), 72.min(f.area().width), 14);
+    let mut area = search_rect(f.area(), 5);
     // One combined row set across everything ting knows: tracks, playlists,
     // and commands. Each row knows what it is so Enter does the right thing.
     #[derive(Clone)]
@@ -304,10 +314,6 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             },
             Style::new().fg(DIM()),
         )));
-        lines.push(Line::from(Span::styled(
-            "type a few letters · ↑↓ choose · ENTER open · Esc close",
-            Style::new().fg(DIM()),
-        )));
     }
     app.search_rects.clear();
     for (i, hit) in rows.iter().enumerate() {
@@ -382,10 +388,8 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         };
         lines.push(Line::from(Span::styled(note, Style::new().fg(DIM()))));
     }
-    lines.push(Line::from(Span::styled(
-        format!(" {}", crate::ui::footer_hint(app)),
-        Style::new().fg(DIM()),
-    )));
+
+    area = search_rect(f.area(), lines.len());
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)

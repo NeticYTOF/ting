@@ -973,28 +973,36 @@ async fn search_shows_a_result_count_and_whole_hint() {
 }
 
 #[tokio::test]
-async fn empty_search_shows_the_same_key_hint() {
-    let mut app = test_app();
-    app.library.write().tracks.clear();
-    app.search_open = true;
-    assert_eq!(
-        ting::ui::footer_hint(&app),
-        "↑↓ choose · ENTER open · Esc close"
-    );
-    let rows = vec_for(140, 40, &mut app).await;
-    let joined = rows.join("\n");
-    assert!(
-        joined.contains("type a few letters"),
-        "the empty box carries its own hint, got: {joined:?}"
-    );
-    assert!(
-        joined.contains("↑↓ choose · ENTER open · Esc close"),
-        "the empty search box explains its keys, got: {joined:?}"
-    );
-    assert!(
-        !joined.contains("[ ] switch"),
-        "search footer does not start with the switch hint, got: {joined:?}"
-    );
+async fn search_keeps_one_hint_and_sizes_to_content() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        for (label, query) in [("empty-query", ""), ("no-results", "zzzznope")] {
+            let mut app = test_app();
+            app.library.write().tracks.clear();
+            app.search_open = true;
+            app.search_query = query.into();
+            let rows = vec_for(w, h, &mut app).await;
+            let joined = rows.join("\n");
+            let hint = "↑↓ choose · ENTER open · Esc close";
+            let count = joined.matches(hint).count();
+            assert_eq!(count, 1, "{w}x{h} {label} hint appears {count} times");
+            assert!(
+                !joined.contains("type a few letters"),
+                "{w}x{h} {label} has a second in-box hint"
+            );
+            let rect = ting::ui::overlays::search_rect(ratatui::layout::Rect::new(0, 0, w, h), 5);
+            assert!(rect.bottom() <= h, "{w}x{h} search box overflows");
+            assert!(
+                rect.y >= 8,
+                "{w}x{h} {label} search box overlaps the art frame: {rect:?}"
+            );
+            for row in &rows {
+                assert!(
+                    row.chars().count() <= w as usize,
+                    "{w}x{h} {label} row overflows: {row:?}"
+                );
+            }
+        }
+    }
 }
 
 #[tokio::test]
