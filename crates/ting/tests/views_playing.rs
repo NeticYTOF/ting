@@ -904,6 +904,25 @@ async fn help_tells_the_real_keys_for_tabs_sort_and_speed() {
 }
 
 #[tokio::test]
+async fn missing_folder_names_the_settings_key() {
+    let mut app = test_app();
+    app.view = ting::app::View::Splash;
+    app.scan_warnings = vec![
+        "couldn't open  Gone-9x7  — it may have moved; press o to point ting at the right place"
+            .into(),
+    ];
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("folder") || joined.contains("couldn't open"),
+        "the missing folder is named in a friendly line"
+    );
+    assert!(
+        joined.contains("press o"),
+        "the fix is the settings key, got: {joined:?}"
+    );
+}
+
+#[tokio::test]
 async fn esc_keeps_the_player_root_visible_while_music_plays() {
     let mut app = test_app();
     app.view = ting::app::View::Player;

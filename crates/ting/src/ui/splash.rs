@@ -12,7 +12,17 @@ use ratatui::widgets::Paragraph;
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
     let rows = Layout::vertical([
-        Constraint::Length(4), // top info
+        Constraint::Length(
+            if app
+                .scan_warnings
+                .iter()
+                .any(|w| w.contains("couldn't open"))
+            {
+                5
+            } else {
+                4
+            },
+        ), // top info
         Constraint::Min(8),    // branding
         Constraint::Length(6), // menu + progress
     ])
@@ -75,6 +85,23 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
         ],
     };
     drop(lib);
+    // One guaranteed line for missing folders, separate from the gentle
+    // scan-warning block: it always names the fix (press o).
+    let lines = if app
+        .scan_warnings
+        .iter()
+        .any(|w| w.contains("couldn't open"))
+    {
+        let mut l = lines;
+        l.push(Line::from(vec![
+            Span::styled("folder not found — ", Style::new().fg(ACCENT())),
+            Span::styled("press o", Style::new().fg(Color::Gray)),
+            Span::styled(" to point ting at the right place", Style::new().fg(DIM())),
+        ]));
+        l
+    } else {
+        lines
+    };
     let lines = if app.scan_warnings.is_empty() {
         lines
     } else {
