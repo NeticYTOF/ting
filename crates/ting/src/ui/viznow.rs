@@ -378,12 +378,10 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     }
                 } else {
                     let frac = row_i as f32 / rows_out.max(1) as f32;
-                    if bright || frac < 0.25 {
-                        crate::ui::ACCENT_BRIGHT()
-                    } else if frac < 0.65 {
-                        crate::ui::ACCENT()
+                    if bright {
+                        mix_rgb(crate::ui::ACCENT(), crate::ui::ACCENT_BRIGHT(), 1.0 - frac)
                     } else {
-                        crate::ui::ACCENT_DEEP()
+                        mix_rgb(crate::ui::ACCENT(), crate::ui::ACCENT_DEEP(), frac * 0.85)
                     }
                 }
             };
@@ -408,6 +406,17 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         })
         .collect();
     f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
+}
+
+fn mix_rgb(a: ratatui::style::Color, b: ratatui::style::Color, t: f32) -> ratatui::style::Color {
+    let t = t.clamp(0.0, 1.0);
+    if let (ratatui::style::Color::Rgb(r1, g1, b1), ratatui::style::Color::Rgb(r2, g2, b2)) = (a, b)
+    {
+        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+        ratatui::style::Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
+    } else {
+        a
+    }
 }
 
 fn draw_volume_wedge(f: &mut ratatui::Frame, app: &App, area: Rect) {

@@ -50,8 +50,16 @@ pub const ACTIONS: &[&str] = &[
     "New playlist",
     "Help",
     "Back to home",
-    "Quit",
 ];
+
+fn fit(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        text.to_string()
+    } else {
+        let prefix: String = text.chars().take(max.saturating_sub(1)).collect();
+        format!("{prefix}…")
+    }
+}
 
 pub fn action_matches(query: &str, limit: usize) -> Vec<usize> {
     fuzzy_filter(query, ACTIONS.iter().copied(), limit)
@@ -87,7 +95,10 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
         } else {
             Style::new().fg(Color::Gray)
         };
-        lines.push(Line::from(Span::styled(ACTIONS[*idx].to_string(), style)));
+        lines.push(Line::from(Span::styled(
+            fit(ACTIONS[*idx], (area.width as usize).saturating_sub(6)),
+            style,
+        )));
     }
     lines.push(Line::from(Span::styled(
         " ↑↓ choose · ENTER run · Esc close",
@@ -272,11 +283,35 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             Style::new().fg(Color::Gray)
         };
         let (marker, text) = match hit {
-            Hit::Track(t) => ("♪ ", format!("{} — {}", t.title, t.artist)),
-            Hit::Playlist(n) => ("≡ ", format!("{n} — playlist")),
-            Hit::Command(c) => ("→ ", c.clone()),
-            Hit::Album(n) => ("▣ ", format!("{n} — album")),
-            Hit::Artist(n) => ("◉ ", format!("{n} — artist")),
+            Hit::Track(t) => (
+                "♪ ",
+                fit(
+                    &format!("{} — {}", t.title, t.artist),
+                    (area.width as usize).saturating_sub(8),
+                ),
+            ),
+            Hit::Playlist(n) => (
+                "≡ ",
+                fit(
+                    &format!("{n} — playlist"),
+                    (area.width as usize).saturating_sub(8),
+                ),
+            ),
+            Hit::Command(c) => ("→ ", fit(c, (area.width as usize).saturating_sub(8))),
+            Hit::Album(n) => (
+                "▣ ",
+                fit(
+                    &format!("{n} — album"),
+                    (area.width as usize).saturating_sub(8),
+                ),
+            ),
+            Hit::Artist(n) => (
+                "◉ ",
+                fit(
+                    &format!("{n} — artist"),
+                    (area.width as usize).saturating_sub(8),
+                ),
+            ),
         };
         lines.push(Line::from(vec![
             Span::styled(

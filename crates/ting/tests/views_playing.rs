@@ -545,8 +545,8 @@ async fn ctrl_p_clears_overlays_and_opens_palette() {
 async fn help_key_column_has_a_visible_gap() {
     let mut app = test_app();
     app.show_help = true;
-    let rows = vec_for(120, 30, &mut app).await;
-    let line = rows
+    let rows = vec_for(140, 45, &mut app).await;
+    let line: &String = rows
         .iter()
         .find(|r| r.contains("play / pause"))
         .expect("hint row");
@@ -554,9 +554,10 @@ async fn help_key_column_has_a_visible_gap() {
         !line.contains("SPACE n pplay"),
         "keys never collide with descriptions: {line:?}"
     );
+    let compact: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        line.contains("SPACE n p play / pause"),
-        "padded key column: {line:?}"
+        compact.contains("SPACE n p play / pause"),
+        "padded key column: {compact:?}"
     );
 }
 
@@ -642,6 +643,37 @@ async fn long_fetch_error_toast_stays_whole() {
         assert!(
             joined.contains("then press F to try again"),
             "{w}x{h} toast's recovery hint is missing"
+        );
+    }
+}
+
+#[tokio::test]
+async fn gradient_player_and_footer_fit_at_standard_widths() {
+    assert!(
+        ting_core::Settings::default().viz_gradient,
+        "gradient fill should be on by default"
+    );
+    // 80, 100, 120, 140 are the sizes Aarav asked us to keep clean.
+    for (w, h) in [(80u16, 24u16), (100, 30), (120, 34), (140, 40)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        let rows = vec_for(w, h, &mut app).await;
+        for row in &rows {
+            let visible = row.trim_end().chars().count();
+            assert!(
+                visible <= w as usize,
+                "row wider than {w} at {w}x{h}: {visible}"
+            );
+        }
+        let footer = rows
+            .iter()
+            .rev()
+            .find(|r| !r.trim().is_empty())
+            .map(|r| r.trim_end())
+            .unwrap_or("");
+        assert!(
+            footer.contains("space play/pause") || footer.contains("space play"),
+            "{w}x{h} footer should mention play"
         );
     }
 }

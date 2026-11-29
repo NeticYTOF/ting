@@ -599,10 +599,12 @@ fn section(label: &str) -> Line<'static> {
 }
 
 fn hint(key: &str, what: &str) -> Line<'static> {
-    let key_cell: String = key.chars().take(9).collect();
+    // Fixed 14-cell key column with a single gutter. Keys are clipped
+    // cleanly and descriptions never start inside the key column.
+    let key_cell: String = key.chars().take(14).collect();
     Line::from(vec![
         Span::styled(
-            format!("  {key_cell:<9} "),
+            format!("{key_cell:<14}  "),
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         ),
         Span::styled(what.to_string(), Style::new().fg(Color::Gray)),
