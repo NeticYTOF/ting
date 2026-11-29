@@ -617,32 +617,50 @@ async fn help_overlay_keeps_the_player_behind_the_box() {
 }
 
 #[tokio::test]
-async fn tour_box_stays_compact_and_left_of_the_art() {
-    for (w, h) in [(80u16, 24u16), (100, 30), (140, 40), (180, 50)] {
-        let area = ratatui::layout::Rect::new(0, 0, w, h);
-        let tour = ting::ui::tour_rect(area);
-        let disc = ting::ui::splash::branding_rect(area);
-        assert!(tour.width <= 60, "{w}x{h} tour is too wide: {tour:?}");
-        assert!(
-            tour.right() <= disc.x,
-            "{w}x{h} tour overlaps the art: {tour:?} vs {disc:?}"
-        );
-
-        let mut app = test_app();
-        app.view = ting::app::View::Splash;
-        app.tour_step = Some(0);
-        let rows = vec_for(w, h, &mut app).await;
-        let joined = rows.join("\n");
-        assert!(joined.contains("A quick tour"), "{w}x{h} tour missing");
-        assert!(
-            joined.contains("A quick tour"),
-            "tour still renders after resizing: {joined:?}"
-        );
-        for row in &rows {
+async fn tour_fits_and_centres_all_steps() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        for step in 0..4u8 {
+            let area = ratatui::layout::Rect::new(0, 0, w, h);
+            let tour = ting::ui::tour_rect(area, step);
+            let disc = ting::ui::splash::branding_rect(area);
+            let inner = tour.width.saturating_sub(4) as usize;
+            assert!(tour.width <= 60, "{w}x{h} step {step} tour too wide");
             assert!(
-                row.chars().count() <= w as usize,
-                "{w}x{h} row overflows: {row:?}"
+                tour.right() <= disc.x,
+                "{w}x{h} step {step} tour overlaps art"
             );
+            let free = disc.x.saturating_sub(area.x);
+            assert_eq!(
+                tour.x,
+                area.x + free.saturating_sub(tour.width) / 2,
+                "{w}x{h} step {step} tour not centred beside art"
+            );
+            assert_eq!(
+                tour.y,
+                area.y + area.height.saturating_sub(tour.height) / 2,
+                "{w}x{h} step {step} tour not centred vertically"
+            );
+
+            let mut app = test_app();
+            app.view = ting::app::View::Splash;
+            app.tour_step = Some(step);
+            let rows = vec_for(w, h, &mut app).await;
+            for line in ting::ui::tour_lines(step, inner) {
+                assert!(
+                    line.chars().count() <= inner,
+                    "{w}x{h} step {step} line wraps wrong: {line:?}"
+                );
+                assert!(
+                    rows.join("\n").contains(line.trim()),
+                    "{w}x{h} step {step} loses line {line:?}"
+                );
+            }
+            for row in &rows {
+                assert!(
+                    row.chars().count() <= w as usize,
+                    "{w}x{h} step {step} row overflows: {row:?}"
+                );
+            }
         }
     }
 }
@@ -720,7 +738,7 @@ async fn splash_and_tour_fit_three_reference_sizes() {
             }
             if tour {
                 let area = ratatui::layout::Rect::new(0, 0, w, h);
-                let box_rect = ting::ui::tour_rect(area);
+                let box_rect = ting::ui::tour_rect(area, 0);
                 let brand = ting::ui::splash::branding_rect(area);
                 assert!(box_rect.width <= 60, "{w}x{h} tour too wide");
                 assert!(

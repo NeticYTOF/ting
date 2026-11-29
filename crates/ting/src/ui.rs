@@ -323,30 +323,15 @@ fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-/// Compact tour rectangle. It always sits left of the centred branding
-/// group so the art and wordmark remain visible around the box.
-pub fn tour_rect(area: Rect) -> Rect {
-    let disc = crate::ui::splash::branding_rect(area);
-    let w = 60
-        .min(disc.x.saturating_sub(area.x).saturating_sub(3))
-        .max(10)
-        .min(area.width.saturating_sub(2));
-    let h = 6.min(area.height.saturating_sub(2));
-    Rect::new(area.x + 1, area.y + 4, w, h)
-}
-/// A four-step, twenty-second first-run tour. Plain language, one idea per
-/// screen, always skippable; finishing it is remembered in settings.
-fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
-    let Some(step) = app.tour_step else {
-        return;
-    };
-    let (title, body): (&str, &[&str]) = match step {
+fn tour_content(step: u8) -> (&'static str, &'static [&'static str], &'static str) {
+    match step {
         0 => (
             "Welcome to ting",
             &[
                 "Pick a song on the left, then press Enter to play.",
                 "Space pauses. n and p skip. That's enough to start.",
             ],
+            "ENTER next · Esc skip",
         ),
         1 => (
             "Find anything, fast",
@@ -354,6 +339,7 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
                 "Press / and type a few letters — title, artist or album.",
                 "Paste a link there and press Enter to fetch it.",
             ],
+            "ENTER next · Esc skip",
         ),
         2 => (
             "Keep the good ones",
@@ -361,6 +347,7 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
                 "Press a to queue a track, P to add it to a playlist.",
                 "Tab switches Now Playing, Lyrics and Queue.",
             ],
+            "ENTER next · Esc skip",
         ),
         _ => (
             "Make it yours",
@@ -368,53 +355,87 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
                 "T changes colors, o opens settings, V changes the visuals.",
                 "Press ? whenever you want the full key list.",
             ],
+            "ENTER next · Esc skip",
         ),
+    }
+}
+
+fn wrap_words(text: &str, max: usize) -> Vec<String> {
+    let mut rows = Vec::new();
+    let mut row = String::new();
+    for word in text.split_whitespace() {
+        let needed = word.chars().count() + usize::from(!row.is_empty());
+        if !row.is_empty() && row.chars().count() + needed > max {
+            rows.push(std::mem::take(&mut row));
+        }
+        if !row.is_empty() {
+            row.push(' ');
+        }
+        row.push_str(word);
+    }
+    if !row.is_empty() {
+        rows.push(row);
+    }
+    rows
+}
+
+/// Wrapped tour lines for a given inner width. Exposed so render tests can
+/// assert every line fits before checking the frame.
+pub fn tour_lines(step: u8, inner_w: usize) -> Vec<String> {
+    let (title, body, hint) = tour_content(step);
+    let mut lines = vec![title.to_string()];
+    for row in body {
+        lines.extend(wrap_words(row, inner_w.max(8)));
+    }
+    lines.push(hint.to_string());
+    lines
+}
+
+/// Compact tour rectangle, centred in the free column beside the art.
+pub fn tour_rect(area: Rect, step: u8) -> Rect {
+    let disc = crate::ui::splash::branding_rect(area);
+    let free = disc.x.saturating_sub(area.x);
+    let w = 60
+        .min(free.saturating_sub(4))
+        .max(12)
+        .min(area.width.saturating_sub(4));
+    let inner = w.saturating_sub(4) as usize;
+    let h = (tour_lines(step, inner).len() as u16 + 2).min(area.height.saturating_sub(2));
+    let x = area.x + free.saturating_sub(w) / 2;
+    let y = area.y + area.height.saturating_sub(h) / 2;
+    Rect::new(x, y, w, h)
+}
+
+/// A four-step, twenty-second first-run tour. Plain language, one idea per
+/// screen, always skippable; finishing it is remembered in settings.
+fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
+    let Some(step) = app.tour_step else {
+        return;
     };
-    // Keep the tour compact at every size. Sitting left of the centred
-    // branding group leaves the disc and wordmark visible around the box.
-    let area = tour_rect(f.area());
-    let w = area.width;
-    let h = area.height;
-    let compact = w <= 22;
-    let hint = if compact {
-        "ENTER · Esc skip"
-    } else {
-        "ENTER next  ·  Esc skip  ·  fades away on its own"
-    };
+    let area = tour_rect(f.area(), step);
+    let inner = area.width.saturating_sub(4) as usize;
+    let text_lines = tour_lines(step, inner);
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(ACCENT()))
         .title(format!(" A quick tour · {}/4 ", step + 1))
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    let compact_body: &[&str] = if compact && w < 22 {
-        &["Enter plays · ?"]
-    } else if compact {
-        &["Enter plays · ? keys"]
-    } else {
-        body
-    };
-    let body = compact_body;
     let pad = Span::raw(" ");
-    let mut lines = vec![Line::from(vec![
-        pad.clone(),
-        Span::styled(
-            title,
-            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-        ),
-    ])];
-    for row in body {
+    let mut lines = Vec::new();
+    for (i, row) in text_lines.iter().enumerate() {
+        let style = if i == 0 {
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)
+        } else if i + 1 == text_lines.len() {
+            Style::new().fg(Color::Gray)
+        } else {
+            Style::new().fg(Color::White)
+        };
         lines.push(Line::from(vec![
             pad.clone(),
-            Span::styled(*row, Style::new().fg(Color::White)),
+            Span::styled(row.clone(), style),
         ]));
     }
-    lines.push(Line::from(vec![
-        pad,
-        Span::styled(hint, Style::new().fg(Color::Gray)),
-    ]));
-    debug_assert_eq!(area.width, w);
-    debug_assert_eq!(area.height, h);
     f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
