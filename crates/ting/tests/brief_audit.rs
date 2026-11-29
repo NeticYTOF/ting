@@ -649,3 +649,46 @@ async fn dump_library_queue_and_search_frames() {
         let _ = std::fs::write(path, text);
     }
 }
+
+#[tokio::test]
+async fn dump_remaining_screens_at_reference_size() {
+    for name in [
+        "settings",
+        "discover",
+        "stats",
+        "playlists",
+        "tag-edit",
+        "library-empty",
+    ] {
+        let mut app = test_app();
+        match name {
+            "settings" => app.view = ting::app::View::Settings,
+            "discover" => app.view = ting::app::View::Discover,
+            "stats" => app.view = ting::app::View::Stats,
+            "playlists" => {
+                app.playlist_prompt = Some(ting::app::PlaylistPrompt::Name(
+                    String::new(),
+                    String::new(),
+                ));
+            }
+            "tag-edit" => {
+                let t = app.library.read().tracks[0].clone();
+                app.tag_edit = Some(ting::app::TagEdit {
+                    track: t.clone(),
+                    title: t.title.clone(),
+                    artist: t.artist.clone(),
+                    original: (t.title.clone(), t.artist.clone()),
+                    field: 0,
+                });
+            }
+            "library-empty" => {
+                app.library.write().tracks.clear();
+                app.audio_status = tokio::sync::watch::channel(Default::default()).1;
+            }
+            _ => {}
+        }
+        let text = rows_at(140, 40, &mut app).join("\n");
+        let path = std::env::temp_dir().join(format!("ting-{name}-140x40.txt"));
+        let _ = std::fs::write(path, text);
+    }
+}

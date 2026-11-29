@@ -280,11 +280,22 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .borders(Borders::NONE)
         .style(Style::new().bg(crate::ui::BG()));
     f.render_widget(Paragraph::new(lines).block(block), rows[3]);
+    let more = if start + visible < ROWS.len() {
+        "  · more below"
+    } else {
+        ""
+    };
+    let note = if rows[4].width >= 60 {
+        format!(
+            "Every change saves instantly.  {}/{} settings{more}",
+            app.settings_sel + 1,
+            ROWS.len()
+        )
+    } else {
+        format!("{}/{} settings", app.settings_sel + 1, ROWS.len())
+    };
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            "Every change saves instantly.",
-            Style::new().fg(DIM()),
-        ))),
+        Paragraph::new(Line::from(Span::styled(note, Style::new().fg(DIM())))),
         rows[4],
     );
     if app.settings_prompt.is_some() {

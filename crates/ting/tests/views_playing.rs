@@ -712,3 +712,16 @@ async fn search_shows_a_result_count_and_whole_hint() {
         );
     }
 }
+
+#[tokio::test]
+async fn settings_footer_shows_position_and_more_below() {
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(
+        joined.contains("1/18 settings"),
+        "settings position is shown"
+    );
+    assert!(joined.contains("more below"), "hidden rows are signalled");
+}
