@@ -617,38 +617,31 @@ async fn help_overlay_keeps_the_player_behind_the_box() {
 }
 
 #[tokio::test]
-async fn tour_box_hides_splash_art_behind_it() {
-    let mut app = test_app();
-    app.view = ting::app::View::Splash;
-    app.tour_step = Some(0);
-    let rows = vec_for(100, 30, &mut app).await;
-    // The tour box is 60x10, centered horizontally and a third down.
-    let x0 = (100usize - 60) / 2;
-    let x1 = x0 + 60;
-    let y0 = (30usize - 10) / 3;
-    for row in rows.iter().skip(y0).take(10) {
-        let inside: String = row.chars().skip(x0).take(x1 - x0).collect();
+async fn tour_box_stays_compact_and_left_of_the_art() {
+    for (w, h) in [(80u16, 24u16), (100, 30), (140, 40), (180, 50)] {
+        let area = ratatui::layout::Rect::new(0, 0, w, h);
+        let tour = ting::ui::tour_rect(area);
+        let disc = ting::ui::splash::branding_rect(area);
+        assert!(tour.width <= 60, "{w}x{h} tour is too wide: {tour:?}");
         assert!(
-            !inside.contains("hhhh") && !inside.contains(":///"),
-            "disc art bleeds into tour: {inside:?}"
+            tour.right() <= disc.x,
+            "{w}x{h} tour overlaps the art: {tour:?} vs {disc:?}"
         );
-    }
-}
 
-#[tokio::test]
-async fn compact_tour_keeps_a_gap_from_the_disc() {
-    for (w, h) in [(80u16, 24u16), (100, 30)] {
         let mut app = test_app();
         app.view = ting::app::View::Splash;
         app.tour_step = Some(0);
         let rows = vec_for(w, h, &mut app).await;
-        let width = 14.min(w as usize);
-        let prefix_width = width;
-        for row in rows.iter().skip(3).take(2) {
-            let prefix: String = row.chars().take(prefix_width).collect();
+        let joined = rows.join("\n");
+        assert!(joined.contains("A quick tour"), "{w}x{h} tour missing");
+        assert!(
+            joined.contains("A quick tour"),
+            "tour still renders after resizing: {joined:?}"
+        );
+        for row in &rows {
             assert!(
-                !prefix.contains("╯") && !prefix.contains("│"),
-                "{w}x{h} tour box touches disc: {prefix:?}"
+                row.chars().count() <= w as usize,
+                "{w}x{h} row overflows: {row:?}"
             );
         }
     }

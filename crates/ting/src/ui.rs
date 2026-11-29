@@ -323,6 +323,17 @@ fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
+/// Compact tour rectangle. It always sits left of the centred branding
+/// group so the art and wordmark remain visible around the box.
+pub fn tour_rect(area: Rect) -> Rect {
+    let disc = crate::ui::splash::branding_rect(area);
+    let w = 60
+        .min(disc.x.saturating_sub(area.x).saturating_sub(3))
+        .max(10)
+        .min(area.width.saturating_sub(2));
+    let h = 6.min(area.height.saturating_sub(2));
+    Rect::new(area.x + 1, area.y + 4, w, h)
+}
 /// A four-step, twenty-second first-run tour. Plain language, one idea per
 /// screen, always skippable; finishing it is remembered in settings.
 fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
@@ -359,28 +370,12 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
             ],
         ),
     };
-    // On small screens the box moves into the free upper-left area so it
-    // never covers the centred disc or wordmark. It also stops at least one
-    // column before the centred disc's left edge.
-    let compact = f.area().width < 100 || f.area().height < 28;
-    let (w, h, area) = if compact {
-        let disc_left = crate::ui::splash::branding_rect(f.area()).x;
-        let width = disc_left
-            .saturating_sub(f.area().x)
-            .saturating_sub(3)
-            .max(10)
-            .min(f.area().width.saturating_sub(2));
-        (
-            width,
-            6,
-            Rect::new(f.area().x + 1, f.area().y + 4, width, 6),
-        )
-    } else {
-        let w = 60.min(f.area().width.saturating_sub(2));
-        let h = 10.min(f.area().height.saturating_sub(2));
-        let area = center_rect(f.area(), w, h);
-        (w, h, area)
-    };
+    // Keep the tour compact at every size. Sitting left of the centred
+    // branding group leaves the disc and wordmark visible around the box.
+    let area = tour_rect(f.area());
+    let w = area.width;
+    let h = area.height;
+    let compact = w < 22;
     let hint = if compact {
         "ENTER · Esc skip"
     } else {
