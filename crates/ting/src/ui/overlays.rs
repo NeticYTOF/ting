@@ -103,6 +103,8 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         Track(ting_core::Track),
         Playlist(String),
         Command(String),
+        Album(String),
+        Artist(String),
     }
 
     let lib = app.library.read();
@@ -124,7 +126,24 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             )
         })
         .collect();
+    let mut albums: Vec<String> = lib
+        .tracks
+        .iter()
+        .map(|t| t.album.clone())
+        .filter(|a| !a.is_empty() && a != "Local files")
+        .collect();
+    albums.sort();
+    albums.dedup();
+    let mut artists: Vec<String> = lib
+        .tracks
+        .iter()
+        .map(|t| t.artist.clone())
+        .filter(|a| !a.is_empty() && a != "Unknown artist")
+        .collect();
+    artists.sort();
+    artists.dedup();
     drop(lib);
+
     let playlist_names = app.playlists.read().names();
     let playlist_labels: Vec<String> = playlist_names
         .iter()
@@ -145,6 +164,8 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         3,
     );
     let command_hits = fuzzy_filter(&app.search_query, commands.iter().map(|s| s.as_str()), 3);
+    let album_hits = fuzzy_filter(&app.search_query, albums.iter().map(|s| s.as_str()), 2);
+    let artist_hits = fuzzy_filter(&app.search_query, artists.iter().map(|s| s.as_str()), 2);
 
     let mut rows: Vec<Hit> = Vec::new();
     for i in track_hits {
@@ -162,6 +183,16 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             rows.push(Hit::Command(c.clone()));
         }
     }
+    for i in album_hits {
+        if let Some(name) = albums.get(i) {
+            rows.push(Hit::Album(name.clone()));
+        }
+    }
+    for i in artist_hits {
+        if let Some(name) = artists.get(i) {
+            rows.push(Hit::Artist(name.clone()));
+        }
+    }
 
     if app.search_sel >= rows.len() {
         app.search_sel = rows.len().saturating_sub(1);
@@ -172,6 +203,23 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         .filter_map(|h| match h {
             Hit::Track(t) => Some(t.clone()),
             _ => None,
+        })
+        .collect();
+    app.search_kinds = rows
+        .iter()
+        .map(|h| match h {
+            Hit::Track(_) => 0,
+            Hit::Playlist(_) => 1,
+            Hit::Command(_) => 2,
+            Hit::Album(_) => 3,
+            Hit::Artist(_) => 4,
+        })
+        .collect();
+    app.search_labels = rows
+        .iter()
+        .map(|h| match h {
+            Hit::Track(t) => t.title.clone(),
+            Hit::Playlist(n) | Hit::Command(n) | Hit::Album(n) | Hit::Artist(n) => n.clone(),
         })
         .collect();
 
@@ -218,6 +266,8 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             Hit::Track(t) => ("♪ ", format!("{} — {}", t.title, t.artist)),
             Hit::Playlist(n) => ("≡ ", format!("{n} — playlist")),
             Hit::Command(c) => ("→ ", c.clone()),
+            Hit::Album(n) => ("▣ ", format!("{n} — album")),
+            Hit::Artist(n) => ("◉ ", format!("{n} — artist")),
         };
         lines.push(Line::from(vec![
             Span::styled(

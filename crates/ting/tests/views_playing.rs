@@ -83,6 +83,8 @@ fn test_app() -> ting::app::App {
         viz_peaks: Vec::new(),
         viz_rows: Vec::new(),
         search_rects: Vec::new(),
+        search_kinds: Vec::new(),
+        search_labels: Vec::new(),
         repeat: ting::audio::RepeatMode::Off,
         seekbar_held: false,
         pill_index: 0,
@@ -417,4 +419,34 @@ async fn queue_row_clicks_do_not_play_library_rows() {
         app.selected_index, before_library,
         "library selection untouched"
     );
+}
+
+#[tokio::test]
+async fn search_finds_albums_and_opens_their_detail_page() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let mut app = test_app();
+    let mut t = ting_core::Track::local(std::path::PathBuf::from("/music/song.mp3"));
+    t.album = "Deep Blue".to_string();
+    t.artist = "Test Artist".to_string();
+    app.library.write().tracks.push(t);
+    app.search_open = true;
+    app.search_query = "Deep Blue".to_string();
+    let _ = vec_for(120, 30, &mut app).await;
+    assert!(
+        app.search_kinds.contains(&3),
+        "album result present: {:?}",
+        app.search_kinds
+    );
+    let idx = app.search_kinds.iter().position(|k| *k == 3).unwrap();
+    app.search_sel = idx;
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: KeyModifiers::NONE,
+            kind: KeyEventKind::Press,
+            state: crossterm::event::KeyEventState::NONE,
+        },
+    ));
+    assert_eq!(app.view, ting::app::View::AlbumDetail, "album page opens");
 }

@@ -86,7 +86,7 @@ and Cover art rows. Global media keys (play/pause, next, prev) work on Windows.
 | `c` | cycle visualizer family: spectrum / waveform / oscilloscope |
 | `V` | cycle full-screen style: filled / bars / mirrored / wave |
 | `e` | repeat: off / one / all |
-| `/` | search tracks by title/artist/album, playlists and commands — paste a link + Enter to fetch it |
+| `/` | search tracks, whole albums and artists, playlists and commands — paste a link + Enter to fetch it |
 | `j` | jump straight to any song |
 | `;` `i` or `Ctrl-P` | command palette |
 | `N` | create a playlist |

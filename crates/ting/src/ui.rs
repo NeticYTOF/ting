@@ -769,6 +769,8 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.search_query.clear();
                 app.search_sel = 0;
                 app.search_results.clear();
+                app.search_kinds.clear();
+                app.search_labels.clear();
             }
             KeyCode::Enter => {
                 let query = app.search_query.trim().to_string();
@@ -782,14 +784,57 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                         "Fetching — progress appears in the search box".into(),
                         std::time::Instant::now(),
                     ));
-                } else if let Some(t) = app.search_results.get(app.search_sel).cloned() {
-                    crate::audio::play(app, t).await;
-                    app.view = View::Player;
+                } else {
+                    let kind = app.search_kinds.get(app.search_sel).copied().unwrap_or(0);
+                    let label = app
+                        .search_labels
+                        .get(app.search_sel)
+                        .cloned()
+                        .unwrap_or_default();
+                    match kind {
+                        0 => {
+                            if let Some(t) = app.search_results.get(app.search_sel).cloned() {
+                                crate::audio::play(app, t).await;
+                                app.view = View::Player;
+                            }
+                        }
+                        3 | 4 => {
+                            let lib = app.library.read();
+                            let tracks: Vec<_> = lib
+                                .tracks
+                                .iter()
+                                .filter(|t| {
+                                    if kind == 3 {
+                                        t.album == label
+                                    } else {
+                                        t.artist == label
+                                    }
+                                })
+                                .cloned()
+                                .collect();
+                            drop(lib);
+                            app.detail_tracks = tracks;
+                            app.detail_sel = 0;
+                            app.view = if kind == 3 {
+                                View::AlbumDetail
+                            } else {
+                                View::ArtistDetail
+                            };
+                        }
+                        _ => {
+                            app.toast = Some((
+                                format!("{label} — open it from its own screen"),
+                                std::time::Instant::now(),
+                            ));
+                        }
+                    }
                 }
                 app.search_open = false;
                 app.search_query.clear();
                 app.search_sel = 0;
                 app.search_results.clear();
+                app.search_kinds.clear();
+                app.search_labels.clear();
             }
             KeyCode::Char('a') if key.modifiers.is_empty() => {
                 if let Some(t) = app.search_results.get(app.search_sel).cloned() {

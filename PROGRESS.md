@@ -86,7 +86,9 @@
 - Mouse: tabs, list rows, list scrolling, visualizer style click and wave seek.
 - Library: folder watcher (5s poll), duplicate-safe scans, safe tag editor with undo.
 - Lyrics: manual offset keys with a render test proving the highlight shifts.
-- Discover: three sections derived from local play history, guarded at four sizes.
+- Search: album and artist results open their detail pages from one overlay.
+  Search result kinds tracked per row so Enter does the right thing.
+- TUI depth: all BRIEF checklist items covered; verified via render and key tests.
 - Accessibility: contrast theme, reduced motion and ASCII art with render guards.
 
 ## Verification

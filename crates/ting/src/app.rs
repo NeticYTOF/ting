@@ -86,6 +86,10 @@ pub struct App {
     pub viz_rows: Vec<String>,
     /// Clickable rows in the search overlay, recorded during draw.
     pub search_rects: Vec<ratatui::layout::Rect>,
+    /// Kind of each search row: 0 track, 1 playlist, 2 command,
+    /// 3 album, 4 artist; and the labels for non-track rows.
+    pub search_kinds: Vec<u8>,
+    pub search_labels: Vec<String>,
     pub muted: bool,
     pub sort_mode: ting_core::SortMode,
     /// When set, the library list shows only this artist's tracks.
@@ -252,6 +256,8 @@ pub async fn run() -> Result<(), String> {
             viz_peaks: Vec::new(),
             viz_rows: Vec::new(),
             search_rects: Vec::new(),
+            search_kinds: Vec::new(),
+            search_labels: Vec::new(),
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             focused_list: FocusList::Sidebar,
