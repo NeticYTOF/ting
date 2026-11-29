@@ -71,7 +71,7 @@ impl Row {
             Row::Contrast => "Theme: contrast",
             Row::ReducedMotion => "Reduced motion",
             Row::AsciiArt => "ASCII-only art",
-            Row::Gradient => "Gradient fill",
+            Row::Gradient => "Spectrum gradient",
             Row::PillCorner => "Pill corner",
             Row::Presence => "Presence URL",
         }

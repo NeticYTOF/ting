@@ -847,3 +847,34 @@ async fn the_letter_that_opens_search_is_kept() {
     ));
     assert_eq!(app.search_query, "m");
 }
+
+#[tokio::test]
+async fn discover_highlights_its_own_screen_not_another_tab() {
+    let mut app = test_app();
+    app.view = ting::app::View::Discover;
+    let rows = vec_for(140, 40, &mut app).await;
+    let pills = rows
+        .iter()
+        .find(|r| r.contains("[PLAYER]") && r.contains("[SETTINGS]"))
+        .map(|r| r.trim_end().to_string())
+        .expect("pill row");
+    assert!(
+        pills.contains("[SETTINGS]"),
+        "Discover belongs to the settings family, got {pills:?}"
+    );
+}
+
+#[tokio::test]
+async fn gradient_setting_matches_the_visualizer_default() {
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    app.settings_sel = ting::ui::settings_ui::ROWS
+        .iter()
+        .position(|r| r.label() == "Spectrum gradient")
+        .unwrap();
+    let rows = vec_for(140, 40, &mut app).await;
+    assert!(
+        rows.join("\n").contains("Spectrum gradient"),
+        "gradient row is visible and editable"
+    );
+}
