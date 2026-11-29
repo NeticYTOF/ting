@@ -85,7 +85,7 @@ impl Row {
                 .last()
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_else(|| "none".into()),
-            Row::AddMusicDir => "add".into(),
+            Row::AddMusicDir => "press A".into(),
             Row::ArtCli => app
                 .settings
                 .art_cli
@@ -166,10 +166,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
     let rows = Layout::vertical([
         Constraint::Length(1), // header
-        Constraint::Length(1), // key hints
+        Constraint::Length(2), // selected hint under list
         Constraint::Length(1), // dotted rule
         Constraint::Min(8),    // settings
-        Constraint::Length(1), // selected hint
+        Constraint::Length(1), // bottom spacing
     ])
     .split(area);
 
@@ -286,12 +286,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Paragraph::new(lines).block(block), rows[3]);
 
     let hint = selected.hint();
-    let note_line = format!(" {hint}");
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(note_line, Style::new().fg(DIM()))))
-            .style(Style::new().bg(crate::ui::BG())),
-        rows[4],
+        Paragraph::new(Line::from(Span::styled(
+            format!(" {hint}"),
+            Style::new().fg(DIM()),
+        )))
+        .style(Style::new().bg(crate::ui::BG())),
+        rows[1],
     );
+    let _ = rows[4];
     if app.settings_prompt.is_some() {
         draw_prompt(f, app);
     }

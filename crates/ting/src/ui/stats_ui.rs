@@ -20,7 +20,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     .split(area);
 
     motif::header(f, rows[0], app.pill_index, "LISTENING STATS");
-    motif::header_right(f, rows[0], "S charts · ? help · Esc back");
+    motif::header_right(f, rows[0], "S switch view · ? help · Esc back");
     f.render_widget(
         motif::dotted_rule(rows[1].width as usize, "your listens"),
         rows[1],
@@ -46,21 +46,24 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     by_title.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
 
     let w = rows[2].width as usize;
-    let mut lines = vec![
-        Line::from(vec![
-            Span::styled("  tracks played  ", Style::new().fg(DIM())),
-            Span::styled(
-                format!("{total_plays}"),
-                Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled("   listening time  ", Style::new().fg(DIM())),
-            Span::styled(
-                ting_core::format_mmss(known_secs),
-                Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-            ),
-        ]),
-        Line::from(""),
-    ];
+    let top_pad = (rows[2].height / 4).max(2);
+    let mut lines = Vec::new();
+    for _ in 0..top_pad {
+        lines.push(Line::from(""));
+    }
+    lines.push(Line::from(vec![
+        Span::styled("  tracks played  ", Style::new().fg(DIM())),
+        Span::styled(
+            format!("{total_plays}"),
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("   listening time  ", Style::new().fg(DIM())),
+        Span::styled(
+            ting_core::format_mmss(known_secs),
+            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+        ),
+    ]));
+    lines.push(Line::from(""));
 
     // ---- top artists as a glyph bar chart ----
     lines.push(Line::from(Span::styled(
@@ -71,7 +74,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     artists.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let max_plays = artists.first().map(|a| a.1).unwrap_or(1).max(1);
     for (name, plays) in artists.iter().take(8) {
-        let bar_w = ((w.saturating_sub(34)) * *plays as usize / max_plays as usize).max(1);
+        let bar_w = (((w.saturating_sub(34)) * *plays as usize / max_plays as usize) / 2).max(1);
         lines.push(Line::from(vec![
             Span::styled(
                 format!("  {:<18} ", truncate(name, 18)),
@@ -121,7 +124,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            " your listening history persists · S goes back to the player",
+            " your listening history persists · S switches back and forth · ? help",
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),

@@ -25,7 +25,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         rows[1],
     );
 
-    let mut lines: Vec<Line> = Vec::new();
+    let mut lines = Vec::new();
+    let top_pad = (rows[2].height / 4).max(2);
+    for _ in 0..top_pad {
+        lines.push(Line::from(""));
+    }
     let lib = app.library.read();
     let mut heard: std::collections::HashMap<&str, u64> = std::collections::HashMap::new();
     for entry in &app.scrobbles.entries {
