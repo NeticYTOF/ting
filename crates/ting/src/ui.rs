@@ -221,7 +221,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         pill::draw(f, app);
         if let Some((msg, at)) = &app.toast {
             if at.elapsed() < std::time::Duration::from_secs(3) {
-                draw_toast(f, msg);
+                draw_toast(f, app, msg);
             } else {
                 app.toast = None;
             }
@@ -270,7 +270,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         || app.tag_edit.is_some();
     if let Some((msg, at)) = &app.toast {
         if !overlays_open && at.elapsed() < std::time::Duration::from_secs(4) {
-            draw_toast(f, msg);
+            draw_toast(f, app, msg);
         } else if at.elapsed() >= std::time::Duration::from_secs(4) {
             app.toast = None;
         }
@@ -440,10 +440,26 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-fn draw_toast(f: &mut ratatui::Frame, msg: &str) {
-    let w = (f.area().width.saturating_sub(4)).max(20);
-    let h = 5.min(f.area().height.saturating_sub(2)).max(3);
-    let area = center_rect(f.area(), w, h);
+fn toast_area(frame: Rect, app: &App) -> Rect {
+    if app.view == View::Splash {
+        let w = 64.min(frame.width.saturating_sub(4)).max(20);
+        let h = 3.min(frame.height.saturating_sub(2)).max(3);
+        Rect::new(
+            frame.x + (frame.width.saturating_sub(w)) / 2,
+            frame.bottom().saturating_sub(h + 2),
+            w,
+            h,
+        )
+    } else {
+        let w = (frame.width.saturating_sub(4)).max(20);
+        let h = 5.min(frame.height.saturating_sub(2)).max(3);
+        center_rect(frame, w, h)
+    }
+}
+fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
+    let area = toast_area(f.area(), app);
+    let w = area.width;
+    let h = area.height;
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)

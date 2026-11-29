@@ -751,6 +751,98 @@ async fn splash_and_tour_fit_three_reference_sizes() {
 }
 
 #[tokio::test]
+async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Splash;
+        app.audio_status = tokio::sync::watch::channel(Default::default()).1;
+        for i in 2..=5 {
+            app.library
+                .write()
+                .tracks
+                .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                    "/music/track {i}.mp3"
+                ))));
+        }
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("\n");
+        let ready_text = if w < 110 {
+            "5 tracks ready · ENTER or P"
+        } else {
+            "5 tracks ready — press ENTER or P"
+        };
+        assert!(
+            joined.contains(ready_text),
+            "{w}x{h} ready line clipped or missing: {joined:?}"
+        );
+        let ready_idx = rows
+            .iter()
+            .position(|r| r.contains("tracks ready"))
+            .expect("ready row");
+        let title_rows = ting::ui::splash::wordmark_rows_for_frame(w, h);
+        let title_idx = rows
+            .iter()
+            .position(|r| r.contains(title_rows[0].trim()))
+            .expect("wordmark row");
+        assert!(
+            title_idx > ready_idx + 1,
+            "{w}x{h} ready line touches the wordmark"
+        );
+        let tabs_idx = rows
+            .iter()
+            .position(|r| r.contains("[PLAYER]"))
+            .expect("tab strip");
+        assert!(
+            tabs_idx > title_idx + title_rows.len(),
+            "{w}x{h} tab strip touches the wordmark"
+        );
+        let tabs_row = &rows[tabs_idx];
+        assert!(
+            tabs_row.starts_with(' '),
+            "{w}x{h} tab strip is flush left: {tabs_row:?}"
+        );
+
+        if w >= 160 {
+            let art_rows = rows
+                .iter()
+                .filter(|r| r.contains('h') && r.contains('y'))
+                .count();
+            assert!(
+                art_rows >= 18,
+                "{w}x{h} large art too small: {art_rows} rows"
+            );
+        }
+
+        let mut toasted = test_app();
+        toasted.view = ting::app::View::Splash;
+        toasted.toast = Some((
+            "You're all set — press ? for every key".into(),
+            std::time::Instant::now(),
+        ));
+        let toast_rows = vec_for(w, h, &mut toasted).await;
+        let toast_joined = toast_rows.join("\n");
+        assert!(
+            toast_joined.contains("You're all set"),
+            "{w}x{h} toast missing"
+        );
+        for expected in title_rows {
+            assert!(
+                toast_joined.contains(expected.trim()),
+                "{w}x{h} toast covers the wordmark"
+            );
+        }
+        let toast_idx = toast_rows
+            .iter()
+            .position(|r| r.contains("You're all set"))
+            .expect("toast row");
+        assert!(
+            toast_idx > title_idx + title_rows.len() + 1,
+            "{w}x{h} toast lands over the art"
+        );
+    }
+}
+
+#[tokio::test]
 async fn long_fetch_error_toast_stays_whole() {
     let mut app = test_app();
     let long = "The download tool isn't available — install it, then press F to try again";

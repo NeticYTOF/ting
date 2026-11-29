@@ -316,14 +316,20 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
         0
     };
     let caption_h = 1 + caption_gap;
+    let ready_gap = 1u16;
     let ready =
         app.audio_status.borrow().now_playing.is_none() && !app.library.read().tracks.is_empty();
-    let ready_h = if ready { 1u16 } else { 0 };
+    let ready_h = if ready { 1u16 + ready_gap } else { 0 };
+    let disc_cap = if frame_w >= 160 && frame_h >= 44 {
+        (disc.len() as u16 * 3 / 2).min(24)
+    } else {
+        disc.len() as u16
+    };
     let disc_rows = if roomy {
         (right
             .height
             .saturating_sub(title_rows + gap + caption_h + ready_h))
-        .min(disc.len() as u16)
+        .min(disc_cap)
     } else {
         0
     };
@@ -356,10 +362,12 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     // top info strip. It occupies the row just above the block letters.
     let title_y = start_y + disc_rows + gap;
     if ready {
-        let text = format!(
-            "{} tracks ready — press ENTER or P",
-            app.library.read().tracks.len()
-        );
+        let count = app.library.read().tracks.len();
+        let text = if frame_w < 110 {
+            format!("{count} tracks ready · ENTER or P")
+        } else {
+            format!("{count} tracks ready — press ENTER or P")
+        };
         let ready_area = Rect {
             x: right.x,
             y: title_y,
@@ -415,7 +423,12 @@ fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let split = Layout::vertical([Constraint::Length(2), Constraint::Length(4)])
         .flex(ratatui::layout::Flex::Start)
         .split(area);
-    f.render_widget(crate::ui::motif::pills(app.pill_index), split[0]);
+    let tabs = Rect {
+        x: split[0].x + 1,
+        width: split[0].width.saturating_sub(2),
+        ..split[0]
+    };
+    f.render_widget(crate::ui::motif::pills(app.pill_index), tabs);
     if app.audio_status.borrow().now_playing.is_some() {
         draw_progress(f, app, split[1]);
     }
