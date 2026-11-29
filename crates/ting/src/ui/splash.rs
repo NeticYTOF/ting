@@ -320,17 +320,22 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let ready =
         app.audio_status.borrow().now_playing.is_none() && !app.library.read().tracks.is_empty();
     let ready_h = if ready { 1u16 + ready_gap } else { 0 };
+    let tour_gap = app
+        .tour_step
+        .map(|step| crate::ui::tour_rect(f.area(), step).bottom() + 1)
+        .unwrap_or(right.y);
+    let art_top = right.y.max(tour_gap);
+    let art_h = right.bottom().saturating_sub(art_top);
     let disc_cap = disc.len() as u16;
     let disc_rows = if roomy {
-        (right
-            .height
-            .saturating_sub(title_rows + gap + caption_h + ready_h))
-        .min(disc_cap)
+        art_h
+            .saturating_sub(title_rows + gap + caption_h + ready_h)
+            .min(disc_cap)
     } else {
         0
     };
     let total_h = disc_rows + gap + title_rows + caption_h + ready_h;
-    let start_y = right.y + (right.height.saturating_sub(total_h)) / 2;
+    let start_y = art_top + art_h.saturating_sub(total_h) / 2;
 
     if disc_rows > 0 {
         let disc_block = Rect {

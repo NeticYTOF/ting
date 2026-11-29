@@ -709,6 +709,16 @@ async fn tour_fits_and_centres_all_steps() {
                     "{w}x{h} step {step} loses line {line:?}"
                 );
             }
+            let art_rows: Vec<usize> = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.contains("hhhh") || r.contains("syyh"))
+                .map(|(i, _)| i)
+                .collect();
+            assert!(
+                art_rows.iter().all(|i| *i >= tour.bottom() as usize + 1),
+                "{w}x{h} step {step} tour hides art rows: {art_rows:?}, box {tour:?}"
+            );
             for row in &rows {
                 assert!(
                     row.chars().count() <= w as usize,
