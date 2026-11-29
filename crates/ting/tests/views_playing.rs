@@ -786,6 +786,63 @@ async fn arrow_keys_reach_every_settings_row() {
 }
 
 #[tokio::test]
+async fn each_settings_row_gets_its_own_hint() {
+    for row in ting::ui::settings_ui::ROWS.iter() {
+        let hint = row.hint();
+        let expected = match row.label() {
+            "Music folders" => "A adds another folder.",
+            "Add music folder" => "Press A to add another folder.",
+            "Art CLI" => "Enter sets the path to the art tool.",
+            "Volume" => "Left and right change the volume.",
+            "Crossfade" => "Left and right change the fade time.",
+            "Fetch quality" => "Left and right change the quality.",
+            "Quality by source" => "Left and right pick the source kind.",
+            "Equalizer" => "Left and right change the sound balance.",
+            "Theme" => "Left and right change the palette.",
+            "Visualizer family" => "Left and right change the visualizer family.",
+            "Full-screen style" => "Left and right change the visual style.",
+            "Cover art" => "Left and right turn cover art on or off.",
+            "Theme: contrast" => "Left and right cycle the contrast themes.",
+            "Reduced motion" => "Left and right turn animation on or off.",
+            "ASCII-only art" => "Left and right switch the art rendering.",
+            "Spectrum gradient" => "Left and right turn the gradient on or off.",
+            "Pill corner" => "Left and right move the pill corner.",
+            "Presence URL" => "Press A to set the URL.",
+            _ => panic!("missing expected hint for {}", row.label()),
+        };
+        assert_eq!(hint, expected, "hint matches row identity");
+    }
+}
+
+#[tokio::test]
+async fn selected_settings_hint_follows_real_key_moves() {
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    let rows = ting::ui::settings_ui::ROWS;
+    let target = rows
+        .iter()
+        .position(|r| r.label() == "Theme: contrast")
+        .unwrap();
+    while app.settings_sel != target {
+        let direction = if app.settings_sel < target {
+            crossterm::event::KeyCode::Down
+        } else {
+            crossterm::event::KeyCode::Up
+        };
+        ting::ui::on_key(
+            &mut app,
+            crossterm::event::KeyEvent::new(direction, crossterm::event::KeyModifiers::NONE),
+        )
+        .await;
+    }
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("Left and right cycle the contrast themes."),
+        "contrast row gets its own hint, got {joined:?}"
+    );
+}
+
+#[tokio::test]
 async fn ctrl_e_opens_the_tag_editor() {
     let mut app = test_app();
     futures::executor::block_on(ting::ui::on_key(
