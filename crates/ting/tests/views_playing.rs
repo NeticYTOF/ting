@@ -952,22 +952,42 @@ async fn help_tells_the_real_keys_for_tabs_sort_and_speed() {
 }
 
 #[tokio::test]
-async fn missing_folder_names_the_settings_key() {
+async fn missing_folder_from_settings_is_named_on_splash() {
+    // Exercise the exact startup path: a settings.json on disk, loaded
+    // through Settings::load_from, then scanned, warnings delivered, and
+    // the splash drawn.
+    let dir = std::env::temp_dir().join("ting-missing-folder-config");
+    let _ = std::fs::create_dir_all(&dir);
+    let config = dir.join("settings.json");
+    let mut settings = ting_core::Settings::default();
+    settings.music_dirs = vec![std::path::PathBuf::from("/no/such/folder")];
+    std::fs::write(&config, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
+    let loaded = ting_core::Settings::load_from(&config);
+    assert_eq!(loaded.music_dirs, settings.music_dirs);
+    let (_, report) = ting::library::scan_with_report(&loaded.music_dirs);
+
     let mut app = test_app();
     app.view = ting::app::View::Splash;
-    app.scan_warnings = vec![
-        "couldn't open  Gone-9x7  — it may have moved; press o to point ting at the right place"
-            .into(),
-    ];
+    app.settings = loaded;
+    app.scan_warnings = report.warnings;
     let joined = vec_for(140, 40, &mut app).await.join("\n");
     assert!(
-        joined.contains("folder") || joined.contains("couldn't open"),
-        "the missing folder is named in a friendly line"
+        joined.contains("folder not found"),
+        "splash states the problem, got: {joined:?}"
+    );
+    assert!(
+        joined.contains("/no/such/folder"),
+        "splash names the configured path, got: {joined:?}"
     );
     assert!(
         joined.contains("press o"),
-        "the fix is the settings key, got: {joined:?}"
+        "splash gives the fix, got: {joined:?}"
     );
+    assert!(
+        !joined.contains("welcome to ting"),
+        "generic welcome is replaced by the failure, got: {joined:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]

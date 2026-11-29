@@ -1,6 +1,6 @@
 use crate::paths::ensure_ting_dir;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// User settings persisted as `settings.json` next to the cache.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -148,14 +148,20 @@ fn default_music_dirs() -> Vec<PathBuf> {
 
 impl Settings {
     pub fn load() -> Self {
-        let path = Self::path();
-        if let Ok(text) = std::fs::read_to_string(&path) {
+        Self::load_from(&Self::path())
+    }
+
+    /// Load from an explicit file. Startup uses this through `load()`;
+    /// tests can use it to exercise the exact on-disk configuration path.
+    pub fn load_from(path: &Path) -> Self {
+        if let Ok(text) = std::fs::read_to_string(path) {
             if let Ok(s) = serde_json::from_str(&text) {
                 return s;
             }
         }
         let s = Self::default();
-        let _ = s.save();
+        let _ = std::fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new(".")));
+        let _ = std::fs::write(path, serde_json::to_string_pretty(&s).unwrap_or_default());
         s
     }
 

@@ -36,72 +36,89 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
     let lib = app.library.read();
-    let lines = match &status.now_playing {
-        Some(t) => vec![
-            Line::from(vec![
-                Span::styled("now playing  ", Style::new().fg(DIM())),
-                Span::styled(
-                    &t.title,
-                    Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-                ),
-            ]),
-            Line::from(vec![
-                Span::styled("artist       ", Style::new().fg(DIM())),
-                Span::raw(&t.artist),
-            ]),
-            Line::from(vec![
-                Span::styled("type         ", Style::new().fg(DIM())),
-                Span::raw("local track"),
-            ]),
-        ],
-        None if !lib.tracks.is_empty() => vec![
-            Line::from(""),
+    let missing = app
+        .settings
+        .music_dirs
+        .iter()
+        .find(|p| !p.as_os_str().is_empty() && !p.is_dir());
+    let lines = if let Some(path) = missing {
+        let shown = path.to_string_lossy();
+        let max = area.width.saturating_sub(2) as usize;
+        let clipped: String = if shown.chars().count() <= max {
+            shown.to_string()
+        } else {
+            shown
+                .chars()
+                .take(max.saturating_sub(1))
+                .collect::<String>()
+                + "…"
+        };
+        vec![
             Line::from(Span::styled(
-                format!(
-                    "{} tracks ready — press ENTER or P to open the player",
-                    lib.tracks.len()
-                ),
-                Style::new().fg(DIM()),
-            )),
-        ],
-        None => vec![
-            Line::from(""),
-            Line::from(Span::styled(
-                "welcome to ting",
+                "folder not found",
                 Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
             )),
+            Line::from(Span::styled(clipped, Style::new().fg(Color::Gray))),
             Line::from(Span::styled(
-                "1. press F and paste a music link, or",
-                Style::new().fg(Color::Gray),
-            )),
-            Line::from(Span::styled(
-                "2. press o to point ting at your music folders",
-                Style::new().fg(Color::Gray),
-            )),
-            Line::from(Span::styled(
-                "everything else works from there — press ? any time",
+                "press o to add or change the music folder",
                 Style::new().fg(DIM()),
             )),
-        ],
+        ]
+    } else {
+        match &status.now_playing {
+            Some(t) => vec![
+                Line::from(vec![
+                    Span::styled("now playing  ", Style::new().fg(DIM())),
+                    Span::styled(
+                        &t.title,
+                        Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+                    ),
+                ]),
+                Line::from(vec![
+                    Span::styled("artist       ", Style::new().fg(DIM())),
+                    Span::raw(&t.artist),
+                ]),
+                Line::from(vec![
+                    Span::styled("type         ", Style::new().fg(DIM())),
+                    Span::raw("local track"),
+                ]),
+            ],
+            None if !lib.tracks.is_empty() => vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    format!(
+                        "{} tracks ready — press ENTER or P to open the player",
+                        lib.tracks.len()
+                    ),
+                    Style::new().fg(DIM()),
+                )),
+            ],
+            None => vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    "welcome to ting",
+                    Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+                )),
+                Line::from(Span::styled(
+                    "1. press F and paste a music link, or",
+                    Style::new().fg(Color::Gray),
+                )),
+                Line::from(Span::styled(
+                    "2. press o to point ting at your music folders",
+                    Style::new().fg(Color::Gray),
+                )),
+                Line::from(Span::styled(
+                    "everything else works from there — press ? any time",
+                    Style::new().fg(DIM()),
+                )),
+            ],
+        }
     };
     drop(lib);
-    // One guaranteed line for missing folders, separate from the gentle
-    // scan-warning block: it always names the fix (press o).
-    let lines = if app
-        .scan_warnings
-        .iter()
-        .any(|w| w.contains("couldn't open"))
-    {
-        let mut l = lines;
-        l.push(Line::from(vec![
-            Span::styled("folder not found — ", Style::new().fg(ACCENT())),
-            Span::styled("press o", Style::new().fg(Color::Gray)),
-            Span::styled(" to point ting at the right place", Style::new().fg(DIM())),
-        ]));
-        l
-    } else {
-        lines
-    };
+    if missing.is_some() {
+        f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
+        return;
+    }
     let lines = if app.scan_warnings.is_empty() {
         lines
     } else {
