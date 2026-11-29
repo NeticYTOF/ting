@@ -1987,7 +1987,11 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
     match me.kind {
         MouseEventKind::ScrollUp => {
             if is_inside(app.list_rect, me.column, me.row) && app.view == View::Player {
-                app.selected_index = app.selected_index.saturating_sub(1);
+                match app.tab {
+                    Tab::NowPlaying => app.selected_index = app.selected_index.saturating_sub(1),
+                    Tab::Queue => app.queue_sel = app.queue_sel.saturating_sub(1),
+                    Tab::Lyrics => {}
+                }
                 return;
             }
             let v = (app.audio_status.borrow().volume + 0.05).clamp(0.0, 1.0);
@@ -1999,8 +2003,19 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
         }
         MouseEventKind::ScrollDown => {
             if is_inside(app.list_rect, me.column, me.row) && app.view == View::Player {
-                if app.selected_index + 1 < app.visible_tracks.len() {
-                    app.selected_index += 1;
+                match app.tab {
+                    Tab::NowPlaying => {
+                        if app.selected_index + 1 < app.visible_tracks.len() {
+                            app.selected_index += 1;
+                        }
+                    }
+                    Tab::Queue => {
+                        let len = app.audio_status.borrow().queue.len();
+                        if app.queue_sel + 1 < len {
+                            app.queue_sel += 1;
+                        }
+                    }
+                    Tab::Lyrics => {}
                 }
                 return;
             }
@@ -2038,17 +2053,33 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
                         return;
                     }
                 }
-                // Clicking a list row selects and plays it.
+                // Clicks act on the list the user is actually looking at.
                 if let Some(rect) = app.list_rect {
                     if is_inside(Some(rect), me.column, me.row) {
                         let idx = (me.row - rect.y) as usize;
-                        if idx < app.visible_tracks.len() {
-                            app.selected_index = idx;
-                            if let Some(track) = app.visible_tracks.get(idx).cloned() {
-                                let _ = app.audio_cmd.send(crate::audio::AudioCommand::Play(track));
+                        match app.tab {
+                            Tab::NowPlaying => {
+                                if idx < app.visible_tracks.len() {
+                                    app.selected_index = idx;
+                                    if let Some(track) = app.visible_tracks.get(idx).cloned() {
+                                        let _ = app
+                                            .audio_cmd
+                                            .send(crate::audio::AudioCommand::Play(track));
+                                    }
+                                }
                             }
-                            return;
+                            Tab::Queue => {
+                                let status = app.audio_status.borrow().clone();
+                                if idx < status.queue.len() {
+                                    app.queue_sel = idx;
+                                    let _ = app.audio_cmd.send(crate::audio::AudioCommand::Play(
+                                        status.queue[idx].clone(),
+                                    ));
+                                }
+                            }
+                            Tab::Lyrics => {}
                         }
+                        return;
                     }
                 }
             }

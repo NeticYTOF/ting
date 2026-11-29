@@ -385,3 +385,36 @@ async fn mouse_clicks_search_results() {
     );
     assert_eq!(app.search_sel, target, "clicked search row selected");
 }
+
+#[tokio::test]
+async fn queue_row_clicks_do_not_play_library_rows() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.tab = ting::app::Tab::Queue;
+    let mut st = playing_status();
+    for i in 0..3 {
+        st.queue
+            .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                "/music/queued {i}.mp3"
+            ))));
+    }
+    app.audio_status = tokio::sync::watch::channel(st).1;
+    let _ = vec_for(120, 30, &mut app).await;
+    let r = app.list_rect.unwrap();
+    let before_library = app.selected_index;
+    ting::ui::on_mouse(
+        &mut app,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: r.x + 2,
+            row: r.y + 2,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        },
+    );
+    assert_eq!(app.queue_sel, 2, "queue row selected");
+    assert_eq!(
+        app.selected_index, before_library,
+        "library selection untouched"
+    );
+}
