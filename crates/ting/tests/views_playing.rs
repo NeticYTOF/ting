@@ -558,6 +558,51 @@ async fn streaming_source_tabs_are_navigable() {
 }
 
 #[tokio::test]
+async fn streaming_has_its_own_frame_at_all_sizes() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut vis = test_app();
+        vis.view = ting::app::View::Visualizers;
+        vis.audio_status = tokio::sync::watch::channel(Default::default()).1;
+        let vis_rows = vec_for(w, h, &mut vis).await;
+
+        let mut stream = test_app();
+        stream.view = ting::app::View::Streaming;
+        stream.audio_status = tokio::sync::watch::channel(Default::default()).1;
+        stream.toast = Some(("Sound shape: bass boost".into(), std::time::Instant::now()));
+        let stream_rows = vec_for(w, h, &mut stream).await;
+        let stream_text = stream_rows.join("\n");
+        assert!(
+            stream_text.contains("STREAMING"),
+            "{w}x{h} streaming header missing: {stream_text:?}"
+        );
+        assert!(
+            stream_text.contains("Fetch music from a link"),
+            "{w}x{h} streaming note missing"
+        );
+        assert_ne!(
+            vis_rows.join("\n"),
+            stream_text,
+            "{w}x{h} streaming looks identical to visualizers"
+        );
+        for row in stream_rows.iter() {
+            assert!(
+                row.chars().count() <= w as usize,
+                "{w}x{h} row overflows: {row:?}"
+            );
+        }
+        assert!(
+            stream_rows[0].contains("STREAMING") || stream_rows[1].contains("STREAMING"),
+            "{w}x{h} streaming header clipped"
+        );
+        let toast_idx = stream_rows
+            .iter()
+            .position(|r| r.contains("Sound shape"))
+            .expect("toast row");
+        assert!(toast_idx > 2, "{w}x{h} toast covers the header");
+    }
+}
+
+#[tokio::test]
 async fn ctrl_p_clears_overlays_and_opens_palette() {
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
     let mut app = test_app();

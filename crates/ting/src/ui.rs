@@ -451,9 +451,14 @@ fn toast_area(frame: Rect, app: &App) -> Rect {
             h,
         )
     } else {
-        let w = (frame.width.saturating_sub(4)).max(20);
-        let h = 5.min(frame.height.saturating_sub(2)).max(3);
-        center_rect(frame, w, h)
+        let w = 64.min(frame.width.saturating_sub(4)).max(20);
+        let h = 3.min(frame.height.saturating_sub(2)).max(3);
+        Rect::new(
+            frame.x + (frame.width.saturating_sub(w)) / 2,
+            frame.bottom().saturating_sub(h + 4),
+            w,
+            h,
+        )
     }
 }
 fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {

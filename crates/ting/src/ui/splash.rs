@@ -578,12 +578,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         )),
     ];
     f.render_widget(Paragraph::new(lines), rows[3]);
-    f.render_widget(
-        motif::dotted_rule(rows[4].width as usize, "RECENT FETCHES"),
-        rows[4],
-    );
-
-    let mut log_lines = Vec::new();
+    let mut log_lines = vec![motif::dotted_rule(rows[4].width as usize, "RECENT FETCHES")];
     for ev in app
         .fetch_log
         .iter()
@@ -598,7 +593,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         };
         log_lines.push(Line::from(Span::styled(label, Style::new().fg(DIM()))));
     }
-    if log_lines.is_empty() {
+    if log_lines.len() == 1 {
         log_lines.push(Line::from(Span::styled(
             "  Nothing fetched yet. Your download history will appear here.",
             Style::new().fg(DIM()),
