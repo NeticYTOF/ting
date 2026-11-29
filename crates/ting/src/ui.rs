@@ -1972,28 +1972,6 @@ async fn handle_playlist_key(app: &mut App, key: KeyEvent) {
     }
 }
 
-// Settings screen input: navigation, in-place edits, and the path prompt.
-fn set_source_quality(app: &mut App, delta: i32) {
-    let source = crate::fetch::SOURCES
-        .get(app.source_quality_sel)
-        .copied()
-        .unwrap_or("audio")
-        .to_string();
-    let levels = ["auto", "hi", "balanced"];
-    let current = app
-        .settings
-        .source_qualities
-        .get(&source)
-        .map(String::as_str)
-        .unwrap_or("auto");
-    let idx = levels.iter().position(|q| *q == current).unwrap_or(0) as i32;
-    let next = levels[(idx + delta).rem_euclid(levels.len() as i32) as usize];
-    app.settings
-        .source_qualities
-        .insert(source, next.to_string());
-    let _ = app.settings.save();
-}
-
 /// Settings screen input: navigation, in-place edits, and the path prompt.
 async fn handle_settings_key(app: &mut App, key: KeyEvent) {
     use crate::ui::settings_ui::Row;
@@ -2071,12 +2049,6 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
         .unwrap_or(Row::Volume);
     match key.code {
         KeyCode::Esc | KeyCode::Char('q') => app.view = View::Splash,
-        KeyCode::Up if row == Row::SourceQuality => {
-            set_source_quality(app, -1);
-        }
-        KeyCode::Down if row == Row::SourceQuality => {
-            set_source_quality(app, 1);
-        }
         KeyCode::Up => app.settings_sel = app.settings_sel.saturating_sub(1),
         KeyCode::Down => {
             if app.settings_sel + 1 < crate::ui::settings_ui::ROWS.len() {

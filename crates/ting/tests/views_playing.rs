@@ -739,3 +739,35 @@ async fn discover_sections_show_counts_and_rules() {
         "rediscover count"
     );
 }
+
+#[tokio::test]
+async fn arrow_keys_reach_every_settings_row() {
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    let rows = ting::ui::settings_ui::ROWS;
+    for label in rows.iter().map(|r| r.label()) {
+        let target = rows
+            .iter()
+            .position(|r| r.label() == label)
+            .expect("row exists");
+        while app.settings_sel != target {
+            let direction = if app.settings_sel < target {
+                crossterm::event::KeyCode::Down
+            } else {
+                crossterm::event::KeyCode::Up
+            };
+            let before = app.settings_sel;
+            ting::ui::on_key(
+                &mut app,
+                crossterm::event::KeyEvent::new(direction, crossterm::event::KeyModifiers::NONE),
+            )
+            .await;
+            assert_ne!(app.settings_sel, before, "navigation stalled on {label}");
+        }
+    }
+    assert_eq!(
+        app.settings_sel,
+        rows.len() - 1,
+        "arrows reach the last row from the first"
+    );
+}
