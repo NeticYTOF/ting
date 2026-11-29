@@ -309,12 +309,10 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let gap = if roomy { 1 } else { 0 };
     // At 100x30 the caption used to touch both the wordmark and the tab
     // strip. Reserve one row on each side when vertical space is tight.
-    let caption_gap = if f.area().width < 110 && f.area().height < 32 {
-        1u16
-    } else {
-        0
-    };
+    let short_small = f.area().width >= 100 && f.area().width < 110 && f.area().height < 32;
+    let caption_gap = if short_small { 2u16 } else { 0 };
     let caption_h = 1 + caption_gap;
+    let bottom_gap = if short_small { 1u16 } else { 0 };
     let ready_gap = 1u16;
     let ready =
         app.audio_status.borrow().now_playing.is_none() && !app.library.read().tracks.is_empty();
@@ -328,14 +326,13 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let disc_cap = disc.len() as u16;
     let disc_rows = if roomy {
         art_h
-            .saturating_sub(title_rows + gap + caption_h + ready_h)
+            .saturating_sub(title_rows + gap + caption_h + ready_h + bottom_gap)
             .min(disc_cap)
     } else {
         0
     };
-    let total_h = disc_rows + gap + title_rows + caption_h + ready_h;
+    let total_h = disc_rows + gap + title_rows + caption_h + ready_h + bottom_gap;
     let start_y = art_top + art_h.saturating_sub(total_h) / 2;
-
     if disc_rows > 0 {
         let disc_block = Rect {
             x: right.x,

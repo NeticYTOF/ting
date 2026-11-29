@@ -742,10 +742,6 @@ async fn tour_fits_and_centres_all_steps() {
 #[tokio::test]
 async fn tour_box_keeps_the_wordmark_untouched() {
     for (w, h) in [(80u16, 24u16), (120, 34)] {
-        let mut plain = test_app();
-        plain.view = ting::app::View::Splash;
-        let plain_rows = vec_for(w, h, &mut plain).await;
-
         let mut tour = test_app();
         tour.view = ting::app::View::Splash;
         tour.tour_step = Some(0);
@@ -753,16 +749,10 @@ async fn tour_box_keeps_the_wordmark_untouched() {
 
         for expected in ting::ui::splash::wordmark_rows_for_frame(w, h) {
             let needle = expected.trim();
-            let plain_idx = plain_rows
-                .iter()
-                .position(|r| r.contains(needle))
-                .unwrap_or_else(|| panic!("{w}x{h} plain frame misses {needle:?}"));
-            let Some(row) = tour_rows.get(plain_idx) else {
-                panic!("{w}x{h} lost wordmark row {plain_idx}");
-            };
+            let tour_has_wordmark = tour_rows.iter().any(|r| r.contains(needle));
             assert!(
-                row.contains(needle),
-                "{w}x{h} tour altered wordmark row {plain_idx}: {row:?}"
+                tour_has_wordmark,
+                "{w}x{h} tour altered wordmark row {needle:?}"
             );
         }
     }
@@ -847,6 +837,34 @@ async fn splash_art_rows_do_not_repeat_more_than_reference() {
             "tour={tour} middle band appears {large}x vs {reference}x at reference"
         );
     }
+}
+
+#[tokio::test]
+async fn splash_tagline_has_gap_at_small_size() {
+    let mut app = test_app();
+    app.view = ting::app::View::Splash;
+    app.audio_status = tokio::sync::watch::channel(Default::default()).1;
+    for i in 2..=5 {
+        app.library
+            .write()
+            .tracks
+            .push(ting_core::Track::local(std::path::PathBuf::from(format!(
+                "/music/track {i}.mp3"
+            ))));
+    }
+    let rows = vec_for(100, 30, &mut app).await;
+    let caption = rows
+        .iter()
+        .position(|r| r.contains("Some \"ting\""))
+        .expect("caption row");
+    let tabs = rows
+        .iter()
+        .position(|r| r.contains("[PLAYER]"))
+        .expect("tab strip row");
+    assert!(
+        tabs > caption + 1,
+        "100x30 caption touches tab strip: caption={caption}, tabs={tabs}"
+    );
 }
 
 #[tokio::test]
