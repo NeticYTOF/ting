@@ -7,7 +7,7 @@ mod discover;
 mod motif;
 pub mod overlays;
 mod pill;
-mod player;
+pub mod player;
 mod playlists_ui;
 pub mod settings_ui;
 pub mod splash;
@@ -746,12 +746,13 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     if let Some(mut edit) = app.tag_edit.take() {
         match key.code {
             KeyCode::Esc => {
-                app.toast = Some(("Tag edit cancelled".into(), std::time::Instant::now()))
+                edit.title = edit.original.0;
+                edit.artist = edit.original.1;
+                app.toast = Some(("Tag edit cancelled".into(), std::time::Instant::now()));
+                return;
             }
             KeyCode::Tab => edit.field = (edit.field + 1) % 2,
-            KeyCode::Enter | KeyCode::Char('s')
-                if key.modifiers.contains(KeyModifiers::CONTROL) =>
-            {
+            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 if let Some(path) = edit.track.path.clone() {
                     match crate::tag_edit::write_tags(&path, &edit.title, &edit.artist) {
                         Ok((old_title, old_artist)) => {
@@ -786,6 +787,9 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                         std::time::Instant::now(),
                     ));
                 }
+                edit.title = edit.original.0;
+                edit.artist = edit.original.1;
+                return;
             }
             KeyCode::Backspace => {
                 let target = if edit.field == 0 {
@@ -793,9 +797,9 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 } else {
                     &mut edit.artist
                 };
-                target.pop();
+                let _ = target.pop();
             }
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            KeyCode::Char(c) if key.modifiers.is_empty() => {
                 let target = if edit.field == 0 {
                     &mut edit.title
                 } else {
@@ -991,15 +995,6 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.search_results.clear();
                 app.search_kinds.clear();
                 app.search_labels.clear();
-            }
-            KeyCode::Char('a') if key.modifiers.is_empty() => {
-                if let Some(t) = app.search_results.get(app.search_sel).cloned() {
-                    crate::audio::queue_track(app, t).await;
-                    app.toast = Some((
-                        "Queued — it will play in a bit".into(),
-                        std::time::Instant::now(),
-                    ));
-                }
             }
             KeyCode::Up => app.search_sel = app.search_sel.saturating_sub(1),
             KeyCode::Down => app.search_sel += 1,

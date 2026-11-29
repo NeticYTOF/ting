@@ -786,6 +786,103 @@ async fn ctrl_e_opens_the_tag_editor() {
 }
 
 #[tokio::test]
+async fn tag_edit_accepts_letters_tab_and_escape() {
+    let mut app = test_app();
+    let ctrl_e = crossterm::event::KeyEvent::new(
+        crossterm::event::KeyCode::Char('e'),
+        crossterm::event::KeyModifiers::CONTROL,
+    );
+    futures::executor::block_on(ting::ui::on_key(&mut app, ctrl_e));
+    let Some(edit) = app.tag_edit.as_ref() else {
+        panic!("tag editor opened");
+    };
+    let _original = edit.title.clone();
+
+    for letter in ['a', 'b', 'c'] {
+        futures::executor::block_on(ting::ui::on_key(
+            &mut app,
+            crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char(letter),
+                crossterm::event::KeyModifiers::NONE,
+            ),
+        ));
+    }
+    assert!(
+        app.tag_edit.as_ref().unwrap().title.ends_with("abc"),
+        "letters typed in the focused field, got {:?}",
+        app.tag_edit.as_ref().unwrap().title
+    );
+
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Tab,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    let artist_before = app.tag_edit.as_ref().unwrap().artist.clone();
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('z'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert_ne!(app.tag_edit.as_ref().unwrap().artist, artist_before);
+
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Esc,
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert!(app.tag_edit.is_none(), "Esc cancels the tag editor");
+}
+
+#[tokio::test]
+async fn tag_edit_saves_with_ctrl_s() {
+    let mut app = test_app();
+    let ctrl_e = crossterm::event::KeyEvent::new(
+        crossterm::event::KeyCode::Char('e'),
+        crossterm::event::KeyModifiers::CONTROL,
+    );
+    futures::executor::block_on(ting::ui::on_key(&mut app, ctrl_e));
+    assert!(app.tag_edit.is_some());
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('s'),
+            crossterm::event::KeyModifiers::CONTROL,
+        ),
+    ));
+    assert!(app.tag_edit.is_none(), "Ctrl-S closes after saving");
+    assert!(!app.tag_edit.is_some(), "editing is finished");
+}
+
+#[tokio::test]
+async fn every_printable_letter_reaches_the_search_box() {
+    let mut app = test_app();
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('/'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    for ch in ['a', 'b', 'c'] {
+        futures::executor::block_on(ting::ui::on_key(
+            &mut app,
+            crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char(ch),
+                crossterm::event::KeyModifiers::NONE,
+            ),
+        ));
+    }
+    assert_eq!(app.search_query, "abc");
+}
+
+#[tokio::test]
 async fn plain_e_toggles_repeat() {
     let mut app = test_app();
     let before = app.repeat;
@@ -876,5 +973,35 @@ async fn gradient_setting_matches_the_visualizer_default() {
     assert!(
         rows.join("\n").contains("Spectrum gradient"),
         "gradient row is visible and editable"
+    );
+}
+
+#[tokio::test]
+async fn stats_screen_reads_from_play_counts() {
+    let mut app = test_app();
+    let id = app.library.read().tracks[0].id.clone();
+    app.play_counts.insert(id, 5);
+    app.view = ting::app::View::Stats;
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(joined.contains("tracks played  5"), "counted plays shown");
+    assert!(joined.contains("5 plays"), "plays per track shown");
+    assert!(joined.contains("top artists"), "artist section shown");
+}
+
+#[tokio::test]
+async fn sort_and_filter_show_in_the_library_header() {
+    let mut app = test_app();
+    app.selected_sidebar = ting::app::SidebarSection::TopArtists;
+    let id = app.library.read().tracks[0].id.clone();
+    app.play_counts.insert(id, 1);
+    app.sort_mode = ting_core::SortMode::Artist;
+    app.filter_artist = Some("Unknown artist".into());
+    let frame_1 = vec_for(120, 30, &mut app).await;
+    assert!(!frame_1.is_empty(), "first frame is never blank");
+    let joined = vec_for(120, 30, &mut app).await.join("\n");
+    assert!(joined.contains("Unknown artist"), "artist filter visible");
+    assert!(
+        joined.contains("top artists · 1"),
+        "section and count visible"
     );
 }

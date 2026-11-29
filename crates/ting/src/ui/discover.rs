@@ -21,7 +21,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     .split(area);
     motif::header(f, rows[0], 2, "DISCOVER");
     motif::header_right(f, rows[0], "ENTER play · Esc back");
-    f.render_widget(motif::pills(3), rows[1]);
+    f.render_widget(motif::pills(usize::MAX), rows[1]);
     f.render_widget(
         motif::dotted_rule(rows[2].width as usize, "DISCOVER"),
         rows[2],
