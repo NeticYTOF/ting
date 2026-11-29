@@ -866,6 +866,66 @@ async fn sort_and_filters_preserve_the_recent_library() {
 }
 
 #[tokio::test]
+async fn g_and_b_follow_the_highlighted_row() {
+    let mut app = test_app();
+    for (i, artist) in [(2, "First Artist"), (3, "Second Artist")] {
+        let mut t = ting_core::Track::local(std::path::PathBuf::from(format!("A{i} {artist}.mp3")));
+        t.artist = artist.to_string();
+        t.album = "Focused Album".to_string();
+        app.library.write().tracks.push(t);
+    }
+    app.library.write().bump();
+    app.list_cache.clear();
+    ting::ui::player::fill_visible_tracks(&mut app);
+    let target = app
+        .visible_tracks
+        .iter()
+        .position(|t| t.artist == "First Artist")
+        .unwrap();
+    app.selected_index = target;
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('G'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert_eq!(
+        app.filter_artist.as_deref(),
+        Some("First Artist"),
+        "G narrows to the row under the cursor"
+    );
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('!'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    ting::ui::player::fill_visible_tracks(&mut app);
+    let album_target = app
+        .visible_tracks
+        .iter()
+        .position(|t| !t.album.is_empty() && t.album != "Local files")
+        .unwrap_or(0);
+    app.selected_index = album_target;
+    ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('B'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    )
+    .await;
+    assert!(
+        app.filter_album.is_some() && app.filter_artist.is_none(),
+        "B narrows to the row under the cursor"
+    );
+}
+
+#[tokio::test]
 async fn each_settings_row_gets_its_own_hint() {
     for row in ting::ui::settings_ui::ROWS.iter() {
         let hint = row.hint();
