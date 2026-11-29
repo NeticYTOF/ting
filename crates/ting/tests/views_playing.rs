@@ -450,3 +450,37 @@ async fn search_finds_albums_and_opens_their_detail_page() {
     ));
     assert_eq!(app.view, ting::app::View::AlbumDetail, "album page opens");
 }
+
+#[tokio::test]
+async fn palette_can_open_discover_and_set_sleep() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let mut app = test_app();
+    let press = |app: &mut ting::app::App, code: KeyCode| {
+        futures::executor::block_on(ting::ui::on_key(
+            app,
+            KeyEvent {
+                code,
+                modifiers: KeyModifiers::NONE,
+                kind: KeyEventKind::Press,
+                state: crossterm::event::KeyEventState::NONE,
+            },
+        ));
+    };
+    app.palette_open = true;
+    app.palette_query = "discover".to_string();
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.view, ting::app::View::Discover, "palette action ran");
+
+    app.palette_open = true;
+    app.palette_query = "Sleep: 15 minutes".to_string();
+    app.palette_sel = ting::ui::overlays::action_matches("Sleep: 15 minutes", usize::MAX)
+        .iter()
+        .position(|idx| ting::ui::overlays::ACTIONS[*idx] == "Sleep: 15 minutes")
+        .expect("sleep action in matches");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        app.sleep_deadline.is_some(),
+        "sleep action armed; matches={:?}",
+        ting::ui::overlays::action_matches(&app.palette_query, usize::MAX)
+    );
+}

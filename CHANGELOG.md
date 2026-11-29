@@ -5,8 +5,8 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 
 ## Unreleased
 
-- Search now returns whole albums and artists as first-class results with
-  detail pages, alongside tracks, playlists and commands.
+- Command palette now covers Discover, sleep, speed, theme, EQ, lyrics
+  refetch and new playlists, not just transport and settings.
 - Idle CPU measured at ~1% of one core while paused.
 - Album theme: rapid track-switch frames keep a 4.5:1 contrast floor.
 - Lyrics lookup tries the fetch tool before the direct service, caches

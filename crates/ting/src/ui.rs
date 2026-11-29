@@ -1596,6 +1596,7 @@ async fn run_action(app: &mut App, action: &str) {
         "Open visualizers" => app.view = View::Visualizers,
         "Open streaming" => app.view = View::Streaming,
         "Open settings" => app.view = View::Settings,
+        "Open discover" => app.view = View::Discover,
         "Toggle spectrum strip" => app.show_visualizer = !app.show_visualizer,
         "Cycle visualizer" => app.visualizer = app.visualizer.next(),
         "Mini pill mode" => app.pill_mode = true,
@@ -1648,6 +1649,79 @@ async fn run_action(app: &mut App, action: &str) {
             app.settings.quality = q.to_string();
             let _ = app.settings.save();
             app.toast = Some((format!("Fetch quality: {q}"), std::time::Instant::now()));
+        }
+        "Sleep: 15 minutes" => {
+            let ms = (std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+                + 900_000) as u64;
+            app.sleep_deadline =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(900));
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::SetSleep(ms));
+            app.toast = Some(("Sleeping in 15 minutes".into(), std::time::Instant::now()));
+        }
+        "Sleep off" => {
+            app.sleep_deadline = None;
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::SetSleep(0));
+            let _ = app
+                .audio_cmd
+                .send(crate::audio::AudioCommand::SetSleepEnd(false));
+            app.toast = Some(("Sleep timer off".into(), std::time::Instant::now()));
+        }
+        "Speed up" | "Speed down" => {
+            let steps = [0.5f32, 0.75, 1.0, 1.25, 1.5, 2.0];
+            let cur = app.audio_status.borrow().speed;
+            let idx = steps
+                .iter()
+                .position(|s| (*s - cur).abs() < 0.01)
+                .unwrap_or(2);
+            let next = if action == "Speed up" {
+                steps[(idx + 1).min(steps.len() - 1)]
+            } else {
+                steps[idx.saturating_sub(1)]
+            };
+            let _ = app
+                .audio_cmd
+                .send(crate::audio::AudioCommand::SetSpeed(next));
+            app.toast = Some((format!("Speed {next}x"), std::time::Instant::now()));
+        }
+        "Cycle theme" => {
+            let next = THEME.read().next();
+            apply_theme(next.name);
+            app.settings.theme = next.name.to_string();
+            let _ = app.settings.save();
+            app.toast = Some((format!("Theme: {}", next.name), std::time::Instant::now()));
+        }
+        "Cycle equalizer" => {
+            let cur = ting_core::eq_by_name(&app.settings.eq).unwrap_or(ting_core::EQ_PRESETS[0]);
+            let next = cur.next();
+            app.settings.eq = next.name.to_string();
+            let _ = app.settings.save();
+            let _ = app
+                .audio_cmd
+                .send(crate::audio::AudioCommand::SetEq(next.name.to_string()));
+            app.toast = Some((
+                format!("Sound shape: {}", next.name),
+                std::time::Instant::now(),
+            ));
+        }
+        "Look up lyrics again" => {
+            let status = app.audio_status.borrow().clone();
+            if let Some(t) = status.now_playing {
+                app.lyrics_shared.write().remove(&t.id);
+                app.lyrics_pending.remove(&t.id);
+                player::spawn_lyrics_fetch(app, &t.title, &t.artist, &t.id);
+                app.view = View::Player;
+                app.tab = Tab::Lyrics;
+                app.toast = Some(("Looking for lyrics again".into(), std::time::Instant::now()));
+            }
+        }
+        "New playlist" => {
+            app.playlist_prompt = Some(crate::app::PlaylistPrompt::Name(
+                "create".into(),
+                String::new(),
+            ));
         }
         "Help" => app.show_help = true,
         "Back to home" => app.view = View::Splash,
