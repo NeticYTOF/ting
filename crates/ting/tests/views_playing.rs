@@ -1021,3 +1021,52 @@ async fn sort_and_filter_show_in_the_library_header() {
         "section and count visible"
     );
 }
+
+#[tokio::test]
+async fn bracket_keys_reach_tracks_and_artists() {
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char(']'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert_eq!(
+        app.selected_sidebar,
+        ting::app::SidebarSection::TopTracks,
+        "right bracket selects tracks"
+    );
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char(']'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert_eq!(
+        app.selected_sidebar,
+        ting::app::SidebarSection::TopArtists,
+        "right bracket selects artists"
+    );
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('['),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+    ));
+    assert_eq!(
+        app.selected_sidebar,
+        ting::app::SidebarSection::TopTracks,
+        "left bracket steps back"
+    );
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(joined.contains("top tracks"), "tracks section renders");
+    assert!(
+        joined.contains("[ ] switch"),
+        "footer names the switch keys"
+    );
+}

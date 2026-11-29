@@ -1152,7 +1152,24 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Char('+') | KeyCode::Char('=') => adjust_volume(app, 0.1).await,
         KeyCode::Char('-') => adjust_volume(app, -0.1).await,
-        KeyCode::Tab => app.tab = next_tab(&app.tab),
+        KeyCode::Char('[') if app.view == View::Player => {
+            app.selected_sidebar = match app.selected_sidebar {
+                crate::app::SidebarSection::RecentlyPlayed => {
+                    crate::app::SidebarSection::TopArtists
+                }
+                crate::app::SidebarSection::TopTracks => crate::app::SidebarSection::RecentlyPlayed,
+                crate::app::SidebarSection::TopArtists => crate::app::SidebarSection::TopTracks,
+            };
+        }
+        KeyCode::Char(']') if app.view == View::Player => {
+            app.selected_sidebar = match app.selected_sidebar {
+                crate::app::SidebarSection::RecentlyPlayed => crate::app::SidebarSection::TopTracks,
+                crate::app::SidebarSection::TopTracks => crate::app::SidebarSection::TopArtists,
+                crate::app::SidebarSection::TopArtists => {
+                    crate::app::SidebarSection::RecentlyPlayed
+                }
+            };
+        }
         KeyCode::Char('c') if key.modifiers.is_empty() => {
             app.visualizer = app.visualizer.next();
             app.show_visualizer = true;
@@ -1525,25 +1542,6 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 ));
             }
         }
-        KeyCode::Char('[') | KeyCode::Char(']') => {
-            let up = key.code == KeyCode::Char(']');
-            let cur = app.audio_status.borrow().speed;
-            let cur = if cur <= 0.0 { 1.0 } else { cur };
-            let steps = [0.5f32, 0.75, 1.0, 1.25, 1.5, 2.0];
-            let idx = steps
-                .iter()
-                .position(|s| (*s - cur).abs() < 0.01)
-                .unwrap_or(2);
-            let next = if up {
-                steps[(idx + 1).min(steps.len() - 1)]
-            } else {
-                steps[idx.saturating_sub(1)]
-            };
-            let _ = app
-                .audio_cmd
-                .send(crate::audio::AudioCommand::SetSpeed(next));
-            app.toast = Some((format!("Speed {next}x"), std::time::Instant::now()));
-        }
         KeyCode::Left if app.view == View::Splash => {
             app.pill_index = app.pill_index.saturating_sub(1);
         }
@@ -1680,14 +1678,6 @@ fn adjust_volume(app: &mut App, delta: f32) -> Pin<Box<dyn Future<Output = ()> +
             std::time::Instant::now(),
         ));
     })
-}
-
-fn next_tab(t: &Tab) -> Tab {
-    match t {
-        Tab::NowPlaying => Tab::Lyrics,
-        Tab::Lyrics => Tab::Queue,
-        Tab::Queue => Tab::NowPlaying,
-    }
 }
 
 /// Cycle the pill to the next corner and persist the choice.

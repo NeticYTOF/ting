@@ -333,8 +333,8 @@ fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
             },
         ));
     }
-    if area.width >= 36 {
-        spans.push(Span::styled("   ←→ switch", Style::new().fg(DIM())));
+    if area.width >= 38 {
+        spans.push(Span::styled("   [ ] switch", Style::new().fg(DIM())));
     }
     f.render_widget(
         Paragraph::new(Line::from(spans)).style(Style::new().bg(BG())),
