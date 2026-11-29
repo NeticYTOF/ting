@@ -193,11 +193,11 @@ const TITLE: &[&str] = &[
 
 /// Compact wordmark: same block letters, narrower strokes.
 const TITLE_SMALL: &[&str] = &[
-    "███  ███  █  █  ███",
-    " █    █   ██ █  ██ ",
-    " █    █   █ ██  █ █",
-    " █    █   █ ██  █ █",
-    " █    ███ █  █  ███",
+    "███  ███  █   █  ███",
+    " █    █   ██  █  ██ ",
+    " █    █   █ █ █  █ █",
+    " █    █   █  ██  █ █",
+    " █    ███ █   █  ███",
 ];
 
 /// Roomy wordmark: same block letters, heavier strokes.
