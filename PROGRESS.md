@@ -95,8 +95,9 @@
 ## Verification
 - Linux cross-check (WSL Ubuntu 24.04): `cargo test --workspace` 22 suites
   green including all render tests; `cargo clippy --workspace` zero warnings.
-  Idle CPU: a paused player consumed 5 scheduler ticks over 5 seconds
-  (~1% of one core) in WSL, measured from `/proc/<pid>/stat`.
+  Idle CPU (re-measured on the current build): a paused player consumed
+  3 scheduler ticks over 5 seconds (~0.6% of one core) in WSL, measured
+  from `/proc/<pid>/stat` after a 3-second settle.
   10k-track perf notes above.
 - On Windows use `CARGO_BUILD_JOBS=1` (or 2) when linking many test binaries;
   full parallel jobs can exhaust the OS paging file.

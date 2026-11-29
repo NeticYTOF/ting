@@ -7,7 +7,7 @@ versioning; unreleased work accumulates at the top until a tag is cut.
 
 - Fetch quality can be set per source category in settings; settings rows
   scroll so every option stays reachable on short terminals.
-- Idle CPU measured at ~1% of one core while paused.
+- Idle CPU re-measured at ~0.6% of one core while paused.
 - Album theme: rapid track-switch frames keep a 4.5:1 contrast floor.
 - Lyrics lookup tries the fetch tool before the direct service, caches
   misses and hits, and `l` starts a fresh lookup.
