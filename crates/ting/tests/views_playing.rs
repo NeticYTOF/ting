@@ -2856,3 +2856,73 @@ async fn info_block_stays_compact_at_every_size() {
         );
     }
 }
+
+#[tokio::test]
+async fn tabs_info_and_lyrics_share_one_left_edge() {
+    // One shared left edge (F2): the tab chip, the now-playing title and
+    // the lyrics header all start on the same column at every size; a
+    // lyric line sits exactly one marker (2 cells) further right.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut player = test_app();
+        player.view = ting::app::View::Player;
+        let rows = vec_for(w, h, &mut player).await;
+        let tab_row = rows
+            .iter()
+            .position(|r| r.contains("[Now Playing]"))
+            .expect("tab row");
+        let title_row = rows
+            .iter()
+            .rposition(|r| r.contains("Midnight Station —"))
+            .expect("body title");
+        let col = |row: &str| {
+            row.chars()
+                .position(|c| !c.is_whitespace())
+                .expect("first glyph")
+        };
+        let tab_x = col(&rows[tab_row]);
+        let title_x = col(&rows[title_row]);
+        assert_eq!(
+            tab_x, title_x,
+            "{w}x{h} tabs and now-playing drift apart: {tab_x} vs {title_x}"
+        );
+
+        let id = player.audio_status.borrow().now_playing.clone().unwrap().id;
+        let mut lrc = String::new();
+        for i in 1..=12 {
+            lrc.push_str(&format!(
+                "[00:{:02}.00]Line number {} of the lyrics for testing the layout width",
+                i + 10,
+                i
+            ));
+            lrc.push('\n');
+        }
+        player.lyrics_shared.write().insert(
+            id,
+            ting::lyrics_net::LyricsHit {
+                plain: None,
+                synced: Some(lrc),
+            },
+        );
+        player.tab = ting::app::Tab::Lyrics;
+        let rows = vec_for(w, h, &mut player).await;
+        let header_row = rows
+            .iter()
+            .position(|r| r.contains("synced lyrics"))
+            .expect("lyrics header");
+        let header_x = col(&rows[header_row]);
+        assert_eq!(
+            header_x, tab_x,
+            "{w}x{h} lyrics header off the tab edge: {header_x} vs {tab_x}"
+        );
+        let line_row = rows
+            .iter()
+            .position(|r| r.contains("Line number"))
+            .expect("lyric line");
+        let line_x = col(&rows[line_row]);
+        assert_eq!(
+            line_x,
+            header_x + 2,
+            "{w}x{h} lyric line off the marker column: {line_x} vs {header_x}"
+        );
+    }
+}
