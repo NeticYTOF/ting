@@ -548,7 +548,9 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     .add_modifier(Modifier::BOLD),
             ));
         } else {
-            spans.push(Span::styled(format!(" {title} "), Style::new().fg(DIM())));
+            // Same brackets, dim ink: switching tabs changes colour only,
+            // never the row's width or left edge.
+            spans.push(Span::styled(format!("[{title}]"), Style::new().fg(DIM())));
         }
     }
     f.render_widget(

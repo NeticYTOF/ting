@@ -2489,3 +2489,34 @@ async fn tab_cycles_player_views() {
         "Tab wraps back to Now Playing"
     );
 }
+
+#[tokio::test]
+async fn tab_switch_never_shifts_the_row() {
+    // Only the colour may change when a tab gains focus: the row's text
+    // and left edge stay byte-identical for all three tabs.
+    let mut strips = Vec::new();
+    for tab in [
+        ting::app::Tab::NowPlaying,
+        ting::app::Tab::Lyrics,
+        ting::app::Tab::Queue,
+    ] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.tab = tab;
+        let rows = vec_for(140, 40, &mut app).await;
+        let strip = rows
+            .iter()
+            .find(|r| r.contains("[Now Playing]"))
+            .expect("tab row")
+            .trim_end()
+            .to_string();
+        strips.push(strip);
+    }
+    let first = strips[0].clone();
+    for (i, strip) in strips.iter().enumerate() {
+        assert_eq!(
+            strip, &first,
+            "tab {i} shifts the tab row: {strip:?} vs {first:?}"
+        );
+    }
+}

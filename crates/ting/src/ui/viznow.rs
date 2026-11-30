@@ -48,32 +48,25 @@ fn draw_top_row(f: &mut ratatui::Frame, app: &App, area: Rect) {
         .style(Style::new().bg(BG())),
         Rect::new(area.x, area.y, 12.min(area.width), 1),
     );
-    let (np, ly, qu) = ("Now Playing", "Lyrics", "Queue");
-    let hi = Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD);
-    let lo = Style::new().fg(DIM());
-    let tabs_text = match app.visualizer_tab {
-        0 => Line::from(vec![
-            Span::styled(np, hi),
-            Span::styled(" · ", lo),
-            Span::styled(ly, lo),
-            Span::styled(" · ", lo),
-            Span::styled(qu, lo),
-        ]),
-        1 => Line::from(vec![
-            Span::styled(np, lo),
-            Span::styled(" · ", lo),
-            Span::styled(ly, hi),
-            Span::styled(" · ", lo),
-            Span::styled(qu, lo),
-        ]),
-        _ => Line::from(vec![
-            Span::styled(np, lo),
-            Span::styled(" · ", lo),
-            Span::styled(ly, lo),
-            Span::styled(" · ", lo),
-            Span::styled(qu, hi),
-        ]),
-    };
+    // Bracketed pills, same idiom as the player body and splash menu:
+    // only the colours change between tabs, never the row's width.
+    let titles = ["Now Playing", "Lyrics", "Queue"];
+    let mut tabs = Vec::new();
+    for (i, title) in titles.iter().enumerate() {
+        if i > 0 {
+            tabs.push(Span::raw("  "));
+        }
+        let style = if i == app.visualizer_tab {
+            Style::new()
+                .fg(ratatui::style::Color::Black)
+                .bg(ACCENT())
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(DIM())
+        };
+        tabs.push(Span::styled(format!("[{title}]"), style));
+    }
+    let tabs_text = Line::from(tabs);
     let tab_w = (tabs_text.width() as u16 + 1).min(area.width.saturating_sub(12));
     f.render_widget(
         Paragraph::new(tabs_text)
