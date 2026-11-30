@@ -2764,3 +2764,40 @@ async fn tab_switch_never_shifts_the_row() {
         );
     }
 }
+
+#[tokio::test]
+async fn toast_uses_one_alignment_at_every_size() {
+    // One chip, one rule (C4): the parked toast centres on the frame at
+    // every reference size, never centred in one column and parked against
+    // another. The integer grid allows a one-cell lean.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.toast = Some(("Sound shape: bass boost".into(), std::time::Instant::now()));
+        let rows = vec_for(w, h, &mut app).await;
+        let text_row = rows
+            .iter()
+            .position(|r| r.contains("Sound shape"))
+            .expect("toast row");
+        // Corners can share the row with multibyte glyphs: measure in
+        // char columns, not byte offsets, or the maths double-counts.
+        let border = &rows[text_row - 1];
+        let left = border
+            .chars()
+            .position(|c| c == '╭')
+            .expect("chip left corner");
+        let right = border
+            .chars()
+            .enumerate()
+            .filter(|(_, c)| *c == '╮')
+            .map(|(i, _)| i)
+            .max()
+            .expect("chip right corner");
+        let mid = (left + right) as f32 / 2.0;
+        assert!(
+            (mid - w as f32 / 2.0).abs() <= 1.1,
+            "{w}x{h} toast breaks the one alignment: midpoint {mid} vs {}",
+            w / 2
+        );
+    }
+}
