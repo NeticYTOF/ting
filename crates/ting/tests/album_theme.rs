@@ -1,5 +1,5 @@
 //! Album theme: lerp over the ease, fallback palette, and the real CLI's
-//! dominant-color extraction on a hand-built colorful PNG.
+//! dominant-color extraction on a hand-built colourful PNG.
 
 use ratatui::style::Color;
 
@@ -54,7 +54,6 @@ fn fallback_helper_enables_album_without_a_track() {
         ting::ui::ALBUM_PALETTE_TRACK.read().is_none(),
         "gate cleared"
     );
-
     ting::ui::apply_theme(back);
 }
 
@@ -132,4 +131,284 @@ fn fast_track_switches_never_produce_unreadable_frames() {
             );
         }
     }
+}
+
+/// One tiny valid PNG with every pixel the same RGB triple, written by
+/// hand so the test needs no image crates of its own.
+fn solid_png(path: &std::path::Path, rgb: (u8, u8, u8)) {
+    use std::io::Write;
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut c: u32 = 0xFFFF_FFFF;
+        for &b in data {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    0xEDB8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        c ^ 0xFFFF_FFFF
+    }
+    fn chunk(tag: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut raw = tag.to_vec();
+        raw.extend_from_slice(data);
+        let mut out = (data.len() as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(&raw);
+        let crc = crc32(&raw);
+        out.extend_from_slice(&crc.to_be_bytes());
+        out
+    }
+    fn adler32(data: &[u8]) -> u32 {
+        let (mut a, mut b) = (1u32, 0u32);
+        for byte in data {
+            a = (a + *byte as u32) % 65521;
+            b = (b + a) % 65521;
+        }
+        (b << 16) | a
+    }
+
+    let (w, h) = (32u32, 32u32);
+    let mut scanlines: Vec<u8> = Vec::new();
+    for _ in 0..h {
+        scanlines.push(0); // filter: none
+        for _ in 0..w {
+            scanlines.extend_from_slice(&[rgb.0, rgb.1, rgb.2]);
+        }
+    }
+    // Stored (uncompressed) DEFLATE: one final block ([type][LEN][~LEN]
+    // [data]) followed by the zlib Adler-32 trailer of the raw bytes.
+    let len = scanlines.len() as u16;
+    let nlen = !len;
+    let adler = adler32(&scanlines);
+    let mut idat: Vec<u8> = vec![0x78, 0x01, 0x01];
+    idat.extend_from_slice(&len.to_le_bytes());
+    idat.extend_from_slice(&nlen.to_le_bytes());
+    idat.extend_from_slice(&scanlines);
+    idat.extend_from_slice(&adler.to_be_bytes());
+
+    let ihdr: Vec<u8> = w
+        .to_be_bytes()
+        .iter()
+        .chain(&h.to_be_bytes())
+        .chain(&[8u8, 2, 0, 0, 0])
+        .copied()
+        .collect();
+    let mut png: Vec<u8> = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
+    png.extend_from_slice(&chunk(b"IHDR", &ihdr));
+    png.extend_from_slice(&chunk(b"IDAT", &idat));
+    png.extend_from_slice(&chunk(b"IEND", &[]));
+    std::fs::File::create(path)
+        .unwrap()
+        .write_all(&png)
+        .unwrap();
+}
+
+/// Locate the built reference CLI near the test executable.
+fn find_ting_art() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let suffix = if cfg!(windows) {
+        "ting-art.exe"
+    } else {
+        "ting-art"
+    };
+    let mut dir = exe.parent()?.to_path_buf();
+    for _ in 0..6 {
+        let cand = dir.join(suffix);
+        if cand.is_file() {
+            return Some(cand);
+        }
+        let deps = dir.join("deps").join(suffix);
+        if deps.is_file() {
+            return Some(deps);
+        }
+        for prof in ["debug", "release"] {
+            let cand = dir.join(prof).join(suffix);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+        dir = dir.parent()?.to_path_buf();
+    }
+    None
+}
+
+#[tokio::test]
+async fn real_cover_actually_recolours_the_theme() {
+    // End-to-end: the real ting-art CLI reads a real orange PNG and the
+    // album theme eases to that accent instead of the blue fallback.
+    let Some(cli) = find_ting_art() else {
+        // The reference CLI was not built: nothing to exercise.
+        return;
+    };
+    let dir = std::env::temp_dir().join("ting-album-palette-e2e");
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = dir.join("orange.png");
+    solid_png(&png, (237, 108, 34));
+
+    // Fresh album mode with the per-track gate armed.
+    *ting::ui::ALBUM_PALETTE_TRACK.write() = None;
+    ting::ui::start_album_theme_fallback();
+    assert!(ting::ui::album_theme_on());
+
+    let mut settings = ting_core::Settings::default();
+    settings.art_cli = Some(cli);
+    let (audio_cmd_tx, _arx) = tokio::sync::mpsc::unbounded_channel();
+    let (_stx, status_rx) = tokio::sync::watch::channel(ting::audio::AudioStatus::default());
+    let (_ft, fetch_event_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (fetch_cmd_tx, _frx) = tokio::sync::mpsc::unbounded_channel();
+    let library = std::sync::Arc::new(parking_lot::RwLock::new(ting_core::Library::default()));
+    let mut track = ting_core::Track::local(std::path::PathBuf::from("orange cover.mp3"));
+    track.art_path = Some(png.to_string_lossy().to_string());
+    library.write().tracks.push(track.clone());
+
+    use ting::app::*;
+    let app = App {
+        should_quit: false,
+        view_before_settings: None,
+        view: View::Player,
+        tab: Tab::NowPlaying,
+        settings,
+        library,
+        audio_cmd: audio_cmd_tx,
+        audio_status: status_rx,
+        fetch_events: fetch_event_rx,
+        watch_sig: (0, 0),
+        watch_at: None,
+        scan_reports: {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            drop(tx);
+            rx
+        },
+        scan_note_tx: {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            drop(rx);
+            tx
+        },
+        fetch_cmds: fetch_cmd_tx,
+        toast: None,
+        last_drawn_view: None,
+        focused_list: FocusList::Sidebar,
+        show_help: false,
+        tour_step: None,
+        tour_at: None,
+        fetch_log: Vec::new(),
+        artist_list_height: 0,
+        selected_sidebar: SidebarSection::RecentlyPlayed,
+        sidebar_rows: Vec::new(),
+        recent: Vec::new(),
+        last_track_id: None,
+        selected_index: 0,
+        show_fetch_prompt: false,
+        fetch_prompt_text: String::new(),
+        art_state: ting::ui::ArtState::shared(),
+        peak_history: Vec::new(),
+        show_visualizer: true,
+        visualizer: ting::ui::VisualizerKind::default(),
+        queue_sel: 0,
+        palette_open: false,
+        palette_query: String::new(),
+        palette_sel: 0,
+        search_open: false,
+        search_query: String::new(),
+        search_sel: 0,
+        search_results: Vec::new(),
+        muted: false,
+        sort_mode: ting_core::SortMode::default(),
+        filter_artist: None,
+        filter_album: None,
+        list_cache_key: (0, 0, 0),
+        list_cache: Vec::new(),
+        list_cache_artist: None,
+        list_cache_album: None,
+        art_cols: 0,
+        art_rows: 0,
+        wave_rect: None,
+        tab_rects: Vec::new(),
+        list_rect: None,
+        viz_rect: None,
+        viz_levels: Vec::new(),
+        viz_peaks: Vec::new(),
+        viz_rows: Vec::new(),
+        search_rects: Vec::new(),
+        search_kinds: Vec::new(),
+        search_labels: Vec::new(),
+        source_quality_sel: 0,
+        stream_source: 0,
+        repeat: ting::audio::RepeatMode::Off,
+        seekbar_held: false,
+        pill_index: 0,
+        visible_tracks: Vec::new(),
+        art_track_id: None,
+        pill_mode: false,
+        pill_expanded: false,
+        pill_drag_dx: 0,
+        viz_sidebar_sel: 0,
+        visualizer_tab: 0,
+        pill_drag_dy: 0,
+        desktop_pill: std::sync::Arc::new(parking_lot::RwLock::new(
+            ting::ui::desktop_pill::PillState {
+                corner: ting::ui::desktop_pill::Corner::BottomRight,
+                title: String::new(),
+                artist: String::new(),
+                playing: false,
+                spectrum: [0.0; 32],
+                art_rows: Vec::new(),
+                audible: false,
+            },
+        )),
+        desktop_pill_on: false,
+        playlists: parking_lot::RwLock::new(ting_core::Playlists::default()),
+        playlist_prompt: None,
+        last_deleted_playlist: None,
+        play_counts: std::collections::HashMap::new(),
+        lyrics_shared: std::sync::Arc::new(parking_lot::RwLock::new(
+            ting::lyrics_net::LyricsCache::new(),
+        )),
+        lyrics_pending: std::collections::HashSet::new(),
+        lyrics_offset: 0,
+        settings_sel: 0,
+        settings_prompt: None,
+        tag_edit: None,
+        tag_undo: None,
+        sleep_deadline: None,
+        scrobbles: ting_core::ScrobbleLog::default(),
+        device_list: Vec::new(),
+        device_sel: 0,
+        device_chooser_open: false,
+        detail_focus: None,
+        detail_tracks: Vec::new(),
+        detail_sel: 0,
+        scan_warnings: Vec::new(),
+        lib_snapshot: (0, std::sync::Arc::new(Vec::new())),
+    };
+
+    // Drive the palette path exactly as the draw loop would.
+    ting::ui::art::spawn_album_palette(&app, &track);
+    // The spawned task needs a moment to run the CLI and publish; the
+    // loop also proves the palette arrives *after* the fallback, i.e.
+    // seconds late is fine, never is not.
+    for _ in 0..150 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let accent = ting::ui::ALBUM_THEME.read().map(|s| s.pub_target.accent);
+        if let Some((r, g, b)) = accent {
+            // The fallback rides in as the first target; skip it and
+            // wait for the real palette to replace it.
+            if (r, g, b) == (122, 162, 247) {
+                continue;
+            }
+            assert!(
+                r >= 180 && g <= 170 && b <= 140,
+                "derived accent is not orange-derived: {accent:?}"
+            );
+            ting::ui::disable_album_theme();
+            return;
+        }
+    }
+    panic!(
+        "palette never reached the theme: {:?}",
+        ting::ui::ALBUM_THEME.read().map(|s| s.pub_target)
+    );
 }

@@ -140,7 +140,12 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             .collect(),
     );
     let pad_rows = inner.height.saturating_sub(art.len() as u16) / 2;
-    let art_area = Rect::new(inner.x, inner.y + pad_rows, inner.width, inner.height - pad_rows);
+    let art_area = Rect::new(
+        inner.x,
+        inner.y + pad_rows,
+        inner.width,
+        inner.height - pad_rows,
+    );
     f.render_widget(Block::new().style(Style::new().bg(crate::ui::BG())), inner);
     let para = Paragraph::new(art)
         .alignment(Alignment::Center)
@@ -250,9 +255,10 @@ pub fn ansi_line(raw: &str) -> Line<'static> {
     // Trailing cells that are only unpainted spaces carry no art, but they
     // do count toward the line width — dropping them is what lets the
     // panel's centring put the cover in the actual middle.
-    while spans.last().is_some_and(|sp| {
-        sp.style.bg.is_none() && sp.content.chars().all(|c| c == ' ')
-    }) {
+    while spans
+        .last()
+        .is_some_and(|sp| sp.style.bg.is_none() && sp.content.chars().all(|c| c == ' '))
+    {
         spans.pop();
     }
     Line::from(spans)
@@ -304,6 +310,20 @@ fn make_span(
     Span::styled(content, style)
 }
 
+/// Resolve the art CLI: the configured path if set, else `ting-art`
+/// sitting next to the running player binary, else the bare name for
+/// PATH. Without the sibling lookup a default install silently loses
+/// both cover art and the album theme's palette derivation.
+pub fn resolve_art_cli(app: &App) -> std::path::PathBuf {
+    if let Some(cli) = &app.settings.art_cli {
+        return cli.clone();
+    }
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("ting-art")))
+        .filter(|p| p.is_file());
+    sibling.unwrap_or_else(|| std::path::PathBuf::from("ting-art"))
+}
 pub(crate) fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows: u16) {
     let state = app.art_state.clone();
     let id = track.id.clone();
@@ -311,11 +331,7 @@ pub(crate) fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows
         .art_path
         .clone()
         .or_else(|| track.path.as_ref().map(|p| p.to_string_lossy().to_string()));
-    let art_cli = app
-        .settings
-        .art_cli
-        .clone()
-        .unwrap_or_else(|| std::path::PathBuf::from("ting-art"));
+    let art_cli = resolve_art_cli(app);
     tokio::spawn(async move {
         let Some(path) = art_path else {
             state.lines.write().clear();
@@ -357,7 +373,7 @@ pub(crate) fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows
 /// the album theme is active. No-op for every other theme. Runs once per
 /// track: keyed on the track id, not on an art-panel refresh, so a cover
 /// that was already drawn still gets its palette read.
-fn spawn_album_palette(app: &App, track: &ting_core::Track) {
+pub fn spawn_album_palette(app: &App, track: &ting_core::Track) {
     if !crate::ui::album_theme_on() {
         return;
     }
@@ -372,11 +388,7 @@ fn spawn_album_palette(app: &App, track: &ting_core::Track) {
     else {
         return;
     };
-    let cli = app
-        .settings
-        .art_cli
-        .clone()
-        .unwrap_or_else(|| std::path::PathBuf::from("ting-art"));
+    let cli = resolve_art_cli(app);
     tokio::spawn(async move {
         let out = tokio::process::Command::new(cli)
             .arg("--palette")
