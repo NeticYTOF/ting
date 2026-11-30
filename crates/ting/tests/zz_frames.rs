@@ -294,5 +294,32 @@ async fn dump_frames() {
         let mut app = rich_app();
         app.pill_mode = true;
         dump(&format!("{}_pill", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.view = ting::app::View::Stats;
+        dump(&format!("{}_stats", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.view = ting::app::View::Splash;
+        dump(&format!("{}_splash", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.view = ting::app::View::Splash;
+        app.tour_step = Some(2);
+        dump(&format!("{}_tour", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.view = ting::app::View::AlbumDetail;
+        app.detail_focus = Some("Night Drive".to_string());
+        dump(&format!("{}_album", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.pill_mode = true;
+        app.settings.pill.corner = "bottom-left".to_string();
+        app.toast = Some((
+            "Pill parked bottom-left — m brings it back".into(),
+            std::time::Instant::now(),
+        ));
+        dump(&format!("{}_pill_left", tag), w, h, &mut app);
     }
 }
