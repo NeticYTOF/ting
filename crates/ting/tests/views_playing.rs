@@ -1122,11 +1122,8 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
         }
         let rows = vec_for(w, h, &mut app).await;
         let joined = rows.join("\n");
-        let ready_text = if w < 110 {
-            "5 tracks ready · ENTER or P"
-        } else {
-            "5 tracks ready — press ENTER or P"
-        };
+        // One wording at every size, dash-free: no shift between sizes.
+        let ready_text = "5 tracks ready · ENTER or P";
         assert!(
             joined.contains(ready_text),
             "{w}x{h} ready line clipped or missing: {joined:?}"

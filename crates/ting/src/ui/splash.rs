@@ -99,7 +99,7 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
                     Style::new().fg(Color::Gray),
                 )),
                 Line::from(Span::styled(
-                    "everything else works from there — press ? any time",
+                    "everything else works from there · press ? any time",
                     Style::new().fg(DIM()),
                 )),
             ],
@@ -128,7 +128,7 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
             )));
         }
         l.push(Line::from(Span::styled(
-            " · these are gentle nudges, not errors — music that's there still plays",
+            " · these are gentle nudges, not errors · music that's there still plays",
             Style::new().fg(DIM()),
         )));
         l
@@ -319,8 +319,10 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let gap = if roomy { 1 } else { 0 };
     // At 100x30 the caption used to touch both the wordmark and the tab
     // strip. Reserve one row on each side when vertical space is tight.
+    // The wordmark keeps one blank row below it at every size: the
+    // tagline is air-separated, never glued or double-spaced.
     let short_small = f.area().width >= 100 && f.area().width < 110 && f.area().height < 32;
-    let caption_gap = if short_small { 2u16 } else { 0 };
+    let caption_gap: u16 = if short_small { 2 } else { 1 };
     let caption_h = 1 + caption_gap;
     let bottom_gap = if short_small { 1u16 } else { 0 };
     let ready_gap = 1u16;
@@ -370,11 +372,9 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let title_y = start_y + disc_rows + gap;
     if ready {
         let count = app.library.read().tracks.len();
-        let text = if frame_w < 110 {
-            format!("{count} tracks ready · ENTER or P")
-        } else {
-            format!("{count} tracks ready — press ENTER or P")
-        };
+        // One string at every size: the wording never shifts between
+        // terminal widths.
+        let text = format!("{count} tracks ready · ENTER or P");
         let ready_area = Rect {
             x: right.x,
             y: title_y,
@@ -514,7 +514,7 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     // One centred content column: rule, eight band rows, wave and hint all
     // share the same left and right edges, with the band bars filling the
     // full width instead of stopping two-thirds across.
-    let cw = area.width.saturating_sub(6).min(120);
+    let cw = area.width.saturating_sub(6);
     let x0 = area.x + (area.width.saturating_sub(cw)) / 2;
     let content = |row: Rect| Rect::new(x0, row.y, cw, row.height);
 
