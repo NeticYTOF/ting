@@ -44,6 +44,57 @@ pub fn player_art_heights(h: u16) -> (u16, u16) {
         (6, 3)
     }
 }
+
+/// Every absolute frame row the Player body draws content on. The lyrics
+/// and queue tabs and the empty player fill their own headline block at
+/// the top of the band; the Now Playing tab spreads info and the seek
+/// cluster. Empty rows are free space a toast may park in.
+pub fn player_body_content(frame_h: u16, app: &App) -> std::collections::BTreeSet<u16> {
+    use crate::app::Tab;
+    let mut rows = std::collections::BTreeSet::new();
+    if app.view != crate::app::View::Player {
+        return rows;
+    }
+    let (art_h, spec_h) = player_art_heights(frame_h);
+    let body_h = frame_h.saturating_sub(art_h + spec_h + 2).max(1);
+    let tab_h = if body_h < 32 { 2 } else { 4 };
+    let inner_h = body_h.saturating_sub(tab_h) as usize;
+    let body_y = art_h + tab_h;
+    if app.audio_status.borrow().now_playing.is_none() || app.tab != Tab::NowPlaying {
+        // Lyrics copy, the queue rows and the empty welcome are a tight
+        // blank-led block of at most three lines at the band head.
+        for y in 0..3.min(inner_h) {
+            rows.insert(body_y + y as u16);
+        }
+        return rows;
+    }
+    // The info block heads the band; the seek cluster closes it. Only
+    // glyph rows count as content: the air rows between them stay free.
+    let meta_rows =
+        1 + usize::from(inner_h >= 5) + usize::from(inner_h >= 7) + usize::from(inner_h >= 8) * 2;
+    if inner_h >= 14 {
+        for y in 1..(meta_rows + 1).min(inner_h) {
+            rows.insert(body_y + y as u16);
+        }
+        // Distributed panels close with the seek bar two rows up.
+        rows.insert(body_y + inner_h.saturating_sub(2) as u16);
+    } else {
+        // Short panels stack tight and shed their air rows first: the
+        // lead blank goes, then the one before the seek bar.
+        let rows_n = meta_rows + 4;
+        let trims = rows_n.saturating_sub(inner_h).min(2);
+        let head = meta_rows.saturating_sub(trims);
+        for y in 1..=head.min(inner_h.saturating_sub(1)) {
+            rows.insert(body_y + y as u16);
+        }
+        let seek_at = (meta_rows + 2).saturating_sub(trims);
+        if seek_at < inner_h {
+            rows.insert(body_y + seek_at as u16);
+        }
+    }
+    rows
+}
+
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     // One-cell margin on both sides: nothing on this screen touches the
     // terminal edge.
@@ -530,6 +581,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         rows[1].height,
     );
     app.list_rect = Some(body_area);
+    let mut seek_idx: Option<usize> = None;
 
     let body = match app.tab {
         Tab::NowPlaying => {
@@ -652,6 +704,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         }
                     }
                     out.push(Line::from(""));
+                    seek_idx = Some(out.len());
                     out.push(seekbar_line(&status, w, app.muted));
                     out.push(Line::from(""));
                     out
@@ -663,17 +716,22 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     let mut out = vec![Line::from("")];
                     out.extend(lines);
                     out.push(Line::from(""));
+                    let mut seek_at = out.len();
                     out.push(seekbar_line(&status, w, app.muted));
                     out.push(Line::from(""));
                     while out.len() > h {
                         if out.first().is_some_and(|l| l.to_string().is_empty()) {
                             out.remove(0);
+                            if seek_at > 0 {
+                                seek_at -= 1;
+                            }
                         } else if out.len() >= 3 && out[out.len() - 3].to_string().is_empty() {
                             out.remove(out.len() - 3);
                         } else {
                             break;
                         }
                     }
+                    seek_idx = Some(seek_at);
                     out
                 }
             } else {
@@ -887,7 +945,8 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     f.render_widget(Paragraph::new(body).block(block), body_area);
     // Remember where the seek line landed so mouse clicks can seek.
     if app.tab == Tab::NowPlaying && status.now_playing.is_some() {
-        app.wave_rect = Some(body_area);
+        app.wave_rect =
+            seek_idx.map(|i| Rect::new(body_area.x, body_area.y + i as u16, body_area.width, 1));
     }
 }
 

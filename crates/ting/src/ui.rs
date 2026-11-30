@@ -307,11 +307,19 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         || app.show_fetch_prompt
         || app.tour_step.is_some()
         || app.tag_edit.is_some();
-    if let Some((msg, at)) = &app.toast {
-        if !overlays_open && at.elapsed() < std::time::Duration::from_secs(4) {
+    let toast_alive = app
+        .toast
+        .as_ref()
+        .is_some_and(|(_, at)| at.elapsed() < std::time::Duration::from_secs(4));
+    if !toast_alive {
+        // Drop the stale pointer this frame: the next draw must already
+        // show the unobstructed screen, so a parked toast dies with its
+        // message instead of lingering one extra frame.
+        app.toast = None;
+    }
+    if let Some((msg, _)) = &app.toast {
+        if !overlays_open {
             draw_toast(f, app, msg);
-        } else if at.elapsed() >= std::time::Duration::from_secs(4) {
-            app.toast = None;
         }
     }
     if app.show_fetch_prompt {
@@ -528,12 +536,56 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
         View::Discover => 2,
         View::AlbumDetail | View::ArtistDetail => 3,
     };
-    Rect::new(
-        frame.x + (frame.width.saturating_sub(w)) / 2,
-        frame.bottom().saturating_sub(h + lift),
-        w,
-        h,
-    )
+    let x = frame.x + (frame.width.saturating_sub(w)) / 2;
+    let above_chrome = Rect::new(x, frame.bottom().saturating_sub(h + lift), w, h);
+    // Player parking, from the geometry the draw pass records: a lane is
+    // any run of h rows that holds no drawn content — below the seek row
+    // when the frame has one, else the dead band under the info cluster.
+    // A toast parked there never covers the progress cluster, the
+    // spectrum or the footer; frames with no lane keep the tall lift.
+    if app.view != View::Player {
+        return above_chrome;
+    }
+    let content_rows = crate::ui::player::player_body_content(frame.height, app);
+    let spectrum_top = frame
+        .height
+        .saturating_sub(crate::ui::player::player_art_heights(frame.height).1 + 2);
+    // A lane is h free rows between `from` and the spectrum strip.
+    let clear_from = |from: u16| -> bool {
+        from.saturating_add(h) <= spectrum_top
+            && (from..from + h).all(|y| !content_rows.contains(&y))
+    };
+    // Below the seek row first: one air row above the toast.
+    let park_seek = app
+        .wave_rect
+        .filter(|r| r.y + 2 + h <= spectrum_top)
+        .map(|seek| seek.y + 2);
+    if let Some(start) = park_seek.filter(|s| clear_from(*s)) {
+        return Rect::new(x, start, w, h);
+    }
+    // Empty band: nothing plays, so the whole body is free.
+    if content_rows.is_empty() {
+        let (art_h, spec_h) = crate::ui::player::player_art_heights(frame.height);
+        let body_h = frame.height.saturating_sub(art_h + spec_h + 2).max(1);
+        let tab_h = if body_h < 32 { 2 } else { 4 };
+        let body_top = art_h + tab_h + frame.y;
+        let start = body_top.max(frame.y + 1);
+        if clear_from(start) {
+            return Rect::new(x, start, w, h);
+        }
+    }
+    // Dead band between the info cluster and the seek row's air.
+    let seek_limit = app.wave_rect.map(|r| r.y);
+    let info_bottom = content_rows
+        .iter()
+        .filter(|y| seek_limit.is_none_or(|s| **y < s))
+        .copied()
+        .max()
+        .map(|y| y + 2);
+    if let Some(start) = info_bottom.filter(|s| clear_from(*s)) {
+        return Rect::new(x, start, w, h);
+    }
+    above_chrome
 }
 
 fn toast_lines(msg: &str, width: usize) -> Vec<String> {

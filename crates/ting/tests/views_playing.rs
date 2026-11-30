@@ -1265,6 +1265,16 @@ async fn modal_overlays_and_toasts_fit_all_sizes() {
         );
         assert!(rect.height <= 3, "{w}x{h} toast has empty rows: {rect:?}");
         assert!(rect.bottom() <= h, "{w}x{h} toast overflows");
+        // The toast lands on a clear band: never over the seek row
+        // (progress cluster) or the row above it, at any size.
+        let seek = rows
+            .iter()
+            .position(|r| r.contains("0:45"))
+            .expect("seek row");
+        assert!(
+            !(rect.y..rect.bottom()).contains(&(seek as u16)),
+            "{w}x{h} toast covers the seek bar: {rect:?} seek={seek}"
+        );
         for row in &rows {
             assert!(
                 row.chars().count() <= w as usize,
