@@ -619,8 +619,8 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
         );
         // The cover is a real block: a tall rounded frame on the right,
         // never a clipped sliver.
-        let frame_top = rows.iter().position(|r| r.contains('╭'));
-        let frame_bottom = rows.iter().rposition(|r| r.contains('╰'));
+        let frame_top = rows.iter().position(|r| r.contains('┌'));
+        let frame_bottom = rows.iter().rposition(|r| r.contains('└'));
         let (top, bot) = (frame_top, frame_bottom);
         assert!(
             top.is_some() && bot.is_some(),

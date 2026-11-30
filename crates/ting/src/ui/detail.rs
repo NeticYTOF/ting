@@ -117,66 +117,12 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         Rect::new(rows[2].x, flow[1].y, rows[2].width, head_block),
     );
 
-    // Cover art for the page, right of the title block, when the album or
-    // artist has any art to show.
+    // Cover art for the page: the exact renderer the Now Playing panel
+    // uses, in its own framed box, so the album page shows the same
+    // recognisable cover — same aspect, same centring, same hint while
+    // the first render is in flight.
     if app.settings.show_art && !app.detail_tracks.is_empty() {
-        let sel = app.detail_sel.min(total.saturating_sub(1));
-        let track = app.detail_tracks[sel].clone();
-        let art_area = Rect::new(
-            cols[2].x,
-            rows[2].y + 1,
-            cols[2].width.saturating_sub(2),
-            rows[2].height.saturating_sub(2),
-        );
-        // Request a square: the CLI's cells are twice as tall as they
-        // are wide, so a square cover wants rows = cols / 2, capped by
-        // the box height. The render path crops the CLI's lead-in pad
-        // and centres on the true content, so the cover sits square in
-        // the middle of its panel instead of striped against a side.
-        let want_cols = art_area.width.saturating_sub(2).min(60);
-        let want_rows = (want_cols / 2)
-            .min(art_area.height.saturating_sub(2))
-            .max(2);
-        if app.art_track_id.as_deref() != Some(track.id.as_str())
-            || app.art_cols != want_cols
-            || app.art_rows != want_rows
-        {
-            app.art_track_id = Some(track.id.clone());
-            app.art_cols = want_cols;
-            app.art_rows = want_rows;
-            crate::ui::art::spawn_refresh(app, &track, want_cols, want_rows);
-        }
-        let lines = app.art_state.lines.read().clone();
-        let art: Vec<Line> = crate::ui::art::crop_to_content(
-            lines
-                .iter()
-                .take(art_area.height as usize)
-                .map(|l| crate::ui::art::ansi_line(l))
-                .collect(),
-        );
-        let pad_rows = art_area
-            .height
-            .saturating_sub(art.len() as u16)
-            .saturating_sub(2)
-            / 2;
-        let inner = ratatui::layout::Rect::new(
-            art_area.x + 1,
-            art_area.y + 1 + pad_rows,
-            art_area.width.saturating_sub(2),
-            art_area.height.saturating_sub(2).saturating_sub(pad_rows),
-        );
-        f.render_widget(
-            Paragraph::new(art)
-                .alignment(ratatui::layout::Alignment::Center)
-                .style(Style::new().bg(crate::ui::BG())),
-            inner,
-        );
-        let block = ratatui::widgets::Block::new()
-            .borders(ratatui::widgets::Borders::ALL)
-            .border_type(ratatui::widgets::BorderType::Rounded)
-            .border_style(Style::new().fg(crate::ui::ACCENT()))
-            .style(Style::new().bg(crate::ui::BG()));
-        f.render_widget(block, art_area);
+        crate::ui::art::draw_art(f, app, cols[2]);
     }
 
     // The selectable list: one left edge, titles in a wide column, the
