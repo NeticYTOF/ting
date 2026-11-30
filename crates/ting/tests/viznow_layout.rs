@@ -255,6 +255,28 @@ fn progress_uses_the_shared_seekbar_not_box_drawing() {
     }
 }
 
+#[test]
+fn wide_frames_use_the_available_viz_width() {
+    // At wide sizes the spectrum fills the frame instead of stopping
+    // at an old fixed cap (~65%): the bar row runs within a few cells
+    // of the full width.
+    for (w, h) in [(140u16, 40u16), (200, 50)] {
+        let mut app = viz_app();
+        let rows = rows_at(w, h, &mut app);
+        // The widest painted row in the lower half is a fret-bar row.
+        let bar_row = rows
+            .iter()
+            .skip(rows.len() / 2)
+            .max_by_key(|r| r.trim_end().chars().count())
+            .expect("a bar row");
+        let used = bar_row.trim_end().chars().count();
+        assert!(
+            used >= w as usize * 9 / 10,
+            "{w}x{h} spectrum uses only {used} of {w} columns"
+        );
+    }
+}
+
 #[tokio::test]
 async fn empty_visualizer_has_a_warm_hint() {
     let mut app = viz_app();
