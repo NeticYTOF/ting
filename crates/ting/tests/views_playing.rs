@@ -617,8 +617,9 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             !rows[0].contains("ENTER play"),
             "{w}x{h} header duplicates the bottom key bar"
         );
-        // The cover is a real block: a tall rounded frame on the right,
-        // never a clipped sliver.
+        // The cover is a real block beside the text: its frame spans
+        // the content rows (title air through list bottom) and never
+        // shrinks to a sliver.
         let frame_top = rows.iter().position(|r| r.contains('┌'));
         let frame_bottom = rows.iter().rposition(|r| r.contains('└'));
         let (top, bot) = (frame_top, frame_bottom);
@@ -628,9 +629,23 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
         );
         if let (Some(top), Some(bot)) = (top, bot) {
             assert!(
-                bot - top >= 12,
+                bot - top >= 5,
                 "{w}x{h} cover frame too short: {} rows",
                 bot - top
+            );
+            // The box matches the text block's height: it starts with
+            // the title block and ends with the list rows.
+            let title_top = rows
+                .iter()
+                .position(|r| r.contains("Night Drive") && !r.contains("album ·"))
+                .expect("title");
+            assert!(
+                top <= title_top,
+                "{w}x{h} art box starts below the title: box {top} title {title_top}"
+            );
+            assert!(
+                bot >= list,
+                "{w}x{h} art box too short for the list: box {bot} list {list}"
             );
         }
         let buf = styled_buf(w, h, &mut app);

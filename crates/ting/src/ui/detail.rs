@@ -120,9 +120,16 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     // Cover art for the page: the exact renderer the Now Playing panel
     // uses, in its own framed box, so the album page shows the same
     // recognisable cover — same aspect, same centring, same hint while
-    // the first render is in flight.
+    // the first render is in flight. The box spans only the content
+    // rows (title through list end), so it sits beside the text block
+    // at a matching height instead of towering over a page-height gap.
     if app.settings.show_art && !app.detail_tracks.is_empty() {
-        crate::ui::art::draw_art(f, app, cols[2]);
+        let top = flow[1].y.saturating_sub(1);
+        let bottom = flow[3].bottom().min(rows[2].bottom());
+        let art_area = Rect::new(cols[2].x, top, cols[2].width, bottom.saturating_sub(top));
+        if art_area.height >= 6 {
+            crate::ui::art::draw_art(f, app, art_area);
+        }
     }
 
     // The selectable list: one left edge, titles in a wide column, the
