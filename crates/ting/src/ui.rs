@@ -628,13 +628,22 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
         .border_style(Style::new().fg(ACCENT()))
         .style(Style::new().bg(BG()));
     let inside = block.inner(area);
+    // The chip fill follows the live theme: a surface one shade lighter
+    // than the bg (accent-tinted), so album palettes carry into toasts
+    // instead of a fixed navy slab.
+    let surface = {
+        let (br, bg_, bb) = THEME.read().bg;
+        let (ar, ag, ab) = THEME.read().accent;
+        let lift = |b: u8, a: u8| ((b as u16 + ((a as u16 * 3) / 8)) as u16).min(255) as u8;
+        Color::Rgb(lift(br, ar), lift(bg_, ag), lift(bb, ab))
+    };
     let text = Paragraph::new(
         lines
             .into_iter()
             .map(|l| Line::from(Span::styled(l, Style::new().fg(Color::White))))
             .collect::<Vec<_>>(),
     )
-    .style(Style::new().bg(Color::Rgb(28, 30, 44)))
+    .style(Style::new().bg(surface))
     .alignment(ratatui::layout::Alignment::Center);
     f.render_widget(Clear, area);
     f.render_widget(block, area);
