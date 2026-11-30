@@ -30,6 +30,9 @@ pub fn pill_rect(screen: Rect, corner: &str) -> Rect {
 pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let screen = f.area();
     let rect = pill_rect(screen, &app.settings.pill.corner);
+    // Erase the previous screen's glyphs outright: a background-only block
+    // repaints colours but leaves old characters behind as stale fragments.
+    f.render_widget(Clear, screen);
     f.render_widget(Clear, rect);
     let status = app.audio_status.borrow().clone();
 
@@ -66,17 +69,18 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         Span::styled("· ", Style::new().fg(DIM())),
     ]);
 
-    let row2 = if app.pill_expanded {
-        Line::from(Span::styled(
-            " e compact · SPACE pause · → skip · drag to move · m expand all",
-            Style::new().fg(DIM()),
-        ))
+    let hint = if app.pill_expanded {
+        " e compact · SPACE pause · → skip · m expand all"
     } else {
-        Line::from(Span::styled(
-            " m bring it all back · , . move · drag to move · q done for now",
-            Style::new().fg(DIM()),
-        ))
+        " m bring it all back · , . move · q done for now"
     };
+    let max_hint = rect.width.saturating_sub(2) as usize;
+    let hint: String = if hint.chars().count() > max_hint {
+        hint.chars().take(max_hint.saturating_sub(1)).collect::<String>() + "…"
+    } else {
+        hint.to_string()
+    };
+    let row2 = Line::from(Span::styled(hint, Style::new().fg(DIM())));
 
     let para = Paragraph::new(vec![row0, row1, Line::from(""), row2, Line::from("")])
         .style(Style::new().bg(Color::Black));

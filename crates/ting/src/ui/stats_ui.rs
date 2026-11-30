@@ -10,7 +10,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
-    let area = f.area();
+    let full = f.area();
+    let area = ratatui::layout::Rect::new(
+        full.x + 1,
+        full.y,
+        full.width.saturating_sub(2),
+        full.height,
+    );
     let rows = Layout::vertical([
         Constraint::Length(1), // header
         Constraint::Length(1), // gap
@@ -56,7 +62,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         lines.push(Line::from(""));
     }
     lines.push(Line::from(vec![
-        Span::styled("  tracks played  ", Style::new().fg(DIM())),
+        Span::styled(" tracks played  ", Style::new().fg(DIM())),
         Span::styled(
             format!("{total_plays}"),
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
@@ -71,7 +77,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 
     // ---- top artists as a glyph bar chart ----
     lines.push(Line::from(Span::styled(
-        " ▛▀▖ top artists ",
+        " top artists",
         Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
     )));
     let mut artists: Vec<(String, u32)> = by_artist.into_iter().collect();
@@ -81,16 +87,16 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         let bar_w = (((w.saturating_sub(34)) * *plays as usize / max_plays as usize) / 2).max(1);
         lines.push(Line::from(vec![
             Span::styled(
-                format!("  {:<18} ", truncate(name, 18)),
+                format!(" {:<18} ", truncate(name, 18)),
                 Style::new().fg(Color::Gray),
             ),
-            Span::styled("▓".repeat(bar_w), Style::new().fg(ACCENT())),
+            Span::styled("█".repeat(bar_w), Style::new().fg(ACCENT())),
             Span::styled(format!(" {}", plays), Style::new().fg(DIM())),
         ]));
     }
     if artists.is_empty() {
         lines.push(Line::from(Span::styled(
-            "  play something and your history grows here",
+            " play something and your history grows here",
             Style::new().fg(DIM()),
         )));
     }
@@ -98,17 +104,17 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 
     // ---- top tracks ----
     lines.push(Line::from(Span::styled(
-        " ▛▀▖ top tracks ",
+        " top tracks",
         Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
     )));
     for (i, (title, artist, plays)) in by_title.iter().take(10).enumerate() {
         lines.push(Line::from(vec![
-            Span::styled(format!("  {:>2}. ", i + 1), Style::new().fg(DIM())),
+            Span::styled(format!(" {:>2}. ", i + 1), Style::new().fg(DIM())),
             Span::styled(
                 format!("{:<28}", truncate(title, 28)),
                 Style::new().fg(Color::Gray),
             ),
-            Span::styled(format!(" {} plays", plays), Style::new().fg(ACCENT())),
+            Span::styled(format!(" {:>3} plays", plays), Style::new().fg(ACCENT())),
             Span::styled(
                 format!(" · {}", truncate(artist, 18)),
                 Style::new().fg(DIM()),
@@ -117,7 +123,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     }
     if by_title.is_empty() {
         lines.push(Line::from(Span::styled(
-            "  no plays counted yet",
+            " no plays counted yet",
             Style::new().fg(DIM()),
         )));
     }
@@ -128,7 +134,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            " your listening history persists · ? help",
+            "your listening history persists · ? help",
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),

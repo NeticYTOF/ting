@@ -68,7 +68,7 @@ impl Row {
             Row::Visualizer => "Visualizer family",
             Row::VizStyle => "Full-screen style",
             Row::CoverArt => "Cover art",
-            Row::Contrast => "Theme: contrast",
+            Row::Contrast => "Contrast theme",
             Row::ReducedMotion => "Reduced motion",
             Row::AsciiArt => "ASCII-only art",
             Row::Gradient => "Spectrum gradient",
@@ -163,21 +163,29 @@ fn bool_text(on: bool) -> String {
 }
 
 pub fn draw(f: &mut Frame, app: &mut App) {
-    let area = f.area();
+    let full = f.area();
+    // One-cell screen margin on both sides.
+    let area = ratatui::layout::Rect::new(
+        full.x + 1,
+        full.y,
+        full.width.saturating_sub(2),
+        full.height,
+    );
     let rows = Layout::vertical([
         Constraint::Length(1), // header
         Constraint::Length(1), // gap
-        Constraint::Length(2), // selected hint under list
         Constraint::Length(1), // dotted rule
-        Constraint::Min(8),    // settings
-        Constraint::Length(1), // bottom spacing
+        Constraint::Min(8),    // settings list
+        Constraint::Length(1), // selected-row hint
+        Constraint::Length(1), // gap
+        Constraint::Length(1), // footer hint
     ])
     .split(area);
 
     motif::header(f, rows[0], 3, "SETTINGS");
     f.render_widget(
-        motif::dotted_rule(rows[3].width as usize, "SETTINGS"),
-        rows[3],
+        motif::dotted_rule(rows[2].width as usize, "SETTINGS"),
+        rows[2],
     );
 
     const GROUPS: &[(&str, &[Row])] = &[
@@ -210,13 +218,17 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     ];
 
     let selected = ROWS.get(app.settings_sel).copied().unwrap_or(Row::Volume);
+    // Value column: every leader ends on the same column, every value
+    // starts on the same column, and the selection band fills the row.
+    let row_w = rows[3].width as usize;
+    let value_col = 28.min(row_w / 2);
     let mut flat: Vec<(Option<usize>, Line)> = Vec::new();
     let mut idx = 0;
     for (group_name, group_rows) in GROUPS {
         flat.push((
             None,
             Line::from(Span::styled(
-                format!("  {group_name}"),
+                format!(" {group_name}"),
                 Style::new()
                     .fg(ACCENT())
                     .add_modifier(Modifier::BOLD)
@@ -228,7 +240,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             let label = row.label();
             let value = row.value(app);
             let label_w = label.chars().count();
-            let dot_n = 24usize.saturating_sub(label_w).max(3);
+            let value_budget = row_w.saturating_sub(value_col + 2);
+            let value = if value.chars().count() > value_budget && value_budget > 1 {
+                let t: String = value.chars().take(value_budget - 1).collect();
+                format!("{t}…")
+            } else {
+                value
+            };
+            let dot_n = value_col.saturating_sub(3 + label_w).max(2);
+            let used = 3 + label_w + dot_n + 1 + value.chars().count();
+            let pad = row_w.saturating_sub(used);
             let style = if sel {
                 Style::new()
                     .fg(Color::Black)
@@ -241,7 +262,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 Some(idx),
                 Line::from(vec![
                     Span::styled(
-                        if sel { "▶ " } else { "  " },
+                        if sel { " ▶ " } else { "   " },
                         Style::new()
                             .fg(if sel { Color::Black } else { DIM() })
                             .bg(if sel { ACCENT() } else { crate::ui::BG() }),
@@ -258,7 +279,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                             .fg(if sel { Color::Black } else { DIM() })
                             .bg(if sel { ACCENT() } else { crate::ui::BG() }),
                     ),
-                    Span::styled(format!(" {value}"), style),
+                    Span::styled(format!(" {value}{}", " ".repeat(pad)), style),
                 ]),
             ));
             idx += 1;
@@ -269,7 +290,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ));
     }
 
-    let visible = rows[4].height as usize;
+    let visible = rows[3].height as usize;
     let sel_pos = flat
         .iter()
         .position(|(i, _)| *i == Some(app.settings_sel))
@@ -282,26 +303,30 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .skip(start)
         .map(|(_, line)| line.clone())
         .collect();
-    let mut block = Block::new();
-    block = block.style(Style::new().bg(crate::ui::BG()));
-    f.render_widget(Paragraph::new(lines).block(block), rows[4]);
+    let block = Block::new().style(Style::new().bg(crate::ui::BG()));
+    f.render_widget(Paragraph::new(lines).block(block), rows[3]);
 
-    let hint = selected.hint();
+    // The hint for the selected row sits directly under the list, next to
+    // the scroll position, instead of stranded under the header.
+    let mut hint_text = format!(" {}", selected.hint());
+    if start > 0 {
+        hint_text.push_str(&format!("   ↑ {start} above"));
+    }
+    if end < flat.len() {
+        hint_text.push_str(&format!("   ↓ {} more", flat.len() - end));
+    }
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            format!(" {hint}"),
-            Style::new().fg(DIM()),
-        )))
-        .style(Style::new().bg(crate::ui::BG())),
-        rows[2],
+        Paragraph::new(Line::from(Span::styled(hint_text, Style::new().fg(DIM()))))
+            .style(Style::new().bg(crate::ui::BG())),
+        rows[4],
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            crate::ui::footer_hint(app),
+            format!(" {}", crate::ui::footer_hint(app)),
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),
-        rows[5],
+        rows[6],
     );
     if app.settings_prompt.is_some() {
         draw_prompt(f, app);
@@ -334,10 +359,11 @@ fn draw_prompt(f: &mut Frame, app: &App) {
             Span::styled("▏", Style::new().fg(ACCENT())),
         ]),
         Line::from(Span::styled(
-            "ENTER saves · Esc cancels",
+            " ENTER saves · Esc cancels",
             Style::new().fg(DIM()),
         )),
     ];
+    crate::ui::dim_backdrop(f);
     f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }

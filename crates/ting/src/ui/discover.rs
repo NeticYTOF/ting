@@ -11,8 +11,17 @@ use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
-    let area = f.area();
+    let full = f.area();
+    // One-cell screen margin; a blank row between the title bar and the
+    // DISCOVER rule like every other screen has.
+    let area = ratatui::layout::Rect::new(
+        full.x + 1,
+        full.y,
+        full.width.saturating_sub(2),
+        full.height,
+    );
     let rows = Layout::vertical([
+        Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(1),
@@ -21,8 +30,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     motif::header(f, rows[0], 2, "DISCOVER");
     motif::header_right(f, rows[0], " ENTER play · ? help · Esc back ");
     f.render_widget(
-        motif::dotted_rule(rows[1].width as usize, "DISCOVER"),
-        rows[1],
+        motif::dotted_rule(rows[2].width as usize, "DISCOVER"),
+        rows[2],
     );
 
     let mut lines = Vec::new();
@@ -99,12 +108,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         );
     }
     drop(lib);
-    f.render_widget(Paragraph::new(lines), rows[2]);
+    f.render_widget(Paragraph::new(lines), rows[3]);
 }
 
 fn section(lines: &mut Vec<Line<'static>>, label: &str, count: usize) {
+    lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        format!("  {label} · {count}"),
+        format!(" {label} · {count}"),
         Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
     )));
 }
@@ -117,12 +127,36 @@ fn empty(lines: &mut Vec<Line<'static>>, message: &str) {
 }
 
 fn row(lines: &mut Vec<Line<'static>>, title: &str, sub: &str) {
-    let t: String = title.chars().take(32).collect();
-    let s: String = sub.chars().take(32).collect();
+    // Ellipsis clips and display-width padding: wide glyphs (CJK) count as
+    // two cells, so the artist column never shifts on those rows.
+    use unicode_width::UnicodeWidthChar;
+    let clip = |s: &str, max: usize| {
+        let w: usize = s.chars().map(|c| c.width().unwrap_or(0)).sum();
+        if w <= max {
+            return s.to_string();
+        }
+        let mut out = String::new();
+        let mut used = 0;
+        for c in s.chars() {
+            let cw = c.width().unwrap_or(0);
+            if used + cw > max.saturating_sub(1) {
+                break;
+            }
+            out.push(c);
+            used += cw;
+        }
+        format!("{out}…")
+    };
+    let pad_to = |s: &str, w: usize| {
+        let sw: usize = s.chars().map(|c| c.width().unwrap_or(0)).sum();
+        format!("{s}{}", " ".repeat(w.saturating_sub(sw)))
+    };
+    let t = clip(title, 32);
+    let s = clip(sub, 32);
     lines.push(Line::from(vec![
-        Span::raw("    "),
-        Span::styled(t, Style::new().fg(ratatui::style::Color::White)),
-        Span::styled(format!("  {s}"), Style::new().fg(DIM())),
+        Span::raw("   "),
+        Span::styled(pad_to(&t, 34), Style::new().fg(ratatui::style::Color::White)),
+        Span::styled(s, Style::new().fg(DIM())),
     ]));
 }
 

@@ -106,6 +106,12 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
         }
     };
     drop(lib);
+    let area = Rect::new(
+        area.x + 1,
+        area.y,
+        area.width.saturating_sub(1),
+        area.height,
+    );
     if missing.is_some() {
         f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
         return;
@@ -131,10 +137,10 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
 }
 
 const DISC: &[&str] = &[
-    "        .:/+oosssoo+/:.        ",
-    "     :+syyhhhhhhhhhhhhhhys+:     ",
-    "   .oyhhhhhhhhhhhhhhhhhhhhyo.   ",
-    "  :yhhhho/:.        .:/ohhhhy:  ",
+    "        .:/+oosssoo+/:.",
+    "     :+syyhhhhhhhhhhhhhhys+:",
+    "   .oyhhhhhhhhhhhhhhhhhhhhyo.",
+    "  :yhhhho/:.        .:/ohhhhy:",
     " syhhh/    .://////:.    /hhhy s",
     "oyhhh:   :syyyyyyyys:   :hhhhyo",
     "yhhh:   .oyhhhhhhhhho.   :hhhh y",
@@ -142,44 +148,44 @@ const DISC: &[&str] = &[
     "yhhh:   .oyhhhhhhhhho.   :hhhh y",
     "oyhhh:   :syyyyyyyys:   :hhhhyo",
     " syhhh/    .://////:.    /hhhy s",
-    "  :yhhhho/:.        .:/ohhhhy:  ",
-    "   .oyhhhhhhhhhhhhhhhhhhhhyo.   ",
-    "     :+syyhhhhhhhhhhhhhhys+:     ",
-    "        .:/+oosssoo+/:.        ",
+    "  :yhhhho/:.        .:/ohhhhy:",
+    "   .oyhhhhhhhhhhhhhhhhhhhhyo.",
+    "     :+syyhhhhhhhhhhhhhhys+:",
+    "        .:/+oosssoo+/:.",
 ];
 
 /// Compact disc: same face, fewer sampled rows for a short terminal.
 const DISC_SMALL: &[&str] = &[
-    "      .:/+oosssoo+/:.      ",
-    "   :+syyhhhhhhhhhhhhhhys+:   ",
-    " .oyhhhhhhhhhhhhhhhhhhhhyo. ",
+    "      .:/+oosssoo+/:.",
+    "   :+syyhhhhhhhhhhhhhhys+:",
+    " .oyhhhhhhhhhhhhhhhhhhhhyo.",
     ":yhhhho/:.        .:/ohhhhy:",
     "yhhh:   .oyhhhhhhhhho.   :hhhy",
     "hhhh    :hhhhs++shhhh:    hhhh",
     "yhhh:   .oyhhhhhhhhho.   :hhhy",
     ":yhhhho/:.        .:/ohhhhy:",
-    " .oyhhhhhhhhhhhhhhhhhhhhyo. ",
-    "   :+syyhhhhhhhhhhhhhhys+:   ",
-    "      .:/+oosssoo+/:.      ",
+    " .oyhhhhhhhhhhhhhhhhhhhhyo.",
+    "   :+syyhhhhhhhhhhhhhhys+:",
+    "      .:/+oosssoo+/:.",
 ];
 
 /// Wide disc: extra top and bottom bands for a tall terminal.
 const DISC_LARGE: &[&str] = &[
-    "          .:/+oosssoo+/:.          ",
-    "       :+syyhhhhhhhhhhhhhhys+:       ",
-    "     .oyhhhhhhhhhhhhhhhhhhhhyo.     ",
-    "    :yhhhho/:.        .:/ohhhhy:    ",
-    "   syhhh/    .://////:.    /hhhy s   ",
-    "  oyhhh:   :syyyyyyyys:   :hhhhyo  ",
-    " yhhh:   .oyhhhhhhhhho.   :hhhh y ",
+    "          .:/+oosssoo+/:.",
+    "       :+syyhhhhhhhhhhhhhhys+:",
+    "     .oyhhhhhhhhhhhhhhhhhhhhyo.",
+    "    :yhhhho/:.        .:/ohhhhy:",
+    "   syhhh/    .://////:.    /hhhy s",
+    "  oyhhh:   :syyyyyyyys:   :hhhhyo",
+    " yhhh:   .oyhhhhhhhhho.   :hhhh y",
     "hhhh    :hhhhs++shhhh:    hhhh h",
-    "  yhhh:  .oyhhhhhhhhho.  :hhhh y  ",
-    "  oyhhh:   :syyyyyyyys:   :hhhhyo  ",
-    "   syhhh/    .://////:.    /hhhy s   ",
-    "    :yhhhho/:.        .:/ohhhhy:    ",
-    "     .oyhhhhhhhhhhhhhhhhhhhhyo.     ",
-    "       :+syyhhhhhhhhhhhhhhys+:       ",
-    "          .:/+oosssoo+/:.          ",
+    "  yhhh:  .oyhhhhhhhhho.  :hhhh y",
+    "  oyhhh:   :syyyyyyyys:   :hhhhyo",
+    "   syhhh/    .://////:.    /hhhy s",
+    "    :yhhhho/:.        .:/ohhhhy:",
+    "     .oyhhhhhhhhhhhhhhhhhhhhyo.",
+    "       :+syyhhhhhhhhhhhhhhys+:",
+    "          .:/+oosssoo+/:.",
 ];
 
 const TITLE: &[&str] = &[
@@ -386,11 +392,24 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
         width: right.width,
         height: title_rows,
     };
-    let gradient = wordmark_gradient();
+    // Horizontal sky → lavender wash, same ramp on every row: a per-row
+    // gradient shows as five discrete bands instead of one smooth wash.
+    let (sky, lavender) = ((138u8, 212u8, 255u8), (183u8, 156u8, 255u8));
+    let ramp = |frac: f32| {
+        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * frac).round() as u8;
+        Color::Rgb(mix(sky.0, lavender.0), mix(sky.1, lavender.1), mix(sky.2, lavender.2))
+    };
     let title: Vec<Line> = title_rows_source
         .iter()
-        .zip(gradient.iter())
-        .map(|(l, color)| Line::from(Span::styled(*l, Style::new().fg(*color))))
+        .map(|l| {
+            let n = l.chars().count().saturating_sub(1).max(1) as f32;
+            Line::from(
+                l.chars()
+                    .enumerate()
+                    .map(|(i, ch)| Span::styled(ch.to_string(), Style::new().fg(ramp(i as f32 / n))))
+                    .collect::<Vec<_>>(),
+            )
+        })
         .collect();
     f.render_widget(
         Paragraph::new(title)
@@ -458,36 +477,45 @@ fn draw_progress(f: &mut ratatui::Frame, app: &App, area: Rect) {
 pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
     let rows = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(2),
-        Constraint::Min(10),
-        Constraint::Length(4),
-        Constraint::Length(4),
+        Constraint::Length(2), // header
+        Constraint::Length(2), // pills
+        Constraint::Min(1),    // top gap
+        Constraint::Length(1), // SPECTRUM rule
+        Constraint::Length(8), // bands
+        Constraint::Length(1), // gap
+        Constraint::Length(1), // progress wave
+        Constraint::Length(1), // gap
+        Constraint::Length(1), // hint
+        Constraint::Min(1),    // bottom gap
     ])
     .split(area);
 
-    motif::header(f, rows[0], app.pill_index, "VISUALIZERS");
+    motif::header(f, rows[0], 1, "VISUALIZERS");
     motif::header_right(f, rows[0], "SPACE play/pause · q back ");
     let tabs = Rect {
         x: rows[1].x + 1,
         width: rows[1].width.saturating_sub(2),
         ..rows[1]
     };
-    f.render_widget(motif::pills(app.pill_index), tabs);
+    f.render_widget(motif::pills(1), tabs);
 
     let status = app.audio_status.borrow().clone();
     let bar_chars = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let spectrum = Rect {
-        x: rows[2].x + 1,
-        width: rows[2].width.saturating_sub(2),
-        ..rows[2]
-    };
-    let cells = spectrum.width.saturating_sub(4) as usize;
-    let mut lines = vec![motif::dotted_rule(spectrum.width as usize, "SPECTRUM")];
+    // One centred content column: rule, eight band rows, wave and hint all
+    // share the same left and right edges, with the band bars filling the
+    // full width instead of stopping two-thirds across.
+    let cw = area.width.saturating_sub(6).min(120);
+    let x0 = area.x + (area.width.saturating_sub(cw)) / 2;
+    let content = |row: Rect| Rect::new(x0, row.y, cw, row.height);
+
+    f.render_widget(motif::dotted_rule(cw as usize, "SPECTRUM"), content(rows[3]));
+
+    let mut lines = Vec::with_capacity(8);
+    let glyphs_w = cw.saturating_sub(6) as usize;
     for band in 0..8usize {
-        let glyphs: String = (0..cells)
+        let glyphs: String = (0..glyphs_w)
             .map(|i| {
-                let idx = (band * 4 + i * 32 / cells.max(1)) % 32;
+                let idx = (band * 4 + i * 32 / glyphs_w.max(1)) % 32;
                 let level = (status.spectrum[idx] * 7.0).round() as usize;
                 bar_chars[level.min(7)]
             })
@@ -497,35 +525,37 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
             Span::styled(glyphs, Style::new().fg(ACCENT())),
         ]));
     }
-    f.render_widget(Paragraph::new(lines), spectrum);
+    f.render_widget(Paragraph::new(lines), content(rows[4]));
 
     let pct = if status.total_secs > 0.0 {
         (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let wave_area = Rect {
-        x: rows[3].x + 1,
-        width: rows[3].width.saturating_sub(2),
-        ..rows[3]
-    };
     let wave = motif::wave(
         pct,
         status.playing,
-        wave_area.width as usize,
+        cw as usize,
         status.total_secs,
         status.elapsed_secs,
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT())))),
-        wave_area,
+        content(rows[6]),
     );
+
+    // Context-true hint: while a track plays, say what the keys do here.
+    let hint = if status.now_playing.is_some() {
+        crate::ui::footer_hint(app)
+    } else {
+        "Press F to fetch a link, or open PLAYER to browse your library."
+    };
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            "Press F to fetch a link, or open PLAYER to browse your library.",
+            format!(" {hint}"),
             Style::new().fg(DIM()),
         ))),
-        rows[4],
+        content(rows[8]),
     );
 }
 
@@ -555,7 +585,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     ])
     .split(area);
 
-    motif::header(f, rows[0], app.pill_index, "STREAMING");
+    motif::header(f, rows[0], 2, "STREAMING");
     motif::header_right(f, rows[0], "←→ source · F new link · ENTER fetch · q back ");
     let tabs = Rect {
         x: rows[1].x + 1,
@@ -566,7 +596,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
 
     // Source chips: generic descriptions of what the fetch engine accepts.
     let sources = crate::ui::splash::STREAM_SOURCES;
-    let mut chips = vec![Span::styled("  sources: ", Style::new().fg(DIM()))];
+    let mut chips = vec![Span::styled(" sources: ", Style::new().fg(DIM()))];
     app.stream_source = app.stream_source.min(sources.len() - 1);
     for (i, s) in sources.iter().enumerate() {
         if i > 0 {
@@ -578,7 +608,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
                 .bg(ACCENT())
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::new().fg(ACCENT())
+            Style::new().fg(DIM())
         };
         chips.push(Span::styled(*s, style));
     }
@@ -586,11 +616,11 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
 
     let lines = vec![
         Line::from(Span::styled(
-            "Fetch music from a link",
+            " Fetch music from a link",
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
-            "Press F, paste a URL, then press ENTER. Music arrives in your library and plays.",
+            " Press F, paste a URL, then press ENTER. Music arrives in your library and plays.",
             Style::new().fg(DIM()),
         )),
     ];
@@ -611,16 +641,16 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         .take(rows[4].height.saturating_sub(2) as usize)
     {
         let label = match ev {
-            crate::fetch::FetchEvent::Started { url } => format!("… {url}"),
-            crate::fetch::FetchEvent::Progress { pct } => format!("↓ {pct:.0}%"),
-            crate::fetch::FetchEvent::Done { title, .. } => format!("✓ {title}"),
-            crate::fetch::FetchEvent::Failed { url, .. } => format!("! {url} (failed)"),
+            crate::fetch::FetchEvent::Started { url } => format!(" … {url}"),
+            crate::fetch::FetchEvent::Progress { pct } => format!(" ↓ {pct:.0}%"),
+            crate::fetch::FetchEvent::Done { title, .. } => format!(" ✓ {title}"),
+            crate::fetch::FetchEvent::Failed { url, .. } => format!(" ! {url} (failed)"),
         };
         log_lines.push(Line::from(Span::styled(label, Style::new().fg(DIM()))));
     }
     if log_lines.len() == 1 {
         log_lines.push(Line::from(Span::styled(
-            "  Nothing fetched yet. Your download history will appear here.",
+            " Nothing fetched yet. Your download history will appear here.",
             Style::new().fg(DIM()),
         )));
     }
@@ -650,7 +680,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            "F fetch a link  ·  v visualizers  ·  q quit",
+            format!(" {}", crate::ui::footer_hint(app)),
             Style::new().fg(DIM()),
         ))),
         rows[6],

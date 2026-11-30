@@ -14,11 +14,19 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let artist_page = app.view == View::ArtistDetail;
     let label = if artist_page { "artist" } else { "album" };
     let focus = app.detail_focus.clone().unwrap_or_default();
-    let area = f.area();
+    let full = f.area();
+    // One-cell screen margin, then a single content indent everything
+    // hangs from: title, subtitle, list markers and rows.
+    let area = Rect::new(
+        full.x + 1,
+        full.y,
+        full.width.saturating_sub(2),
+        full.height,
+    );
     let rows = Layout::vertical([
         Constraint::Length(2), // header
         Constraint::Length(2), // dotted rule
-        Constraint::Length(3), // title block
+        Constraint::Length(8), // title block + cover
         Constraint::Min(6),    // track list
         Constraint::Length(2), // hints
     ])
@@ -48,12 +56,13 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let total = app.detail_tracks.len();
     let total_secs: f64 = app.detail_tracks.iter().map(|t| t.duration_secs).sum();
     let title_block = vec![
+        Line::from(""),
         Line::from(Span::styled(
-            focus.clone(),
+            format!("  {focus}"),
             Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
         )),
         Line::from(vec![
-            Span::styled(format!(" {label} · "), Style::new().fg(DIM())),
+            Span::styled(format!("   {label} · "), Style::new().fg(DIM())),
             Span::styled(
                 format!("{total} tracks · {}", ting_core::format_mmss(total_secs)),
                 Style::new().fg(Color::Gray),
@@ -65,7 +74,48 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         rows[2],
     );
 
-    // The selectable list.
+    // Cover art for the page, right of the title block, when the album or
+    // artist has any art to show.
+    if app.settings.show_art && !app.detail_tracks.is_empty() {
+        let sel = app.detail_sel.min(total.saturating_sub(1));
+        let track = app.detail_tracks[sel].clone();
+        let art_area = Rect::new(
+            rows[2].right().saturating_sub(34),
+            rows[2].y,
+            33.min(rows[2].width),
+            rows[2].height,
+        );
+        let want_cols = art_area.width.saturating_sub(2);
+        let want_rows = art_area.height;
+        if app.art_track_id.as_deref() != Some(track.id.as_str())
+            || app.art_cols != want_cols
+            || app.art_rows != want_rows
+        {
+            app.art_track_id = Some(track.id.clone());
+            app.art_cols = want_cols;
+            app.art_rows = want_rows;
+            crate::ui::art::spawn_refresh(app, &track, want_cols, want_rows);
+        }
+        let lines = app.art_state.lines.read().clone();
+        let art: Vec<Line> = lines
+            .iter()
+            .take(art_area.height as usize)
+            .map(|l| crate::ui::art::ansi_line(l))
+            .collect();
+        f.render_widget(
+            Paragraph::new(art)
+                .alignment(ratatui::layout::Alignment::Center)
+                .style(Style::new().bg(crate::ui::BG())),
+            art_area,
+        );
+    }
+
+    // The selectable list: one left edge, titles in a wide column, the
+    // duration and plays right-aligned in a fixed meta column, and the
+    // selection band running the full row width.
+    let row_w = rows[3].width.saturating_sub(2) as usize;
+    let meta_w = 18.min(row_w / 4);
+    let title_w = row_w.saturating_sub(meta_w + 4).max(8);
     let items: Vec<ListItem> = app
         .detail_tracks
         .iter()
@@ -80,15 +130,23 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             } else {
                 Style::new().fg(Color::Gray)
             };
+            let title = clip_cell(&t.title, title_w);
+            let meta = format!("{} · {}", t.duration_label(), track_plays(app, t));
+            let meta = clip_cell(&meta, meta_w);
+            let pad = row_w.saturating_sub(3 + title_w + meta_w);
             ListItem::new(Line::from(vec![
                 Span::styled(
-                    if selected { "▶ " } else { "  " },
+                    if selected { " ▶ " } else { "   " },
                     Style::new().fg(if selected { Color::Black } else { DIM() }),
                 ),
-                Span::styled(t.title.clone(), style),
+                Span::styled(format!("{title:<title_w$}"), style),
                 Span::styled(
-                    format!("  {} · {}", t.duration_label(), track_plays(app, t)),
-                    Style::new().fg(DIM()),
+                    format!("{meta:>meta_w$}{}", " ".repeat(pad)),
+                    if selected {
+                        style
+                    } else {
+                        Style::new().fg(DIM())
+                    },
                 ),
             ]))
         })
@@ -97,12 +155,12 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         f.render_widget(
             Paragraph::new(vec![
                 Line::from(Span::styled(
-                    format!("nothing filed under this {label} yet"),
+                    format!("  nothing filed under this {label} yet"),
                     Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
                 )),
                 Line::from(""),
                 Line::from(Span::styled(
-                    "press Esc to go back and pick another",
+                    "  press Esc to go back and pick another",
                     Style::new().fg(DIM()),
                 )),
             ])
@@ -126,6 +184,18 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         rows[4],
     );
     let _ = Rect::default();
+}
+
+/// Clip to a cell budget with an ellipsis; blank becomes an em dash.
+fn clip_cell(s: &str, max: usize) -> String {
+    if s.trim().is_empty() {
+        return "—".into();
+    }
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let t: String = s.chars().take(max.saturating_sub(1)).collect();
+    format!("{t}…")
 }
 
 fn track_plays(app: &App, t: &Track) -> String {
