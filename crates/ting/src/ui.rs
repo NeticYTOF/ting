@@ -447,15 +447,27 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
 /// background and backgrounds deepen, so the screen reads as present but
 /// recessed instead of either untouched or wiped to black.
 pub fn dim_backdrop(f: &mut ratatui::Frame) {
-    // Modal backdrop: blank the frame behind the overlay and lay a dark
-    // wash over it, so nothing underneath reads through the box.
+    // Modal backdrop: keep the underlying screen's glyphs in place and
+    // sink every colour toward the background, so it stays faintly
+    // visible behind the box instead of being wiped flat.
     let area = f.area();
     let buf = f.buffer_mut();
+    let shade = |c: Color| -> Color {
+        match c {
+            Color::Rgb(r, g, b) => Color::Rgb(r / 3, g / 3, b / 3),
+            Color::White => Color::Rgb(90, 92, 110),
+            Color::Gray => Color::Rgb(58, 60, 74),
+            Color::DarkGray => Color::Rgb(42, 44, 56),
+            other => other,
+        }
+    };
     for y in area.top()..area.bottom() {
         for x in area.left()..area.right() {
             let cell = &mut buf[(x, y)];
-            cell.set_symbol(" ");
-            cell.set_style(Style::new().bg(Color::Rgb(13, 14, 22)));
+            let fg = shade(cell.fg);
+            let bg = shade(cell.bg);
+            cell.set_fg(fg);
+            cell.set_bg(bg);
         }
     }
 }
@@ -472,7 +484,9 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
     // toast never covers the progress row or the footer hints.
     let lift = match app.view {
         View::Splash => 2,
-        View::Player => 3,
+        // Player chrome is hints + a spectrum strip: lift past both so the
+        // toast never sits on the visualizer.
+        View::Player => 3 + crate::ui::player::player_art_heights(frame.height).1,
         View::Visualizers => 3,
         View::Streaming => 9,
         View::Settings => 2,

@@ -203,6 +203,23 @@ async fn vec_for(w: u16, h: u16, app: &mut ting::app::App) -> Vec<String> {
         .collect()
 }
 
+/// Full styled buffer, for tests that care about colours as well as glyphs.
+fn styled_buf(w: u16, h: u16, app: &mut ting::app::App) -> ratatui::buffer::Buffer {
+    let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    term.draw(|f| ting::ui::draw(f, app)).unwrap();
+    term.backend().buffer().clone()
+}
+
+/// A backdrop cell counts as dimmed when its foreground sank to a dark rgb
+/// (or a named dark colour the dimmer maps down).
+fn is_dimmed(cell: &ratatui::buffer::Cell) -> bool {
+    match cell.fg {
+        ratatui::style::Color::Rgb(r, g, b) => r < 110 && g < 110 && b < 130,
+        ratatui::style::Color::Black | ratatui::style::Color::Reset => true,
+        _ => false,
+    }
+}
+
 fn assert_fits(rows: &[String], w: u16, label: &str) {
     for (i, row) in rows.iter().enumerate() {
         let n = row.trim_end().chars().count();
@@ -869,24 +886,31 @@ async fn splash_tagline_has_gap_at_small_size() {
 }
 
 #[tokio::test]
-async fn search_backdrop_has_no_leaks_at_small_size() {
+async fn search_backdrop_dimmed_but_visible_at_small_size() {
     let mut app = test_app();
     app.view = ting::app::View::Player;
     app.search_open = true;
-    let rows = vec_for(100, 30, &mut app).await;
-    let rect = ting::ui::overlays::search_rect(ratatui::layout::Rect::new(0, 0, 100, 30), 5);
-    for (y, row) in rows.iter().enumerate() {
-        for (x, ch) in row.chars().enumerate() {
-            let inside = (rect.x as usize..rect.right() as usize).contains(&x)
-                && (rect.y as usize..rect.bottom() as usize).contains(&y);
-            if !inside {
+    let buf = styled_buf(100, 30, &mut app);
+    // The player stays faintly visible behind the box: glyphs remain, but
+    // every one of them has sunk to a dim colour.
+    let mut visible = 0usize;
+    for y in 0..8u16 {
+        for x in 0..100u16 {
+            let cell = &buf[(x, y)];
+            if cell.symbol() != " " {
+                visible += 1;
                 assert!(
-                    ch.is_whitespace(),
-                    "100x30 search leaks background glyph {ch:?} at ({x},{y}): {row:?}"
+                    is_dimmed(cell),
+                    "100x30 backdrop glyph at ({x},{y}) not dimmed: {:?}",
+                    cell.fg
                 );
             }
         }
     }
+    assert!(
+        visible > 20,
+        "100x30 backdrop blanked flat: only {visible} glyphs behind the search box"
+    );
 }
 
 #[tokio::test]
@@ -1077,8 +1101,17 @@ async fn search_keeps_one_hint_and_sizes_to_content() {
             let rows = vec_for(w, h, &mut app).await;
             let joined = rows.join("\n");
             let hint = "↑↓ choose · ENTER open · Esc close";
-            let count = joined.matches(hint).count();
-            assert_eq!(count, 1, "{w}x{h} {label} hint appears {count} times");
+            // The dimmed player behind the box can carry the same footer
+            // hint; the box itself must show it exactly once.
+            let srect = ting::ui::overlays::search_rect(ratatui::layout::Rect::new(0, 0, w, h), 5);
+            let box_rows: String = rows
+                [(srect.y as usize).min(rows.len())..(srect.bottom() as usize).min(rows.len())]
+                .join("\n");
+            let count = box_rows.matches(hint).count();
+            assert_eq!(
+                count, 1,
+                "{w}x{h} {label} hint appears {count} times in the search box"
+            );
             assert!(
                 !joined.contains("type a few letters"),
                 "{w}x{h} {label} has a second in-box hint"
@@ -1177,10 +1210,20 @@ async fn modal_overlays_and_toasts_fit_all_sizes() {
             joined.contains("Ctrl-S save") && joined.contains("Esc cancel"),
             "{w}x{h} edit-tags keys missing"
         );
-        assert!(
-            !joined.contains("Midnight Station"),
-            "{w}x{h} player title leaked behind tag editor"
-        );
+        // The player stays faintly visible behind the box, dimmed.
+        let buf = styled_buf(w, h, &mut app);
+        if let Some((ty, row)) = rows
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.contains("Midnight Station"))
+        {
+            let tx = row.find("Midnight Station").unwrap() as u16;
+            assert!(
+                is_dimmed(&buf[(tx, ty as u16)]),
+                "{w}x{h} player title behind tag editor is not dimmed: {:?}",
+                buf[(tx, ty as u16)].fg
+            );
+        }
 
         let mut app = test_app();
         app.view = ting::app::View::Player;
@@ -1188,11 +1231,21 @@ async fn modal_overlays_and_toasts_fit_all_sizes() {
             "create".into(),
             String::new(),
         ));
-        let joined = vec_for(w, h, &mut app).await.join("\n");
-        assert!(
-            !joined.contains("Midnight Station"),
-            "{w}x{h} player title leaked behind playlist prompt"
-        );
+        let rows = vec_for(w, h, &mut app).await;
+        // The player stays faintly visible behind the box, dimmed.
+        let buf = styled_buf(w, h, &mut app);
+        if let Some((ty, row)) = rows
+            .iter()
+            .enumerate()
+            .find(|(_, r)| r.contains("Midnight Station"))
+        {
+            let tx = row.find("Midnight Station").unwrap() as u16;
+            assert!(
+                is_dimmed(&buf[(tx, ty as u16)]),
+                "{w}x{h} player title behind playlist prompt is not dimmed: {:?}",
+                buf[(tx, ty as u16)].fg
+            );
+        }
 
         let mut app = test_app();
         app.view = ting::app::View::Player;

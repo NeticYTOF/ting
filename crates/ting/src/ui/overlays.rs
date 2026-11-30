@@ -86,7 +86,7 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
     let area = overlay_rect(frame, w, h);
     let mut lines = vec![
         Line::from(vec![
-            Span::styled("  ", Style::new().fg(ACCENT())),
+            Span::styled(" / ", Style::new().fg(ACCENT())),
             Span::styled(
                 app.palette_query.clone(),
                 Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
@@ -132,7 +132,7 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
         )));
     }
     lines.push(Line::from(Span::styled(
-        format!(" {}", crate::ui::footer_hint(app)),
+        format!("  {}", crate::ui::footer_hint(app)),
         Style::new().fg(DIM()),
     )));
     let block = Block::new()
@@ -317,7 +317,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         ]),
         Line::from(Span::styled(
             format!(
-                " {} result{}",
+                "  {} result{}",
                 rows.len(),
                 if rows.len() == 1 { "" } else { "s" }
             ),
@@ -327,10 +327,10 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
     if rows.is_empty() {
         lines.push(Line::from(Span::styled(
             if app.search_query.is_empty() {
-                " searches your music, playlists and commands at once".to_string()
+                "  searches your music, playlists and commands at once".to_string()
             } else {
                 format!(
-                    " nothing for “{}” yet — a few letters usually finds it",
+                    "  nothing for “{}” yet — a few letters usually finds it",
                     app.search_query
                 )
             },
@@ -411,12 +411,12 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             }
         };
         lines.push(Line::from(Span::styled(
-            format!(" {note}"),
+            format!("  {note}"),
             Style::new().fg(DIM()),
         )));
     }
     lines.push(Line::from(Span::styled(
-        format!(" {}", crate::ui::footer_hint(app)),
+        format!("  {}", crate::ui::footer_hint(app)),
         Style::new().fg(DIM()),
     )));
 
@@ -446,7 +446,7 @@ pub fn draw_device_chooser(f: &mut ratatui::Frame, app: &mut App) {
         app.device_list = crate::audio::output_devices();
     }
     let frame = f.area();
-    let content = app.device_list.len().max(1) + 3;
+    let content = app.device_list.len().max(1) + 2;
     let area = overlay_rect(
         frame,
         58.min(frame.width.saturating_sub(4)),
@@ -481,7 +481,7 @@ pub fn draw_device_chooser(f: &mut ratatui::Frame, app: &mut App) {
         )));
     }
     lines.push(Line::from(Span::styled(
-        format!(" {}", crate::ui::footer_hint(app)),
+        format!("  {}", crate::ui::footer_hint(app)),
         Style::new().fg(DIM()),
     )));
     let block = Block::new()

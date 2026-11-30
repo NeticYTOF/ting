@@ -85,10 +85,26 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         }
     }
     draw_sidebar(f, app, left_rows[1]);
-    draw_library_switcher(f, app, left_rows[2]);
+    // One more cell of air at the very left so the row never reads as
+    // starting at the screen edge.
+    let switch_area = Rect::new(
+        left_rows[2].x + 1,
+        left_rows[2].y,
+        left_rows[2].width.saturating_sub(1),
+        left_rows[2].height,
+    );
+    draw_library_switcher(f, app, switch_area);
     art::draw_art(f, app, right_rows[0]);
     draw_body(f, app, right_rows[1]);
-    draw_spectrum(f, app, right_rows[2]);
+    // Keep the strip off the panel edge the way every other row is:
+    // two cells of air between the last bar and the screen margin.
+    let spec_area = Rect::new(
+        right_rows[2].x,
+        right_rows[2].y,
+        right_rows[2].width.saturating_sub(2),
+        right_rows[2].height,
+    );
+    draw_spectrum(f, app, spec_area);
     draw_hints(f, app, right_rows[3]);
 }
 
@@ -218,7 +234,7 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let budget = usable.saturating_sub(rel_w + 4);
     // Split the whole budget between title and artist: nothing reserved
     // here goes unused, so neither column truncates while space sits idle.
-    let title_w = (budget * 3 / 5).clamp(10, 34);
+    let title_w = (budget / 2).clamp(10, 34);
     let sub_w = budget.saturating_sub(title_w).clamp(6, 28);
     // One pass over history builds a lookup for this frame instead of a
     // linear scan per visible row — the difference that keeps 10k-track
@@ -511,8 +527,9 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     )));
                 }
                 lines.push(seekbar_line(&status, w, app.muted));
-                // Vertically centre the whole block inside the panel.
-                let pad_top = h.saturating_sub(lines.len()) / 2;
+                // Anchor the block to the top of the panel with one row
+                // of air: centring left a dead gap above the track title.
+                let pad_top = (h.saturating_sub(lines.len()) / 2).min(1);
                 let mut centred: Vec<Line> = (0..pad_top).map(|_| Line::from("")).collect();
                 centred.extend(lines);
                 centred

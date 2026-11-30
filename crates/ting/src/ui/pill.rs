@@ -16,13 +16,14 @@ pub const PILL_WIDTH: u16 = 64;
 pub fn pill_rect(screen: Rect, corner: &str) -> Rect {
     let w = PILL_WIDTH.min(screen.width);
     let h = PILL_HEIGHT.min(screen.height);
+    // One cell of air from the screen edges, like every other panel.
     let x = match corner {
-        c if c.ends_with("left") => screen.x,
-        _ => screen.right().saturating_sub(w),
+        c if c.ends_with("left") => screen.x + 1,
+        _ => screen.right().saturating_sub(w + 1),
     };
     let y = match corner {
-        c if c.starts_with("top") => screen.y,
-        _ => screen.bottom().saturating_sub(h),
+        c if c.starts_with("top") => screen.y + 1,
+        _ => screen.bottom().saturating_sub(h + 1),
     };
     Rect::new(x, y, w, h)
 }
@@ -48,6 +49,31 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
     } else {
         "▶ play"
     };
+    // Budget the title + artist so the pair never runs into the box edge:
+    // clip with an ellipsis at whatever width is left after the controls.
+    let tail = format!("  {controls} · ⏭ next");
+    let pair_budget =
+        (rect.width as usize).saturating_sub(4 + tail.chars().count() + 1);
+    let artist_budget = artist.chars().count().min(12).min(pair_budget / 3);
+    let title_budget = pair_budget.saturating_sub(artist_budget + 3);
+    let title = if title.chars().count() > title_budget {
+        let keep: String = title
+            .chars()
+            .take(title_budget.saturating_sub(1))
+            .collect();
+        format!("{}…", keep.trim_end())
+    } else {
+        title
+    };
+    let artist = if artist.chars().count() > artist_budget {
+        let keep: String = artist
+            .chars()
+            .take(artist_budget.saturating_sub(1))
+            .collect();
+        format!("{}…", keep.trim_end())
+    } else {
+        artist
+    };
     let row0 = Line::from(vec![
         Span::styled(" ▟▙ ", Style::new().fg(ACCENT())),
         Span::styled(
@@ -55,18 +81,18 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
             Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
         ),
         Span::styled(format!(" — {artist}"), Style::new().fg(DIM())),
-        Span::styled(format!("  {controls} · ⏭ next"), Style::new().fg(ACCENT())),
+        Span::styled(tail, Style::new().fg(ACCENT())),
     ]);
 
     let strip = spectrum_strip(
         &status,
-        rect.width.saturating_sub(4) as usize,
+        rect.width.saturating_sub(6) as usize,
         status.playing,
     );
     let row1 = Line::from(vec![
-        Span::styled(" ·", Style::new().fg(DIM())),
+        Span::styled(" · ", Style::new().fg(DIM())),
         Span::styled(strip, Style::new().fg(ACCENT())),
-        Span::styled("· ", Style::new().fg(DIM())),
+        Span::styled(" · ", Style::new().fg(DIM())),
     ]);
 
     let hint = if app.pill_expanded {
