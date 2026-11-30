@@ -1153,8 +1153,8 @@ async fn player_sidebar_and_art_fit_all_sizes() {
             });
         let rows = vec_for(w, h, &mut app).await;
         let joined = rows.join("\n");
-        let left = if w < 110 { w * 34 / 100 } else { w * 30 / 100 };
-        let heard = if w < 110 { "now" } else { "just now" };
+        let left = if w < 110 { w * 44 / 100 } else { w * 34 / 100 };
+        let heard = if w < 90 { "now" } else { "just now" };
         let token = format!(" · {heard} ");
         assert!(
             joined.contains(&token),

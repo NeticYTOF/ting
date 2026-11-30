@@ -13,7 +13,16 @@ use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
 use ting_core::Track;
 
 pub fn player_columns(area: Rect) -> Vec<Rect> {
-    let left_pct = if area.width < 110 { 34 } else { 30 };
+    // Sidebar width adapts: mid-size terminals need a wider share so
+    // names fit, wide ones keep a generous column for full titles, and
+    // tiny ones keep the right panel usable.
+    let left_pct = if area.width < 90 {
+        34
+    } else if area.width < 110 {
+        44
+    } else {
+        34
+    };
     Layout::horizontal([
         Constraint::Percentage(left_pct),
         Constraint::Percentage(100 - left_pct),
@@ -84,7 +93,13 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             );
         }
     }
-    draw_sidebar(f, app, left_rows[1]);
+    let side_area = Rect::new(
+        left_rows[1].x + 1,
+        left_rows[1].y,
+        left_rows[1].width.saturating_sub(1),
+        left_rows[1].height,
+    );
+    draw_sidebar(f, app, side_area);
     // One more cell of air at the very left so the row never reads as
     // starting at the screen edge.
     let switch_area = Rect::new(
@@ -94,7 +109,13 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         left_rows[2].height,
     );
     draw_library_switcher(f, app, switch_area);
-    art::draw_art(f, app, right_rows[0]);
+    let art_area = Rect::new(
+        right_rows[0].x,
+        right_rows[0].y,
+        right_rows[0].width.saturating_sub(2),
+        right_rows[0].height,
+    );
+    art::draw_art(f, app, art_area);
     draw_body(f, app, right_rows[1]);
     // Keep the strip off the panel edge the way every other row is:
     // two cells of air between the last bar and the screen margin.
@@ -396,7 +417,7 @@ fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
 }
 
 fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    let tab_h = if area.height < 24 { 2 } else { 4 };
+    let tab_h = if area.height < 32 { 2 } else { 4 };
     let rows = Layout::vertical([Constraint::Length(tab_h), Constraint::Min(1)]).split(area);
     let status = app.audio_status.borrow().clone();
 
@@ -464,8 +485,10 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                     )),
                 ];
-                if let Some(fl) = flourish_line(t.id.as_str(), w) {
-                    lines.push(fl);
+                if h >= 14 {
+                    if let Some(fl) = flourish_line(t.id.as_str(), w) {
+                        lines.push(fl);
+                    }
                 }
                 if h >= 7 {
                     lines.push(Line::from(""));
@@ -508,7 +531,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Span::styled(format!("{sleep}{speed}"), Style::new().fg(ACCENT())),
                     ]));
                 }
-                if h >= 10 {
+                if h >= 14 {
                     lines.push(meta(
                         "sound",
                         if status.audible {
@@ -519,7 +542,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Style::new().fg(if status.audible { Color::Gray } else { DIM() }),
                     ));
                 }
-                if h >= 6 {
+                if h >= 14 {
                     lines.push(Line::from(""));
                     lines.push(Line::from(Span::styled(
                         "·".repeat(w.saturating_sub(1)),
@@ -527,9 +550,24 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     )));
                 }
                 lines.push(seekbar_line(&status, w, app.muted));
-                // Anchor the block to the top of the panel with one row
-                // of air: centring left a dead gap above the track title.
-                let pad_top = (h.saturating_sub(lines.len()) / 2).min(1);
+                // Anchor to the top of the panel with one row of air; on
+                // tall panels spread the slack between the title block, the
+                // metadata and the seek bar so the panel doesn't die below
+                // the content.
+                let slack = h.saturating_sub(lines.len());
+                let pad_top = (slack / 2).min(1);
+                let spread = slack.saturating_sub(pad_top);
+                let g = if spread >= 8 { (spread / 2).min(4) } else { 0 };
+                if g > 0 && lines.len() >= 2 {
+                    let rule_pos = lines.len() - 2;
+                    for _ in 0..g {
+                        lines.insert(rule_pos, Line::from(""));
+                    }
+                    let title_pos = 2.min(lines.len());
+                    for _ in 0..g {
+                        lines.insert(title_pos, Line::from(""));
+                    }
+                }
                 let mut centred: Vec<Line> = (0..pad_top).map(|_| Line::from("")).collect();
                 centred.extend(lines);
                 centred

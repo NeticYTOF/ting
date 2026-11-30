@@ -134,7 +134,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            "your listening history persists · ? help",
+            " your listening history persists · ? help",
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),

@@ -532,13 +532,15 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
         // just above it instead of covering it.
         let w = (text_w as u16 + 4).max(24).min(f.area().width.saturating_sub(4));
         let h = (lines.len() as u16 + 2).min(f.area().height.saturating_sub(2)).max(3);
-        let pill_top = crate::ui::pill::pill_rect(f.area(), &app.settings.pill.corner).y;
-        Rect::new(
-            f.area().x + (f.area().width.saturating_sub(w)) / 2,
-            pill_top.saturating_sub(h + 1),
-            w,
-            h,
-        )
+        let pill = crate::ui::pill::pill_rect(f.area(), &app.settings.pill.corner);
+        // Park right above the pill, aligned to its corner, so the toast
+        // reads as belonging to the pill instead of floating mid-screen.
+        let x = if app.settings.pill.corner.ends_with("left") {
+            pill.x
+        } else {
+            pill.right().saturating_sub(w)
+        };
+        Rect::new(x, pill.y.saturating_sub(h + 1), w, h)
     } else {
         toast_rect(f.area(), app, lines.len(), text_w)
     };

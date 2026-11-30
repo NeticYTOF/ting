@@ -249,7 +249,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             };
             let dot_n = value_col.saturating_sub(3 + label_w).max(2);
             let used = 3 + label_w + dot_n + 1 + value.chars().count();
-            let pad = row_w.saturating_sub(used);
+            // The band stops short of the panel edge, like every rule.
+            let pad = row_w.saturating_sub(used + 2);
             let style = if sel {
                 Style::new()
                     .fg(Color::Black)
@@ -308,7 +309,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     // The hint for the selected row sits directly under the list, next to
     // the scroll position, instead of stranded under the header.
-    let mut hint_text = format!(" {}", selected.hint());
+    let mut hint_text = format!("  {}", selected.hint());
     if start > 0 {
         hint_text.push_str(&format!("   ↑ {start} above"));
     }
@@ -322,7 +323,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            format!(" {}", crate::ui::footer_hint(app)),
+            format!("  {}", crate::ui::footer_hint(app)),
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),

@@ -310,8 +310,12 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
         return;
     }
 
-    // Small terminals drop the disc; roomy ones show a centred, sampled disc.
-    let roomy = area.width >= 40 && right.height >= 12;
+    // Small terminals drop the disc; roomy ones show a centred, sampled
+    // disc. With the tour open on a short screen the box owns the top,
+    // so the disc steps aside instead of fighting it for rows.
+    let roomy = area.width >= 40
+        && right.height >= 12
+        && !(app.tour_step.is_some() && f.area().height < 36);
     let gap = if roomy { 1 } else { 0 };
     // At 100x30 the caption used to touch both the wordmark and the tab
     // strip. Reserve one row on each side when vertical space is tight.
@@ -439,12 +443,16 @@ fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let split = Layout::vertical([Constraint::Length(2), Constraint::Length(4)])
         .flex(ratatui::layout::Flex::Start)
         .split(area);
+    // Centre the pills under the wordmark: left-parked pills read as a
+    // stray edge while everything above them is centred.
+    let pills = crate::ui::motif::pills(app.pill_index);
+    let tabs_w = pills.width() as u16;
     let tabs = Rect {
-        x: split[0].x + 1,
-        width: split[0].width.saturating_sub(2),
+        x: split[0].x + (split[0].width.saturating_sub(tabs_w)) / 2,
+        width: tabs_w.min(split[0].width),
         ..split[0]
     };
-    f.render_widget(crate::ui::motif::pills(app.pill_index), tabs);
+    f.render_widget(pills, tabs);
     if app.audio_status.borrow().now_playing.is_some() {
         draw_progress(f, app, split[1]);
     }

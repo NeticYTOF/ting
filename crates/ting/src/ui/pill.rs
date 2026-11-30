@@ -18,8 +18,8 @@ pub fn pill_rect(screen: Rect, corner: &str) -> Rect {
     let h = PILL_HEIGHT.min(screen.height);
     // One cell of air from the screen edges, like every other panel.
     let x = match corner {
-        c if c.ends_with("left") => screen.x + 1,
-        _ => screen.right().saturating_sub(w + 1),
+        c if c.ends_with("left") => screen.x + 2,
+        _ => screen.right().saturating_sub(w + 2),
     };
     let y = match corner {
         c if c.starts_with("top") => screen.y + 1,
@@ -92,7 +92,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let row1 = Line::from(vec![
         Span::styled(" · ", Style::new().fg(DIM())),
         Span::styled(strip, Style::new().fg(ACCENT())),
-        Span::styled(" · ", Style::new().fg(DIM())),
+        Span::styled("   ", Style::new().fg(DIM())),
     ]);
 
     let hint = if app.pill_expanded {
