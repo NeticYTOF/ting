@@ -401,7 +401,11 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let (sky, lavender) = ((138u8, 212u8, 255u8), (183u8, 156u8, 255u8));
     let ramp = |frac: f32| {
         let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * frac).round() as u8;
-        Color::Rgb(mix(sky.0, lavender.0), mix(sky.1, lavender.1), mix(sky.2, lavender.2))
+        Color::Rgb(
+            mix(sky.0, lavender.0),
+            mix(sky.1, lavender.1),
+            mix(sky.2, lavender.2),
+        )
     };
     let title: Vec<Line> = title_rows_source
         .iter()
@@ -410,7 +414,9 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
             Line::from(
                 l.chars()
                     .enumerate()
-                    .map(|(i, ch)| Span::styled(ch.to_string(), Style::new().fg(ramp(i as f32 / n))))
+                    .map(|(i, ch)| {
+                        Span::styled(ch.to_string(), Style::new().fg(ramp(i as f32 / n)))
+                    })
                     .collect::<Vec<_>>(),
             )
         })
@@ -460,26 +466,10 @@ fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 
 fn draw_progress(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
-    let width = area.width as usize;
-    if width < 10 {
+    if area.width < 10 {
         return;
     }
-    let pct = if status.total_secs > 0.0 {
-        (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let line = crate::ui::motif::wave(
-        pct,
-        status.playing,
-        width,
-        status.total_secs,
-        status.elapsed_secs,
-    );
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(line, Style::new().fg(ACCENT())))),
-        area,
-    );
+    crate::ui::player::paint_seekbar(f, &status, area, app.muted);
 }
 
 pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
@@ -520,7 +510,10 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     let x0 = area.x + (area.width.saturating_sub(cw)) / 2;
     let content = |row: Rect| Rect::new(x0, row.y, cw, row.height);
 
-    f.render_widget(motif::dotted_rule(cw as usize, "SPECTRUM"), content(rows[3]));
+    f.render_widget(
+        motif::dotted_rule(cw as usize, "SPECTRUM"),
+        content(rows[3]),
+    );
 
     let mut lines = Vec::with_capacity(8);
     let glyphs_w = cw.saturating_sub(6) as usize;
@@ -539,21 +532,11 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     }
     f.render_widget(Paragraph::new(lines), content(rows[5]));
 
-    let pct = if status.total_secs > 0.0 {
-        (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let wave = motif::wave(
-        pct,
-        status.playing,
-        cw as usize,
-        status.total_secs,
-        status.elapsed_secs,
-    );
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT())))),
+    crate::ui::player::paint_seekbar(
+        f,
+        &status,
         content(rows[7]),
+        app.muted,
     );
 
     // Context-true hint: while a track plays, say what the keys do here.
@@ -669,27 +652,12 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     f.render_widget(Paragraph::new(log_lines), log_area);
 
     let status = app.audio_status.borrow().clone();
-    let pct = if status.total_secs > 0.0 {
-        (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
     let wave_area = Rect {
         x: rows[5].x + 1,
         width: rows[5].width.saturating_sub(2),
         ..rows[5]
     };
-    let wave = motif::wave(
-        pct,
-        status.playing,
-        wave_area.width as usize,
-        status.total_secs,
-        status.elapsed_secs,
-    );
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT())))),
-        wave_area,
-    );
+    crate::ui::player::paint_seekbar(f, &status, wave_area, app.muted);
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
             format!(" {}", crate::ui::footer_hint(app)),

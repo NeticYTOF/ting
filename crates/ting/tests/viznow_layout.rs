@@ -235,6 +235,26 @@ fn volume_wedge_and_progress_render() {
     assert!(joined.contains("3:05"), "total in progress line");
 }
 
+#[test]
+fn progress_uses_the_shared_seekbar_not_box_drawing() {
+    // The seek bar is one component shared with the player: its braille
+    // wave renders here, and no second gauge is ever built from
+    // box-drawing glyphs that show as tofu in common fonts.
+    for (w, h) in [(80u16, 24u16), (120, 30), (140, 40), (200, 50)] {
+        let mut app = viz_app();
+        let rows = rows_at(w, h, &mut app);
+        let joined = rows.join("\n");
+        assert!(
+            joined.contains('⣿') || joined.contains('⠶') || joined.contains('⠄'),
+            "{w}x{h} shared seek bar missing"
+        );
+        assert!(
+            !joined.contains('━') && !joined.contains('╸'),
+            "{w}x{h} box-drawing gauge leaked back in"
+        );
+    }
+}
+
 #[tokio::test]
 async fn empty_visualizer_has_a_warm_hint() {
     let mut app = viz_app();

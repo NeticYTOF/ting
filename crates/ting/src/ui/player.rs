@@ -1037,8 +1037,14 @@ fn parse_lrc(raw: &str) -> Vec<(f64, String)> {
     out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     out
 }
-
-fn seekbar_line(status: &crate::audio::AudioStatus, width: usize, muted: bool) -> Line<'static> {
+/// The one seek bar: wave, volume meter, percent, transport. Shared by the
+/// player body, the visualizer screen and the splash so no second gauge
+/// is ever hand-rolled out of box-drawing glyphs.
+pub(crate) fn seekbar_line(
+    status: &crate::audio::AudioStatus,
+    width: usize,
+    muted: bool,
+) -> Line<'static> {
     let pct = if status.total_secs > 0.0 {
         (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
     } else {
@@ -1087,6 +1093,24 @@ fn seekbar_line(status: &crate::audio::AudioStatus, width: usize, muted: bool) -
             Style::new().fg(if status.playing { ACCENT() } else { DIM() }),
         ),
     ])
+}
+
+/// Paint the shared seek bar into one row of a frame. The screen itself
+/// owns placement; this only draws the bar.
+pub(crate) fn paint_seekbar(
+    f: &mut ratatui::Frame,
+    status: &crate::audio::AudioStatus,
+    area: Rect,
+    muted: bool,
+) {
+    if area.width < 10 || area.height == 0 {
+        return;
+    }
+    f.render_widget(
+        ratatui::widgets::Paragraph::new(seekbar_line(status, area.width as usize, muted))
+            .style(Style::new().bg(BG())),
+        area,
+    );
 }
 
 fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {

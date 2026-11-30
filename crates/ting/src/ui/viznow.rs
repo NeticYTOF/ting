@@ -11,7 +11,7 @@ use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
-use ting_core::{format_mmss, Track};
+use ting_core::Track;
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
@@ -591,7 +591,12 @@ fn draw_volume_wedge(f: &mut ratatui::Frame, app: &App, area: Rect) {
 fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
     let progress_y = area.y + area.height.saturating_sub(2);
-    bar(f, &status, progress_y);
+    crate::ui::player::paint_seekbar(
+        f,
+        &status,
+        Rect::new(area.x + 1, progress_y, area.width.saturating_sub(2), 1),
+        app.muted,
+    );
     let hints = [
         ("space", "play"),
         ("n/b", "skip"),
@@ -628,46 +633,5 @@ fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
             area.width,
             1,
         ),
-    );
-}
-
-fn bar(f: &mut ratatui::Frame, status: &crate::audio::AudioStatus, y: u16) {
-    let wide = f.area();
-    let w = wide.width as usize;
-    let pct = if status.total_secs > 0.0 {
-        (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let dots_n = w.saturating_sub(22).max(4);
-    let filled = (pct * dots_n as f64).round() as usize;
-    let mut dots = String::new();
-    for i in 0..dots_n {
-        if i < filled {
-            dots.push('━');
-        } else if i == filled && pct > 0.0 {
-            dots.push('╸');
-        } else {
-            dots.push('─');
-        }
-    }
-    let e = format_mmss(status.elapsed_secs);
-    let (t, remaining) = if status.total_secs > 0.0 {
-        (
-            format_mmss(status.total_secs),
-            format!("-{}", format_mmss(status.total_secs - status.elapsed_secs)),
-        )
-    } else {
-        ("--:--".to_string(), String::new())
-    };
-    let line = Line::from(vec![
-        Span::styled(format!(" {e} "), Style::new().fg(DIM())),
-        Span::styled(dots, Style::new().fg(ACCENT())),
-        Span::styled(format!(" {remaining} "), Style::new().fg(DIM())),
-        Span::styled(format!(" {t} "), Style::new().fg(DIM())),
-    ]);
-    f.render_widget(
-        Paragraph::new(line).style(Style::new().bg(BG())),
-        Rect::new(wide.x, y, wide.width, 1),
     );
 }
