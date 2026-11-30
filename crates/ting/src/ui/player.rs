@@ -1119,16 +1119,19 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
                 } else {
                     i as f32 / (cells - 1) as f32
                 };
-                let sky = Color::Rgb(138, 212, 255);
-                let violet = Color::Rgb(183, 156, 255);
+                // The gradient rides the live accent: bright at the top
+                // of each bar, deep at the base, so album palettes tint
+                // the spectrum instead of a fixed cool wash.
+                let bright = crate::ui::ACCENT_BRIGHT();
+                let deep = crate::ui::ACCENT_DEEP();
                 if level == 0 {
                     spans.push(Span::styled("▂", Style::new().fg(DIM())));
                     continue;
                 }
                 let bar = blocks[level.min(7)];
                 let height_frac = level as f32 / 7.0;
-                let horizontal = gradient_between(violet, sky, frac);
-                let color = gradient_between(horizontal, sky, height_frac * 0.4);
+                let horizontal = gradient_between(bright, deep, frac);
+                let color = gradient_between(horizontal, bright, height_frac * 0.5);
                 spans.push(Span::styled(bar.to_string(), Style::new().fg(color)));
             }
         }

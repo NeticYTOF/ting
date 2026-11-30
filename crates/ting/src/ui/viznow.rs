@@ -367,27 +367,16 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         .enumerate()
         .map(|(row_i, s)| {
             let color = |bright: bool| {
-                if false {
-                    if bright {
-                        crate::ui::ACCENT_BRIGHT()
-                    } else {
-                        crate::ui::ACCENT_DEEP()
-                    }
+                // Fret bars ride the live accent: bright edge lifted from
+                // the theme, shaft at the deeper accent, so album palettes
+                // carry through here too.
+                let frac = row_i as f32 / rows_out.max(1) as f32;
+                let bright_c = crate::ui::ACCENT_BRIGHT();
+                let deep_c = crate::ui::ACCENT_DEEP();
+                if bright {
+                    mix_rgb(bright_c, deep_c, frac * 0.6)
                 } else {
-                    let frac = row_i as f32 / rows_out.max(1) as f32;
-                    if bright {
-                        mix_rgb(
-                            ratatui::style::Color::Rgb(138, 212, 255),
-                            ratatui::style::Color::Rgb(183, 156, 255),
-                            frac,
-                        )
-                    } else {
-                        mix_rgb(
-                            ratatui::style::Color::Rgb(138, 212, 255),
-                            ratatui::style::Color::Rgb(152, 156, 255),
-                            frac,
-                        )
-                    }
+                    mix_rgb(deep_c, bright_c, frac * 0.25)
                 }
             };
             let mut spans = Vec::new();
