@@ -608,9 +608,7 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
         // the row's title-text column (marker width + gutter from the same
         // widget), measured from the string the frame actually rendered.
         let title_x = rows[header - 1].find(|c: char| !c.is_whitespace());
-        let marker_x = rows[list]
-            .find(|c: char| !c.is_whitespace())
-            .map(|x| x + 2);
+        let marker_x = rows[list].find(|c: char| !c.is_whitespace()).map(|x| x + 2);
         assert_eq!(
             title_x, marker_x,
             "{w}x{h} title sits off the row left edge: {title_x:?} vs {marker_x:?}"
@@ -655,6 +653,30 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             buf[(arrow_x as u16, list as u16)].bg,
             buf[(text_x as u16, list as u16)].bg,
             "{w}x{h} marker sits outside the highlight band"
+        );
+    }
+}
+
+#[tokio::test]
+async fn progress_keeps_one_air_row_above_the_spectrum() {
+    // At every reference size, at least one full blank row separates the
+    // seek bar's trailing air from the SPECTRUM label so the two never
+    // read as one glued strip.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        let rows = vec_for(w, h, &mut app).await;
+        let seek = rows
+            .iter()
+            .position(|r| r.contains("0:45"))
+            .expect("seek row");
+        let spectrum = rows
+            .iter()
+            .position(|r| r.contains("SPECTRUM"))
+            .expect("spectrum rule");
+        assert!(
+            spectrum > seek + 1,
+            "{w}x{h} progress sits on the spectrum: seek {seek} spectrum {spectrum}"
         );
     }
 }
