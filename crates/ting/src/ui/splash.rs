@@ -322,7 +322,14 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
     // The wordmark keeps one blank row below it at every size: the
     // tagline is air-separated, never glued or double-spaced.
     let short_small = f.area().width >= 100 && f.area().width < 110 && f.area().height < 32;
-    let caption_gap: u16 = if short_small { 2 } else { 1 };
+    // Two air rows below the wordmark on tall frames balance the two
+    // above it (the disc's own gap plus centring); tight small screens
+    // keep their reserved pair.
+    let caption_gap: u16 = if short_small || f.area().height >= 40 {
+        2
+    } else {
+        1
+    };
     let caption_h = 1 + caption_gap;
     let bottom_gap = if short_small { 1u16 } else { 0 };
     let ready_gap = 1u16;
@@ -430,14 +437,23 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
 
     let catch_y = title_y + title_rows + caption_gap;
     if catch_y < right.bottom() {
+        // The tagline renders on the full branding width: the tight
+        // small-screen group (30 cells) would clip its final glyph and
+        // the visible string would differ by size. Same axis, same
+        // string, every size.
+        let text = "Some \"ting\" to listen to music.";
+        let w_needed = text.chars().count() as u16;
+        let x = right
+            .x
+            .saturating_sub((w_needed.saturating_sub(right.width)) / 2);
         let catch_area = Rect {
-            x: right.x,
+            x,
             y: catch_y,
-            width: right.width,
+            width: w_needed.max(right.width),
             height: 1,
         };
         f.render_widget(
-            Paragraph::new("Some \"ting\" to listen to music.".to_string())
+            Paragraph::new(text.to_string())
                 .style(Style::new().fg(DIM()).add_modifier(Modifier::ITALIC))
                 .alignment(ratatui::layout::Alignment::Center),
             catch_area,
