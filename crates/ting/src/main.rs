@@ -79,6 +79,7 @@ IN THE QUEUE TAB
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut paths: Vec<std::path::PathBuf> = Vec::new();
     for a in &args {
         match a.as_str() {
             "-h" | "--help" => {
@@ -93,7 +94,11 @@ fn main() {
                 print!("{USAGE}\n{KEYS}");
                 return;
             }
-            _ => {}
+            other if other.starts_with('-') => {
+                eprintln!("ting: unknown flag {other} (try --help)");
+                std::process::exit(2);
+            }
+            other => paths.push(std::path::PathBuf::from(other)),
         }
     }
 
@@ -115,7 +120,7 @@ fn main() {
         .enable_all()
         .build()
         .expect("could not start ting");
-    let result = runtime.block_on(app::run());
+    let result = runtime.block_on(app::run_with(paths));
     if result.is_err() {
         std::process::exit(1);
     }
