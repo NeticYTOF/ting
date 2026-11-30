@@ -45,54 +45,14 @@ pub fn player_art_heights(h: u16) -> (u16, u16) {
     }
 }
 
-/// Every absolute frame row the Player body draws content on. The lyrics
-/// and queue tabs and the empty player fill their own headline block at
-/// the top of the band; the Now Playing tab spreads info and the seek
-/// cluster. Empty rows are free space a toast may park in.
-pub fn player_body_content(frame_h: u16, app: &App) -> std::collections::BTreeSet<u16> {
-    use crate::app::Tab;
-    let mut rows = std::collections::BTreeSet::new();
-    if app.view != crate::app::View::Player {
-        return rows;
-    }
-    let (art_h, spec_h) = player_art_heights(frame_h);
-    let body_h = frame_h.saturating_sub(art_h + spec_h + 2).max(1);
-    let tab_h = if body_h < 32 { 2 } else { 4 };
-    let inner_h = body_h.saturating_sub(tab_h) as usize;
-    let body_y = art_h + tab_h;
-    if app.audio_status.borrow().now_playing.is_none() || app.tab != Tab::NowPlaying {
-        // Lyrics copy, the queue rows and the empty welcome are a tight
-        // blank-led block of at most three lines at the band head.
-        for y in 0..3.min(inner_h) {
-            rows.insert(body_y + y as u16);
-        }
-        return rows;
-    }
-    // The info block heads the band; the seek cluster closes it. Only
-    // glyph rows count as content: the air rows between them stay free.
-    let meta_rows =
-        1 + usize::from(inner_h >= 5) + usize::from(inner_h >= 7) + usize::from(inner_h >= 8) * 2;
-    if inner_h >= 14 {
-        for y in 1..(meta_rows + 1).min(inner_h) {
-            rows.insert(body_y + y as u16);
-        }
-        // Distributed panels close with the seek bar two rows up.
-        rows.insert(body_y + inner_h.saturating_sub(2) as u16);
-    } else {
-        // Short panels stack tight and shed their air rows first: the
-        // lead blank goes, then the one before the seek bar.
-        let rows_n = meta_rows + 4;
-        let trims = rows_n.saturating_sub(inner_h).min(2);
-        let head = meta_rows.saturating_sub(trims);
-        for y in 1..=head.min(inner_h.saturating_sub(1)) {
-            rows.insert(body_y + y as u16);
-        }
-        let seek_at = (meta_rows + 2).saturating_sub(trims);
-        if seek_at < inner_h {
-            rows.insert(body_y + seek_at as u16);
-        }
-    }
-    rows
+/// The fixed toast lane: the rows directly above the SPECTRUM strip,
+/// the same spot at every size, reserved so no tab's content ever
+/// paints into it.
+pub fn player_toast_lane_rows(frame_h: u16, toast_h: u16) -> std::ops::Range<u16> {
+    let (_art_h, spec_h) = player_art_heights(frame_h);
+    let spectrum_top = frame_h.saturating_sub(spec_h + 2);
+    let top = spectrum_top.saturating_sub(toast_h);
+    top..spectrum_top
 }
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
@@ -589,7 +549,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         Tab::NowPlaying => {
             if let Some(t) = &status.now_playing {
                 let w = body_area.width as usize;
-                let h = body_area.height as usize;
+                // The fixed toast lane owns the last three body rows above
+                // the spectrum; the panel renders into everything above.
+                let lane_top = player_toast_lane_rows(f.area().height, 3);
+                let available_at = lane_top.start.saturating_sub(body_area.y).max(3) as usize;
+                let h = available_at.min(body_area.height as usize);
                 // One shared left edge for the title, metadata and the seek
                 // bar; tall panels spread the block across the band so no
                 // dead gap opens up, short panels stack tight at the top.
@@ -774,7 +738,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             }
         }
         Tab::Lyrics => {
-            let budget = body_area.height.saturating_sub(1) as usize;
+            // Clamp the lyric window so its last row stops above the
+            // fixed toast lane: lyrics never run into the toast's home.
+            let lane_top = player_toast_lane_rows(f.area().height, 3).start;
+            let floor = lane_top.saturating_sub(body_area.y).saturating_sub(1) as usize;
+            let budget = body_area.height.saturating_sub(1).min(floor.max(1) as u16) as usize;
             if let Some(t) = &status.now_playing {
                 let elapsed = status.elapsed_secs;
                 // A finished fetch no longer counts as pending, so a
