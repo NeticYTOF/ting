@@ -601,9 +601,54 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             "{w}x{h} dead shelf between header and list: {}",
             list - header
         );
+        // One shared left edge: the album name and the row's title text
+        // start on the same column, and the header never repeats the
+        // bottom key bar.
+        // One shared left edge: the album name's first glyph column equals
+        // the row's title-text column (marker width + gutter from the same
+        // widget), measured from the string the frame actually rendered.
+        let title_x = rows[header - 1].find(|c: char| !c.is_whitespace());
+        let marker_x = rows[list]
+            .find(|c: char| !c.is_whitespace())
+            .map(|x| x + 2);
+        assert_eq!(
+            title_x, marker_x,
+            "{w}x{h} title sits off the row left edge: {title_x:?} vs {marker_x:?}"
+        );
+        assert!(
+            !rows[0].contains("ENTER play"),
+            "{w}x{h} header duplicates the bottom key bar"
+        );
+        // The cover is a real block: a tall rounded frame on the right,
+        // never a clipped sliver.
+        let frame_top = rows.iter().position(|r| r.contains('╭'));
+        let frame_bottom = rows.iter().rposition(|r| r.contains('╰'));
+        let (top, bot) = (frame_top, frame_bottom);
+        assert!(
+            top.is_some() && bot.is_some(),
+            "{w}x{h} cover panel frame missing"
+        );
+        if let (Some(top), Some(bot)) = (top, bot) {
+            assert!(
+                bot - top >= 12,
+                "{w}x{h} cover frame too short: {} rows",
+                bot - top
+            );
+        }
+        let buf = styled_buf(w, h, &mut app);
+        // Right-side text keeps its air: at least one blank cell separates
+        // the meta text from the cover frame's border column.
+        let row = &rows[list];
+        let meta_end = row.find("unheard").map(|x| x + "unheard".len());
+        let frame_x = row.find('│');
+        if let (Some(meta_end), Some(frame_x)) = (meta_end, frame_x) {
+            assert!(
+                frame_x >= meta_end + 1,
+                "{w}x{h} meta text flush against the frame: frame {frame_x} end {meta_end}"
+            );
+        }
         // The marker lives inside the highlight band: its column carries
         // the same accent background as the row's text.
-        let buf = styled_buf(w, h, &mut app);
         let arrow_x = rows[list].find('▶').expect("marker");
         let text_x = rows[list].find("Afterglow").expect("text");
         assert_eq!(
