@@ -426,6 +426,26 @@ async fn real_cover_actually_recolours_the_theme() {
                 r >= 180 && g <= 170 && b <= 140,
                 "derived accent is not orange-derived: {accent:?}"
             );
+            // The painted THEME must ease to the same place: tick the
+            // state like the app loop and assert the live accent the
+            // chrome actually reads.
+            let mut painted = false;
+            for _ in 0..40 {
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                if let Some(state) = *ting::ui::ALBUM_THEME.read() {
+                    state.tick();
+                }
+                if let ratatui::style::Color::Rgb(r, g, _) = ting::ui::ACCENT() {
+                    // Eased toward orange: red rises past 200 while the
+                    // blue fallback's green channel falls away.
+                    if r > 200 && g < 130 {
+                        painted = true;
+                        break;
+                    }
+                }
+            }
+            let live = ting::ui::ACCENT();
+            assert!(painted, "theme never painted the derived accent: {live:?}");
             ting::ui::disable_album_theme();
             return;
         }
