@@ -182,6 +182,14 @@ pub fn ansi_line(raw: &str) -> Line<'static> {
         text.push_str(rest);
         spans.push(make_span(&mut text, fg, bg));
     }
+    // Trailing cells that are only unpainted spaces carry no art, but they
+    // do count toward the line width — dropping them is what lets the
+    // panel's centring put the cover in the actual middle.
+    while spans.last().is_some_and(|sp| {
+        sp.style.bg.is_none() && sp.content.chars().all(|c| c == ' ')
+    }) {
+        spans.pop();
+    }
     Line::from(spans)
 }
 
@@ -231,7 +239,7 @@ fn make_span(
     Span::styled(content, style)
 }
 
-fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows: u16) {
+pub(crate) fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows: u16) {
     let state = app.art_state.clone();
     let id = track.id.clone();
     let art_path = track
