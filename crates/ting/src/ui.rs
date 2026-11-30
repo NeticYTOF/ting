@@ -64,6 +64,32 @@ pub fn footer_hint(app: &App) -> &'static str {
     }
 }
 
+/// Shorter hint set for narrow columns: same keys, fewer words, so the
+/// footer never ellipsizes mid-hint. `None` where the full hint is already
+/// the short one.
+pub fn compact_footer_hint(app: &App) -> Option<&'static str> {
+    match app.view {
+        View::Player => match app.tab {
+            Tab::Queue => Some("J/K move · x remove · C clear · ? help"),
+            Tab::Lyrics => Some("l refetch · TAB view · ? help"),
+            Tab::NowPlaying => match app.selected_sidebar {
+                crate::app::SidebarSection::TopTracks => {
+                    Some("↑↓ browse · ENTER play · G/B filter · ? help")
+                }
+                crate::app::SidebarSection::TopArtists => {
+                    Some("↑↓ browse · ENTER artist · ? help")
+                }
+                crate::app::SidebarSection::RecentlyPlayed => {
+                    Some("space play/pause · n/b skip · ←→ seek · ? help")
+                }
+            },
+        },
+        View::Settings => Some("↑↓ move · ←→ change · ? help"),
+        View::Streaming => Some("←→ source · ENTER fetch · q back"),
+        _ => None,
+    }
+}
+
 use std::pin::Pin;
 
 pub use art::ArtState;
@@ -528,22 +554,29 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
     let mut lines = toast_lines(msg, inner);
     let text_w = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
     let area = if app.pill_mode {
-        // In pill mode the toast parks on the opposite side of the screen
-        // from the pill, aligned to the pill's corner: close enough to
-        // read as belonging to the pill, never on top of its text.
+        // In pill mode the toast parks right beside the pill: one row of
+        // air between them, same corner, so the message and the pill always
+        // read as one unit and the toast never covers the pill's text.
         let w = (text_w as u16 + 4).max(24).min(f.area().width.saturating_sub(4));
         let h = (lines.len() as u16 + 2).min(f.area().height.saturating_sub(2)).max(3);
         let screen = f.area();
         let corner = app.settings.pill.corner.as_str();
+        let pill = pill::pill_rect(screen, corner);
+        let max_x = screen.right().saturating_sub(w + 2);
         let x = if corner.ends_with("left") {
-            screen.x + 2
+            pill.x
         } else {
-            screen.right().saturating_sub(w + 2)
+            pill.right().saturating_sub(w)
+        };
+        let x = if max_x <= screen.x + 2 {
+            screen.x + 1
+        } else {
+            x.clamp(screen.x + 2, max_x)
         };
         let y = if corner.starts_with("top") {
-            screen.bottom().saturating_sub(h + 2)
+            (pill.bottom() + 1).min(screen.bottom().saturating_sub(h + 1))
         } else {
-            screen.y + 2
+            pill.y.saturating_sub(h + 1).max(screen.y + 1)
         };
         Rect::new(x, y, w, h)
     } else {

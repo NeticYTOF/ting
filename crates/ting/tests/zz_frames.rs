@@ -300,6 +300,27 @@ async fn dump_frames() {
         dump(&format!("{}_queue", tag), w, h, &mut app);
 
         let mut app = rich_app();
+        app.tab = ting::app::Tab::Lyrics;
+        let id = app.audio_status.borrow().now_playing.clone().unwrap().id;
+        let mut lrc = String::new();
+        for i in 1..=12 {
+            lrc.push_str(&format!(
+                "[00:{:02}.00]Line number {} of the lyrics for testing the layout width",
+                i + 10,
+                i
+            ));
+            lrc.push('\n');
+        }
+        app.lyrics_shared.write().insert(
+            id,
+            ting::lyrics_net::LyricsHit {
+                plain: None,
+                synced: Some(lrc),
+            },
+        );
+        dump(&format!("{}_lyrics", tag), w, h, &mut app);
+
+        let mut app = rich_app();
         app.view = ting::app::View::Visualizers;
         let mut st = playing_status();
         st.spectrum = [0.15, 0.4, 0.7, 0.95, 0.8, 0.55, 0.3, 0.6, 0.85, 0.5, 0.25, 0.45, 0.75, 0.9, 0.65, 0.35, 0.2, 0.5, 0.7, 0.88, 0.6, 0.42, 0.28, 0.52, 0.78, 0.92, 0.66, 0.38, 0.22, 0.48, 0.72, 0.58];
@@ -311,7 +332,7 @@ async fn dump_frames() {
         app.pill_mode = true;
         app.settings.pill.corner = "top-left".to_string();
         app.toast = Some((
-            "Pill parked top-left — m brings it back".into(),
+            "Pill parked top-left".into(),
             std::time::Instant::now(),
         ));
         dump(&format!("{}_pill_top", tag), w, h, &mut app);
@@ -342,9 +363,18 @@ async fn dump_frames() {
         app.pill_mode = true;
         app.settings.pill.corner = "bottom-left".to_string();
         app.toast = Some((
-            "Pill parked bottom-left — m brings it back".into(),
+            "Pill parked bottom-left".into(),
             std::time::Instant::now(),
         ));
         dump(&format!("{}_pill_left", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.pill_mode = true;
+        app.settings.pill.corner = "top-right".to_string();
+        app.toast = Some((
+            "Pill parked top-right".into(),
+            std::time::Instant::now(),
+        ));
+        dump(&format!("{}_pill_right", tag), w, h, &mut app);
     }
 }

@@ -176,6 +176,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Constraint::Length(1), // gap
         Constraint::Length(1), // dotted rule
         Constraint::Min(8),    // settings list
+        Constraint::Length(1), // gap
         Constraint::Length(1), // selected-row hint
         Constraint::Length(1), // gap
         Constraint::Length(1), // footer hint
@@ -322,7 +323,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(hint_text, Style::new().fg(DIM()))))
             .style(Style::new().bg(crate::ui::BG())),
-        rows[4],
+        rows[5],
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
@@ -330,7 +331,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),
-        rows[6],
+        rows[7],
     );
     if app.settings_prompt.is_some() {
         draw_prompt(f, app);

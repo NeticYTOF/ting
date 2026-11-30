@@ -271,6 +271,12 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     for e in app.scrobbles.entries.iter() {
         heard_at.insert(e.track_id.as_str(), e.at);
     }
+    let playing_id = app
+        .audio_status
+        .borrow()
+        .now_playing
+        .as_ref()
+        .map(|t| t.id.clone());
     let items: Vec<ListItem> = app
         .visible_tracks
         .iter()
@@ -289,6 +295,16 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             let heard = heard_at
                 .get(t.id.as_str())
                 .map(|at| ting_core::ScrobbleLog::relative(*at));
+            // Only the track playing right now may say "just now": after a
+            // skip the previous track's scrobble is seconds old too, and two
+            // "now" rows read as a lie. Others floor at a minute.
+            let heard = heard.map(|rel| {
+                if rel == "just now" && playing_id.as_deref() != Some(t.id.as_str()) {
+                    "1m ago".to_string()
+                } else {
+                    rel
+                }
+            });
             let heard = heard.as_deref().map(|rel| {
                 if compact_rel {
                     match rel.strip_suffix(" ago") {
@@ -496,7 +512,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         lines.push(fl);
                     }
                 }
-                if h >= 7 {
+                if h >= 5 {
                     lines.push(Line::from(""));
                     lines.push(meta(
                         "artist",
@@ -504,10 +520,10 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Style::new().fg(Color::Gray),
                     ));
                 }
-                if h >= 8 {
+                if h >= 7 {
                     lines.push(meta("album", t.album.clone(), Style::new().fg(Color::Gray)));
                 }
-                if h >= 9 {
+                if h >= 8 {
                     let st = app.audio_status.borrow().clone();
                     let sleep = if st.sleep_at_end {
                         " · zzz at track end".to_string()
@@ -537,7 +553,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Span::styled(format!("{sleep}{speed}"), Style::new().fg(ACCENT())),
                     ]));
                 }
-                if h >= 14 {
+                if h >= 8 {
                     lines.push(meta(
                         "sound",
                         if status.audible {
@@ -554,16 +570,21 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         "·".repeat(w.saturating_sub(1)),
                         Style::new().fg(DIM()),
                     )));
+                    // Air between the rule and the seek bar: stacked rules
+                    // and bars read as one stripe.
+                    lines.push(Line::from(""));
                 }
                 // Split into a head block (title + metadata) and a tail
-                // (rule + seek bar). Short panels stack them tight at the
-                // top so the toast clears the seek bar; tall panels pin
+                // (rule + seek bar + air). Short panels stack them tight at
+                // the top so the toast clears the seek bar; tall panels pin
                 // the tail to the panel bottom and centre the head in the
-                // space above it, so nothing gaps internally and the
-                // bottom never dies empty.
+                // space above it, so nothing gaps internally and the bottom
+                // never dies empty. The seek bar is never the last row: one
+                // blank row keeps it off the spectrum strip below.
                 lines.push(seekbar_line(&status, w, app.muted));
+                lines.push(Line::from(""));
                 if h >= 14 {
-                    let tail = 2; // rule + seek bar, already the last two
+                    let tail = 4; // rule, gap, seek bar, gap
                     let head = lines.len() - tail;
                     let slack = h.saturating_sub(lines.len());
                     let pad_top = slack / 2;
@@ -573,7 +594,14 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     out.extend(lines);
                     out
                 } else {
-                    let mut out = vec![Line::from("")];
+                    // Lead with a blank row only when it fits: the trailing
+                    // blank matters more (it lifts the seek bar off the
+                    // spectrum strip), so it wins a tie.
+                    let mut out = if lines.len() < h {
+                        vec![Line::from("")]
+                    } else {
+                        Vec::new()
+                    };
                     out.extend(lines);
                     out
                 }
@@ -624,14 +652,24 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     app.lyrics_pending.remove(&t.id);
                 }
                 match crate::audio::decode::lyrics_for(t) {
-                    Some(raw) => synced_lyrics(&raw, elapsed + app.lyrics_offset as f64, budget),
+                    Some(raw) => synced_lyrics(
+                        &raw,
+                        elapsed + app.lyrics_offset as f64,
+                        budget,
+                        body_area.width as usize,
+                    ),
                     None => {
                         let cached = app.lyrics_shared.read().get(&t.id).cloned();
                         match cached {
                             Some(hit) if hit.synced.is_some() || hit.plain.is_some() => {
                                 let raw =
                                     hit.synced.as_deref().or(hit.plain.as_deref()).unwrap_or("");
-                                synced_lyrics(raw, elapsed + app.lyrics_offset as f64, budget)
+                                synced_lyrics(
+                                    raw,
+                                    elapsed + app.lyrics_offset as f64,
+                                    budget,
+                                    body_area.width as usize,
+                                )
                             }
                             Some(_) => vec![
                                 Line::from(""),
@@ -784,12 +822,20 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 
 /// Render lyrics with time tags: the current line is highlighted; before the
 /// first tag everything is shown plain. Plain text falls back to as-is.
-fn synced_lyrics(raw: &str, elapsed: f64, budget: usize) -> Vec<Line<'static>> {
+fn synced_lyrics(raw: &str, elapsed: f64, budget: usize, width: usize) -> Vec<Line<'static>> {
+    // Text starts after the 3-cell marker; clip with an ellipsis instead of
+    // hard-truncating at the panel edge.
+    let text_w = width.saturating_sub(3);
     let timed = parse_lrc(raw);
     if timed.is_empty() {
         return raw
             .lines()
-            .map(|l| Line::from(Span::styled(l.to_string(), Style::new().fg(Color::Gray))))
+            .map(|l| {
+                Line::from(Span::styled(
+                    clip(l, text_w),
+                    Style::new().fg(Color::Gray),
+                ))
+            })
             .collect();
     }
     // Index of the active line: last tag <= elapsed.
@@ -814,7 +860,7 @@ fn synced_lyrics(raw: &str, elapsed: f64, budget: usize) -> Vec<Line<'static>> {
     let end = (start + window).min(total);
     if start > 0 {
         out.push(Line::from(Span::styled(
-            "   ⋮ earlier lines",
+            "   ↑ earlier lines",
             Style::new().fg(DIM()),
         )));
     }
@@ -828,12 +874,12 @@ fn synced_lyrics(raw: &str, elapsed: f64, budget: usize) -> Vec<Line<'static>> {
         let marker = if is_active { " ▶ " } else { "   " };
         out.push(Line::from(vec![
             Span::styled(marker.to_string(), Style::new().fg(ACCENT())),
-            Span::styled(text.clone(), style),
+            Span::styled(clip(text, text_w), style),
         ]));
     }
     if end < total {
         out.push(Line::from(Span::styled(
-            "   ⋮ more coming up",
+            "   ↓ more coming up",
             Style::new().fg(DIM()),
         )));
     }
@@ -1047,6 +1093,13 @@ fn gradient_between(a: Color, b: Color, f: f32) -> Color {
 
 fn draw_hints(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let hint = crate::ui::footer_hint(app);
+    // Switch to the compact set before resorting to an ellipsis: a hint row
+    // that ends mid-word teaches nothing.
+    let hint = if hint.chars().count() > area.width as usize {
+        crate::ui::compact_footer_hint(app).unwrap_or(hint)
+    } else {
+        hint
+    };
     let hint = clip(hint, area.width as usize);
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(hint, Style::new().fg(DIM()))))
