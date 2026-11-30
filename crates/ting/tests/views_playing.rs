@@ -1196,6 +1196,30 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
 }
 
 #[tokio::test]
+async fn splash_tagline_keeps_air_above_the_nav_row() {
+    // The tagline never sits directly under the wordmark nor directly
+    // over the nav pills: at least one blank row on each side at every
+    // reference size.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Splash;
+        let rows = vec_for(w, h, &mut app).await;
+        let tagline = rows
+            .iter()
+            .position(|r| r.contains("Some \"ting\""))
+            .expect("tagline");
+        let nav = rows
+            .iter()
+            .position(|r| r.contains("[PLAYER]"))
+            .expect("nav pills");
+        assert!(
+            nav > tagline + 1,
+            "{w}x{h} tagline sits on the nav row: tagline {tagline} nav {nav}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn long_fetch_error_toast_stays_whole() {
     let mut app = test_app();
     let long = "The download tool isn't available — install it, then press F to try again";

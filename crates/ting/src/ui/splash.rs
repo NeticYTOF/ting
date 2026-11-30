@@ -331,7 +331,7 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
         1
     };
     let caption_h = 1 + caption_gap;
-    let bottom_gap = if short_small { 1u16 } else { 0 };
+    let bottom_gap = 1u16;
     let ready_gap = 1u16;
     let ready =
         app.audio_status.borrow().now_playing.is_none() && !app.library.read().tracks.is_empty();
