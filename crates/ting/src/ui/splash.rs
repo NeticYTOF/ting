@@ -489,6 +489,7 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
         Constraint::Length(2), // pills
         Constraint::Min(1),    // top gap
         Constraint::Length(1), // SPECTRUM rule
+        Constraint::Length(1), // gap
         Constraint::Length(8), // bands
         Constraint::Length(1), // gap
         Constraint::Length(1), // progress wave
@@ -500,12 +501,15 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
 
     motif::header(f, rows[0], 1, "VISUALIZERS");
     motif::header_right(f, rows[0], "SPACE play/pause · q back ");
+    // Pills centre on the screen, matching the splash's centred menu.
+    let pills = motif::pills(1);
+    let pills_w = pills.width() as u16;
     let tabs = Rect {
-        x: rows[1].x + 1,
-        width: rows[1].width.saturating_sub(2),
+        x: rows[1].x + rows[1].width.saturating_sub(pills_w) / 2,
+        width: pills_w.min(rows[1].width),
         ..rows[1]
     };
-    f.render_widget(motif::pills(1), tabs);
+    f.render_widget(pills, tabs);
 
     let status = app.audio_status.borrow().clone();
     let bar_chars = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
@@ -533,7 +537,7 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
             Span::styled(glyphs, Style::new().fg(ACCENT())),
         ]));
     }
-    f.render_widget(Paragraph::new(lines), content(rows[4]));
+    f.render_widget(Paragraph::new(lines), content(rows[5]));
 
     let pct = if status.total_secs > 0.0 {
         (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
@@ -549,7 +553,7 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(wave, Style::new().fg(ACCENT())))),
-        content(rows[6]),
+        content(rows[7]),
     );
 
     // Context-true hint: while a track plays, say what the keys do here.
@@ -563,7 +567,7 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
             format!(" {hint}"),
             Style::new().fg(DIM()),
         ))),
-        content(rows[8]),
+        content(rows[9]),
     );
 }
 

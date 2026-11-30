@@ -222,8 +222,8 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     }
     app.last_drawn_view = Some(app.view);
     if app.pill_mode {
-        // Mini pill mode: everything else hidden behind a black screen.
-        f.render_widget(Block::new().style(Style::new().bg(Color::Black)), f.area());
+        // Mini pill mode: pill::draw clears the screen and paints the
+        // theme background itself, then parks the pill panel on it.
         pill::draw(f, app);
         if let Some((msg, at)) = &app.toast {
             if at.elapsed() < std::time::Duration::from_secs(3) {
@@ -528,19 +528,24 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
     let mut lines = toast_lines(msg, inner);
     let text_w = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
     let area = if app.pill_mode {
-        // In pill mode the pill owns the bottom corner; the toast parks
-        // just above it instead of covering it.
+        // In pill mode the toast parks on the opposite side of the screen
+        // from the pill, aligned to the pill's corner: close enough to
+        // read as belonging to the pill, never on top of its text.
         let w = (text_w as u16 + 4).max(24).min(f.area().width.saturating_sub(4));
         let h = (lines.len() as u16 + 2).min(f.area().height.saturating_sub(2)).max(3);
-        let pill = crate::ui::pill::pill_rect(f.area(), &app.settings.pill.corner);
-        // Park right above the pill, aligned to its corner, so the toast
-        // reads as belonging to the pill instead of floating mid-screen.
-        let x = if app.settings.pill.corner.ends_with("left") {
-            pill.x
+        let screen = f.area();
+        let corner = app.settings.pill.corner.as_str();
+        let x = if corner.ends_with("left") {
+            screen.x + 2
         } else {
-            pill.right().saturating_sub(w)
+            screen.right().saturating_sub(w + 2)
         };
-        Rect::new(x, pill.y.saturating_sub(h + 1), w, h)
+        let y = if corner.starts_with("top") {
+            screen.bottom().saturating_sub(h + 2)
+        } else {
+            screen.y + 2
+        };
+        Rect::new(x, y, w, h)
     } else {
         toast_rect(f.area(), app, lines.len(), text_w)
     };

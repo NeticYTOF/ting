@@ -130,11 +130,13 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         );
         return;
     }
-    let art: Vec<Line> = lines
-        .iter()
-        .take(inner.height as usize)
-        .map(|l| ansi_line(l))
-        .collect();
+    let art: Vec<Line> = crop_to_content(
+        lines
+            .iter()
+            .take(inner.height as usize)
+            .map(|l| ansi_line(l))
+            .collect(),
+    );
     let pad_rows = inner.height.saturating_sub(art.len() as u16) / 2;
     let art_area = Rect::new(inner.x, inner.y + pad_rows, inner.width, inner.height - pad_rows);
     f.render_widget(Block::new().style(Style::new().bg(crate::ui::BG())), inner);
@@ -142,6 +144,67 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         .alignment(Alignment::Center)
         .style(Style::new().bg(crate::ui::BG()));
     f.render_widget(para, art_area);
+}
+
+/// Crop every line to the art's shared content box: unpainted lead-in
+/// cells (background never set) carry no image, but they do count toward
+/// each line's width, so centring shifts the cover half their width to
+/// the right. Trailing blanks are already stripped by ansi_line; here we
+/// drop the common lead-in and pad short rows back to one uniform width,
+/// which keeps every row aligned and puts the cover in the true middle.
+fn crop_to_content(lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
+    fn transparent(sp: &Span) -> bool {
+        sp.style.bg.is_none() && sp.content.chars().all(|c| c == ' ')
+    }
+    let mut left = usize::MAX;
+    let mut width_max = 0usize;
+    for line in &lines {
+        let w: usize = line.spans.iter().map(|sp| sp.content.chars().count()).sum();
+        let mut lead = 0usize;
+        for sp in &line.spans {
+            if transparent(sp) {
+                lead += sp.content.chars().count();
+            } else {
+                break;
+            }
+        }
+        if w == 0 || lead == w {
+            continue; // fully blank row: transparent in both directions
+        }
+        left = left.min(lead);
+        width_max = width_max.max(w);
+    }
+    if left == usize::MAX || (left == 0 && width_max == 0) {
+        return lines;
+    }
+    let left = left.min(width_max);
+    let target = width_max - left;
+    lines
+        .into_iter()
+        .map(|line| {
+            let mut skip = left;
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            for sp in line.spans {
+                let n = sp.content.chars().count();
+                if skip >= n {
+                    skip -= n;
+                    continue;
+                }
+                if skip > 0 {
+                    let kept: String = sp.content.chars().skip(skip).collect();
+                    spans.push(Span::styled(kept, sp.style));
+                    skip = 0;
+                } else {
+                    spans.push(sp);
+                }
+            }
+            let w: usize = spans.iter().map(|sp| sp.content.chars().count()).sum();
+            if w < target {
+                spans.push(Span::raw(" ".repeat(target - w)));
+            }
+            Line::from(spans)
+        })
+        .collect()
 }
 
 /// Convert the art CLI's SGR sequence stream into styled spans.

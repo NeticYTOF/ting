@@ -292,6 +292,31 @@ async fn dump_frames() {
         dump(&format!("{}_discover", tag), w, h, &mut app);
 
         let mut app = rich_app();
+        app.tab = ting::app::Tab::Queue;
+        let mut st = playing_status();
+        st.queue = app.library.read().tracks.iter().take(5).cloned().collect();
+        let (_tx, rx) = tokio::sync::watch::channel(st);
+        app.audio_status = rx;
+        dump(&format!("{}_queue", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.view = ting::app::View::Visualizers;
+        let mut st = playing_status();
+        st.spectrum = [0.15, 0.4, 0.7, 0.95, 0.8, 0.55, 0.3, 0.6, 0.85, 0.5, 0.25, 0.45, 0.75, 0.9, 0.65, 0.35, 0.2, 0.5, 0.7, 0.88, 0.6, 0.42, 0.28, 0.52, 0.78, 0.92, 0.66, 0.38, 0.22, 0.48, 0.72, 0.58];
+        let (_tx, rx) = tokio::sync::watch::channel(st);
+        app.audio_status = rx;
+        dump(&format!("{}_viz", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.pill_mode = true;
+        app.settings.pill.corner = "top-left".to_string();
+        app.toast = Some((
+            "Pill parked top-left — m brings it back".into(),
+            std::time::Instant::now(),
+        ));
+        dump(&format!("{}_pill_top", tag), w, h, &mut app);
+
+        let mut app = rich_app();
         app.pill_mode = true;
         dump(&format!("{}_pill", tag), w, h, &mut app);
 

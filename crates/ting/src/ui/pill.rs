@@ -14,16 +14,16 @@ pub const PILL_WIDTH: u16 = 64;
 
 /// Compute the pill rect for a corner name inside the full screen.
 pub fn pill_rect(screen: Rect, corner: &str) -> Rect {
-    let w = PILL_WIDTH.min(screen.width);
+    let w = PILL_WIDTH.min(screen.width.saturating_sub(4));
     let h = PILL_HEIGHT.min(screen.height);
-    // One cell of air from the screen edges, like every other panel.
+    // Two cells of air from every screen edge, like every other panel.
     let x = match corner {
         c if c.ends_with("left") => screen.x + 2,
         _ => screen.right().saturating_sub(w + 2),
     };
     let y = match corner {
-        c if c.starts_with("top") => screen.y + 1,
-        _ => screen.bottom().saturating_sub(h + 1),
+        c if c.starts_with("top") => screen.y + 2,
+        _ => screen.bottom().saturating_sub(h + 2),
     };
     Rect::new(x, y, w, h)
 }
@@ -33,7 +33,13 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let rect = pill_rect(screen, &app.settings.pill.corner);
     // Erase the previous screen's glyphs outright: a background-only block
     // repaints colours but leaves old characters behind as stale fragments.
+    // The cleared screen then takes the theme background and the pill the
+    // panel background, so the box reads as a panel, not a black hole.
     f.render_widget(Clear, screen);
+    f.render_widget(
+        ratatui::widgets::Block::new().style(Style::new().bg(crate::ui::BG())),
+        screen,
+    );
     f.render_widget(Clear, rect);
     let status = app.audio_status.borrow().clone();
 
@@ -84,15 +90,17 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         Span::styled(tail, Style::new().fg(ACCENT())),
     ]);
 
+    // Spectrum fills edge padding to edge padding: no stray marker dot,
+    // no dead stub at the right end.
     let strip = spectrum_strip(
         &status,
-        rect.width.saturating_sub(6) as usize,
+        rect.width.saturating_sub(4) as usize,
         status.playing,
     );
     let row1 = Line::from(vec![
-        Span::styled(" · ", Style::new().fg(DIM())),
+        Span::styled("  ", Style::new().fg(DIM())),
         Span::styled(strip, Style::new().fg(ACCENT())),
-        Span::styled("   ", Style::new().fg(DIM())),
+        Span::styled("  ", Style::new().fg(DIM())),
     ]);
 
     let hint = if app.pill_expanded {
@@ -109,7 +117,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
     let row2 = Line::from(Span::styled(hint, Style::new().fg(DIM())));
 
     let para = Paragraph::new(vec![row0, row1, Line::from(""), row2, Line::from("")])
-        .style(Style::new().bg(Color::Black));
+        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
     f.render_widget(para, rect);
 }
 

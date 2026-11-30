@@ -228,7 +228,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         flat.push((
             None,
             Line::from(Span::styled(
-                format!(" {group_name}"),
+                format!("   {group_name}"),
                 Style::new()
                     .fg(ACCENT())
                     .add_modifier(Modifier::BOLD)
@@ -249,8 +249,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             };
             let dot_n = value_col.saturating_sub(3 + label_w).max(2);
             let used = 3 + label_w + dot_n + 1 + value.chars().count();
-            // The band stops short of the panel edge, like every rule.
-            let pad = row_w.saturating_sub(used + 2);
+            // The band is inset from both panel edges: three cells of air
+            // on the left so it starts on the header's text column, four
+            // on the right so it never runs to the screen margin.
+            let pad = row_w.saturating_sub(used + 8);
             let style = if sel {
                 Style::new()
                     .fg(Color::Black)
@@ -262,6 +264,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             flat.push((
                 Some(idx),
                 Line::from(vec![
+                    Span::styled("   ", Style::new().bg(crate::ui::BG())),
                     Span::styled(
                         if sel { " ▶ " } else { "   " },
                         Style::new()
@@ -309,7 +312,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     // The hint for the selected row sits directly under the list, next to
     // the scroll position, instead of stranded under the header.
-    let mut hint_text = format!("  {}", selected.hint());
+    let mut hint_text = format!("   {}", selected.hint());
     if start > 0 {
         hint_text.push_str(&format!("   ↑ {start} above"));
     }
@@ -323,7 +326,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            format!("  {}", crate::ui::footer_hint(app)),
+            format!("   {}", crate::ui::footer_hint(app)),
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),

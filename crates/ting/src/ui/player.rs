@@ -93,10 +93,12 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             );
         }
     }
+    // Two cells off the art panel: the header rule must not run into
+    // the art frame's border.
     let side_area = Rect::new(
         left_rows[1].x + 1,
         left_rows[1].y,
-        left_rows[1].width.saturating_sub(1),
+        left_rows[1].width.saturating_sub(2),
         left_rows[1].height,
     );
     draw_sidebar(f, app, side_area);
@@ -251,11 +253,15 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let usable = area_w.saturating_sub(2); // marker columns
                                            // Reserve room for " · just now " before clipping the artist, otherwise
                                            // the highlighted row runs under the art frame and the time disappears.
-    let rel_w = if area_w < 36 { 6 } else { 11 };
+                                           // Narrow sidebars switch to compact labels ("now", "3m") so the
+                                           // time never eats the title column.
+    let compact_rel = area_w < 48;
+    let rel_w = if compact_rel { 7 } else { 11 };
     let budget = usable.saturating_sub(rel_w + 4);
-    // Split the whole budget between title and artist: nothing reserved
-    // here goes unused, so neither column truncates while space sits idle.
-    let title_w = (budget / 2).clamp(10, 34);
+    // Titles carry the screen, artists support: give the title three
+    // fifths of the budget so names stop clipping while artist cells
+    // sit idle, and nothing reserved here goes unused.
+    let title_w = (budget * 3 / 5).clamp(10, 34);
     let sub_w = budget.saturating_sub(title_w).clamp(6, 28);
     // One pass over history builds a lookup for this frame instead of a
     // linear scan per visible row — the difference that keeps 10k-track
@@ -284,11 +290,11 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 .get(t.id.as_str())
                 .map(|at| ting_core::ScrobbleLog::relative(*at));
             let heard = heard.as_deref().map(|rel| {
-                if area_w < 36 {
-                    if rel == "just now" {
-                        "now"
-                    } else {
-                        rel
+                if compact_rel {
+                    match rel.strip_suffix(" ago") {
+                        Some(short) => short,
+                        None if rel == "just now" => "now",
+                        None => rel,
                     }
                 } else {
                     rel
@@ -481,7 +487,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 };
                 let mut lines = vec![
                     Line::from(Span::styled(
-                        format!(" {}", t.title),
+                        format!(" {}", clip(&t.title, w.saturating_sub(1))),
                         Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                     )),
                 ];
@@ -549,28 +555,28 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Style::new().fg(DIM()),
                     )));
                 }
+                // Split into a head block (title + metadata) and a tail
+                // (rule + seek bar). Short panels stack them tight at the
+                // top so the toast clears the seek bar; tall panels pin
+                // the tail to the panel bottom and centre the head in the
+                // space above it, so nothing gaps internally and the
+                // bottom never dies empty.
                 lines.push(seekbar_line(&status, w, app.muted));
-                // Anchor to the top of the panel with one row of air; on
-                // tall panels spread the slack between the title block, the
-                // metadata and the seek bar so the panel doesn't die below
-                // the content.
-                let slack = h.saturating_sub(lines.len());
-                let pad_top = (slack / 2).min(1);
-                let spread = slack.saturating_sub(pad_top);
-                let g = if spread >= 8 { (spread / 2).min(4) } else { 0 };
-                if g > 0 && lines.len() >= 2 {
-                    let rule_pos = lines.len() - 2;
-                    for _ in 0..g {
-                        lines.insert(rule_pos, Line::from(""));
-                    }
-                    let title_pos = 2.min(lines.len());
-                    for _ in 0..g {
-                        lines.insert(title_pos, Line::from(""));
-                    }
+                if h >= 14 {
+                    let tail = 2; // rule + seek bar, already the last two
+                    let head = lines.len() - tail;
+                    let slack = h.saturating_sub(lines.len());
+                    let pad_top = slack / 2;
+                    let mut out: Vec<Line> = (0..pad_top).map(|_| Line::from("")).collect();
+                    out.extend(lines.drain(..head));
+                    out.extend((0..slack - pad_top).map(|_| Line::from("")));
+                    out.extend(lines);
+                    out
+                } else {
+                    let mut out = vec![Line::from("")];
+                    out.extend(lines);
+                    out
                 }
-                let mut centred: Vec<Line> = (0..pad_top).map(|_| Line::from("")).collect();
-                centred.extend(lines);
-                centred
             } else {
                 let w = body_area.width as usize;
                 // A tight, centered welcome: every line centred by its own
@@ -697,23 +703,34 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 // Up-next preview sits above the list glows the next row.
                 let mut rows: Vec<Line> = Vec::new();
                 if let Some(next) = status.queue.first() {
+                    let artist_part = format!(" — {}", next.artist);
+                    // Clip the title with an ellipsis inside the remaining
+                    // budget so the line never hard-truncates mid-word.
+                    let t_budget = (body_area.width as usize)
+                        .saturating_sub(11 + artist_part.chars().count());
                     rows.push(Line::from(vec![
                         Span::styled(
                             "  up next  ",
                             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
                         ),
-                        Span::styled(next.title.clone(), Style::new().fg(Color::Gray)),
-                        Span::styled(format!(" — {}", next.artist), Style::new().fg(DIM())),
+                        Span::styled(clip(&next.title, t_budget), Style::new().fg(Color::Gray)),
+                        Span::styled(artist_part, Style::new().fg(DIM())),
                     ]));
                     rows.push(Line::from(""));
                 }
-                let row_w = body_area.width as usize;
+                // Queue rows hold an extra inset on the right: the
+                // selection band and artist column end before the panel
+                // border instead of running into it.
+                let row_w = body_area.width.saturating_sub(2) as usize;
                 let title_w = 36.min(row_w.saturating_sub(26).max(12));
                 let artist_w = 18.min(row_w.saturating_sub(title_w + 8).max(8));
                 rows.extend(status.queue.iter().enumerate().map(|(i, t)| {
                     let selected = i == sel;
                     let next_up = i == 0;
-                    let queue_title: String = format!("{:<title_w$}", clip(&t.title, title_w));
+                    // Clip one short of the column so a max-length title
+                    // still leaves a gap before the artist column.
+                    let queue_title: String =
+                        format!("{:<title_w$}", clip(&t.title, title_w.saturating_sub(1)));
                     let queue_artist: String = format!("{:<artist_w$}", clip(&t.artist, artist_w));
                     let style = if selected {
                         Style::new()

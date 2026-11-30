@@ -136,9 +136,9 @@ fn frac_near(filled: f64, i: f64) -> bool {
 
 pub fn dotted_rule(width: usize, label: &str) -> Line<'static> {
     let used = label.chars().count() + 2;
-    // Stop a few cells short of the panel edge: a rule that runs to the
-    // margin reads as flush against the screen edge.
-    let n = width.saturating_sub(used + 4);
+    // Stop well short of the panel edge: a rule that runs to the margin
+    // reads as flush against the screen edge.
+    let n = width.saturating_sub(used + 7);
     Line::from(vec![
         Span::styled(format!(" {label} "), Style::new().fg(ACCENT())),
         Span::styled("·".repeat(n), Style::new().fg(DIM())),
