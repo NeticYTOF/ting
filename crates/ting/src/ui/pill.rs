@@ -50,36 +50,16 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
             "pick a track and it shows up here".into(),
         ),
     };
-    let controls = if status.playing {
-        "⏸ pause"
-    } else {
-        "▶ play"
-    };
+    let controls = if status.playing { "pause" } else { "play" };
     // Budget the title + artist so the pair never runs into the box edge:
-    // clip with an ellipsis at whatever width is left after the controls.
-    let tail = format!("  {controls} · ⏭ next");
-    let pair_budget =
-        (rect.width as usize).saturating_sub(4 + tail.chars().count() + 1);
+    // clip at a word boundary with an ellipsis at whatever width is left
+    // after the plain-word controls.
+    let tail = format!("  {controls} · next");
+    let pair_budget = (rect.width as usize).saturating_sub(4 + tail.chars().count() + 1);
     let artist_budget = artist.chars().count().min(12).min(pair_budget / 3);
     let title_budget = pair_budget.saturating_sub(artist_budget + 3);
-    let title = if title.chars().count() > title_budget {
-        let keep: String = title
-            .chars()
-            .take(title_budget.saturating_sub(1))
-            .collect();
-        format!("{}…", keep.trim_end())
-    } else {
-        title
-    };
-    let artist = if artist.chars().count() > artist_budget {
-        let keep: String = artist
-            .chars()
-            .take(artist_budget.saturating_sub(1))
-            .collect();
-        format!("{}…", keep.trim_end())
-    } else {
-        artist
-    };
+    let title = crate::ui::player::clip_words(&title, title_budget);
+    let artist = crate::ui::player::clip_words(&artist, artist_budget);
     let row0 = Line::from(vec![
         Span::styled(" ▟▙ ", Style::new().fg(ACCENT())),
         Span::styled(
@@ -110,7 +90,10 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
     };
     let max_hint = rect.width.saturating_sub(2) as usize;
     let hint: String = if hint.chars().count() > max_hint {
-        hint.chars().take(max_hint.saturating_sub(1)).collect::<String>() + "…"
+        hint.chars()
+            .take(max_hint.saturating_sub(1))
+            .collect::<String>()
+            + "…"
     } else {
         hint.to_string()
     };

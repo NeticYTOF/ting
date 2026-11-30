@@ -460,7 +460,7 @@ fn clip(s: &str, max: usize) -> String {
 
 /// Ellipsis at a word boundary: a clipped sentence reads as clipped,
 /// never sawn off in the middle of a word.
-fn clip_words(s: &str, max: usize) -> String {
+pub(crate) fn clip_words(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
     }

@@ -294,12 +294,55 @@ async fn pill_fits_while_playing() {
         let rows = vec_for(w, h, &mut app).await;
         assert_fits(&rows, w, "pill at {w}x{h}");
         let joined = rows.join("\n");
-        // The pill's compact identity:  title and a pause/play marker.
+        // The pill's compact identity: title plus plain-word controls.
+        // Medium-glyph controls show as tofu boxes in common fonts, so
+        // the words themselves name the actions here.
         assert!(
             joined.contains("Midnight Station"),
             "pill shows the title at {w}x{h}"
         );
+        assert!(
+            joined.contains("pause · next"),
+            "pill controls are plain words at {w}x{h}: {joined:?}"
+        );
+        assert!(
+            !joined.contains('⏸') && !joined.contains('⏭'),
+            "no tofu control glyphs at {w}x{h}"
+        );
     }
+}
+
+#[tokio::test]
+async fn pill_clips_titles_on_word_boundaries() {
+    // A clipped title never ends mid-word: the ellipsis lands after a
+    // whole word, so what remains still reads as a title.
+    let mut app = test_app();
+    app.pill_mode = true;
+    let mut st = ting::audio::AudioStatus::default();
+    st.now_playing = Some(ting_core::Track::local(std::path::PathBuf::from(
+        "The Extraordinarily Long Named Enigma Of A Song.mp3",
+    )));
+    st.playing = true;
+    app.audio_status = tokio::sync::watch::channel(st).1;
+    let rows = vec_for(80, 24, &mut app).await;
+    let pill_row = rows
+        .iter()
+        .rev()
+        .find(|r| r.contains("pause · next"))
+        .expect("pill row");
+    // Any clipped span must break on a word: the ellipsis never bites
+    // into letters, whichever budget ran out first.
+    let text = pill_row.split("  pause · next").next().unwrap_or_default();
+    let clipped_spans: Vec<&str> = text.split("—").filter(|s| s.contains('…')).collect();
+    assert!(
+        clipped_spans.iter().all(|s| {
+            let bare = s.trim().trim_end_matches('…').trim_end();
+            // Word-true clips end on a whole word: the character before
+            // the ellipsis is a real letter or digit, never a bitten word.
+            bare.chars().last().is_none_or(char::is_alphanumeric)
+        }),
+        "a span was clipped mid-word in {pill_row:?}"
+    );
 }
 
 #[tokio::test]
