@@ -433,12 +433,40 @@ pub fn spawn_album_palette(app: &App, track: &ting_core::Track) {
                     }
                 }
                 if let (Some(accent), Some(bg)) = (accent, bg) {
-                    let lum = (accent.0 as u16 + accent.1 as u16 + accent.2 as u16) / 3;
-                    let gray = (lum * 40 / 100).min(255) as u8;
+                    // Dim stays readable on any cover palette: start
+                    // from the accent and lift toward white until it
+                    // clears a 3:1 contrast ratio against the derived
+                    // bg, instead of a fixed 40% of the accent's
+                    // luminance which sinks into warm-dark covers.
+                    let lum = |c: (u8, u8, u8)| -> f32 {
+                        let f = |v: u8| {
+                            let s = v as f32 / 255.0;
+                            if s <= 0.039_28 {
+                                s / 12.92
+                            } else {
+                                ((s + 0.055) / 1.055).powf(2.4)
+                            }
+                        };
+                        0.2126 * f(c.0) + 0.7152 * f(c.1) + 0.0722 * f(c.2)
+                    };
+                    let ratio = |a: (u8, u8, u8), b: (u8, u8, u8)| -> f32 {
+                        let (la, lb) = (lum(a), lum(b));
+                        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+                    };
+                    let mix = |c: (u8, u8, u8), t: f32| -> (u8, u8, u8) {
+                        let m = |x: u8| (x as f32 + (255.0 - x as f32) * t).round() as u8;
+                        (m(c.0), m(c.1), m(c.2))
+                    };
+                    let mut dim = mix(accent, 0.35);
+                    let mut t = 0.35f32;
+                    while ratio(dim, bg) < 3.0 && t < 0.95 {
+                        t += 0.05;
+                        dim = mix(accent, t);
+                    }
                     crate::ui::set_album_palette(ting_core::Theme {
                         name: "album",
                         accent,
-                        dim: (gray, gray, gray),
+                        dim,
                         bg,
                     });
                 }

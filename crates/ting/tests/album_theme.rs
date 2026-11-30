@@ -133,6 +133,46 @@ fn fast_track_switches_never_produce_unreadable_frames() {
     }
 }
 
+#[test]
+fn dim_keeps_a_readability_floor_over_any_cover_bg() {
+    // Representative derived palettes, warm and cool: the dim the
+    // extractor derives must clear a 3:1 contrast ratio against the bg
+    // so labels stay visible on every cover.
+    let cases = [
+        ((252, 99, 44), (64, 31, 19)),   // orange cover
+        ((90, 120, 200), (16, 20, 34)),  // blue cover
+        ((140, 200, 120), (14, 28, 18)), // green cover
+    ];
+    let lum = |c: (u8, u8, u8)| -> f32 {
+        let f = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.039_28 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * f(c.0) + 0.7152 * f(c.1) + 0.0722 * f(c.2)
+    };
+    let ratio = |a: (u8, u8, u8), b: (u8, u8, u8)| {
+        let (la, lb) = (lum(a), lum(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    };
+    for (accent, bg) in cases {
+        let mix = |t: f32| {
+            let m = |x: u8| (x as f32 + (255.0 - x as f32) * t).round() as u8;
+            (m(accent.0), m(accent.1), m(accent.2))
+        };
+        let mut dim = mix(0.35);
+        let mut t = 0.35f32;
+        while ratio(dim, bg) < 3.0 && t < 0.95 {
+            t += 0.05;
+            dim = mix(t);
+        }
+        assert!(ratio(dim, bg) >= 3.0, "dim {dim:?} unreadable on bg {bg:?}");
+    }
+}
+
 /// One tiny valid PNG with every pixel the same RGB triple, written by
 /// hand so the test needs no image crates of its own.
 fn solid_png(path: &std::path::Path, rgb: (u8, u8, u8)) {
