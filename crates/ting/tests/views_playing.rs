@@ -1235,6 +1235,40 @@ async fn long_fetch_error_toast_stays_whole() {
 }
 
 #[tokio::test]
+async fn splash_page_centres_vertically_at_tall_sizes() {
+    // The whole splash reads centred: the branding group's middle sits
+    // near the frame's middle, and the nav pills stay pinned to the
+    // bottom chrome so no wide dead band grows between them and beyond.
+    for (w, h) in [(140u16, 40u16), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Splash;
+        let rows = vec_for(w, h, &mut app).await;
+        let content: Vec<usize> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.contains('█') || r.contains("Some \"ting\"") || r.contains("syyhh"))
+            .map(|(i, _)| i)
+            .collect();
+        let first = *content.first().expect("wordmark rows");
+        let last = *content.last().expect("wordmark rows");
+        let middle = (first + last) / 2;
+        assert!(
+            (middle as i32 - (h as i32 - 6) / 2).abs() <= 4,
+            "{w}x{h} splash block off-centre: middle {middle} of {}",
+            h / 2
+        );
+        let nav = rows
+            .iter()
+            .position(|r| r.contains("[PLAYER]"))
+            .expect("nav");
+        assert!(
+            nav as i32 >= h as i32 - 8,
+            "{w}x{h} nav floats mid-frame: {nav} of {h}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn gradient_player_and_footer_fit_at_standard_widths() {
     assert!(
         ting_core::Settings::default().viz_gradient,
