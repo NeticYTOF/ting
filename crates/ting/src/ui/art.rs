@@ -380,23 +380,49 @@ pub(crate) fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows
     });
 }
 
-/// Ask the art CLI for the album theme's palette and ease toward it when
-/// the album theme is active. No-op for every other theme. Runs once per
-/// track: keyed on the track id, not on an art-panel refresh, so a cover
-/// that was already drawn still gets its palette read.
+/// Millis since the epoch right now, for retry cooldown bookkeeping.
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Last failed palette attempt; retries back off two seconds so a
+/// broken art tool cannot spawn a process every frame.
+static PALETTE_COOLDOWN_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const PALETTE_COOLDOWN: u64 = 2_000;
+
+fn note_failed_palette_attempt() {
+    PALETTE_COOLDOWN_MS.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn spawn_album_palette(app: &App, track: &ting_core::Track) {
+    let last = PALETTE_COOLDOWN_MS.load(std::sync::atomic::Ordering::Relaxed);
+    if last != 0 && now_ms().saturating_sub(last) < PALETTE_COOLDOWN {
+        return;
+    }
     if !crate::ui::album_theme_on() {
         return;
     }
-    if crate::ui::ALBUM_PALETTE_TRACK.read().as_deref() == Some(track.id.as_str()) {
+    let in_flight = crate::ui::ALBUM_PALETTE_TRACK.read().clone();
+    if in_flight.as_deref() == Some(track.id.as_str()) {
         return;
     }
+    // Show an in-flight marker while the CLI runs; it is only armed as
+    // the REAL key after a palette arrives, and cleared on failure, so
+    // a failed or timed-out call can be retried next frame instead of
+    // locking the track out of its palette forever.
     *crate::ui::ALBUM_PALETTE_TRACK.write() = Some(track.id.clone());
+    let track_id = track.id.clone();
     let Some(path) = track
         .art_path
         .clone()
         .or_else(|| track.path.as_ref().map(|p| p.to_string_lossy().to_string()))
     else {
+        // No art and no file to read: nothing to derive from, clear the
+        // marker so a fresh attempt is possible if art appears.
+        *crate::ui::ALBUM_PALETTE_TRACK.write() = None;
         return;
     };
     let cli = resolve_art_cli(app);
@@ -407,6 +433,18 @@ pub fn spawn_album_palette(app: &App, track: &ting_core::Track) {
             .arg(&path)
             .output()
             .await;
+        let ok = matches!(&out, Ok(o) if o.status.success());
+        if !ok {
+            // Failed or timed-out call: clear the in-flight marker so
+            // the next frame retries after the cooldown instead of
+            // staying locked out; the gate arms for real only once a
+            // palette lands.
+            if crate::ui::ALBUM_PALETTE_TRACK.read().as_deref() == Some(track_id.as_str()) {
+                *crate::ui::ALBUM_PALETTE_TRACK.write() = None;
+            }
+            note_failed_palette_attempt();
+            return;
+        }
         if let Ok(o) = out {
             if o.status.success() {
                 let text = String::from_utf8_lossy(&o.stdout);
