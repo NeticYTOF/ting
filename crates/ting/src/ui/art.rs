@@ -135,8 +135,13 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         .take(inner.height as usize)
         .map(|l| ansi_line(l))
         .collect();
-    let para = Paragraph::new(art).style(Style::new().bg(crate::ui::BG()));
-    f.render_widget(para, inner);
+    let pad_rows = inner.height.saturating_sub(art.len() as u16) / 2;
+    let art_area = Rect::new(inner.x, inner.y + pad_rows, inner.width, inner.height - pad_rows);
+    f.render_widget(Block::new().style(Style::new().bg(crate::ui::BG())), inner);
+    let para = Paragraph::new(art)
+        .alignment(Alignment::Center)
+        .style(Style::new().bg(crate::ui::BG()));
+    f.render_widget(para, art_area);
 }
 
 /// Convert the art CLI's SGR sequence stream into styled spans.

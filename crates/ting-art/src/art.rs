@@ -14,38 +14,37 @@ pub fn render_path(path: &str, cols: u16, rows: u16) -> Result<Vec<String>, Stri
     let img = load_image(path)?;
     let cols = cols.max(2) as u32;
     let rows = rows.max(2) as u32;
-    let resized = img.resize_exact(cols, rows * 2, FilterType::CatmullRom);
+    // Fit inside the cell grid without stretching. A cell is about twice as
+    // tall as wide, so the grid is cols x (rows * 2) square-ish pixels.
+    let (iw, ih) = (img.width().max(1) as f64, img.height().max(1) as f64);
+    let scale = (cols as f64 / iw).min((rows * 2) as f64 / ih);
+    let fw = ((iw * scale).round() as u32).clamp(1, cols);
+    let mut fh = ((ih * scale).round() as u32).clamp(2, rows * 2);
+    fh &= !1; // whole cells only
+    let fh = fh.max(2);
+    let resized = img.resize_exact(fw, fh, FilterType::Lanczos3);
     let rgba = resized.to_rgba8();
     let (w, h) = rgba.dimensions();
+    let pad = ((cols - w) / 2) as usize;
 
-    let mut lines = Vec::with_capacity(rows as usize);
-    for cy in 0..rows {
-        let y0 = (cy * 2).min(h.saturating_sub(1));
-        let y1 = (cy * 2 + 1).min(h - 1);
-        let mut line = String::with_capacity(w as usize * 24);
+    let mut lines = Vec::with_capacity((h / 2) as usize);
+    for cy in 0..(h / 2) {
+        let y0 = cy * 2;
+        let y1 = cy * 2 + 1;
+        let mut line = String::with_capacity(w as usize * 24 + pad);
+        line.push_str(&" ".repeat(pad));
         for x in 0..w {
             let top = rgba.get_pixel(x, y0);
             let bot = rgba.get_pixel(x, y1);
-            let tr = contrast(top[0]);
-            let tg = contrast(top[1]);
-            let tb = contrast(top[2]);
-            let br = contrast(bot[0]);
-            let bg = contrast(bot[1]);
-            let bb = contrast(bot[2]);
             line.push_str(&format!(
-                "\x1b[38;2;{tr};{tg};{tb};48;2;{br};{bg};{bb}m\u{2580}"
+                "\x1b[38;2;{};{};{};48;2;{};{};{}m\u{2580}",
+                top[0], top[1], top[2], bot[0], bot[1], bot[2]
             ));
         }
         line.push_str("\x1b[0m");
         lines.push(line);
     }
     Ok(lines)
-}
-
-/// Slight punch so dark covers still read on dark themes.
-fn contrast(v: u8) -> u8 {
-    let f = (v as f32 / 255.0).powf(0.85);
-    (f * 255.0).round() as u8
 }
 
 /// Dominant-color palette for the album theme: the most vibrant color
@@ -217,5 +216,31 @@ mod palette_tests {
         let (accent, bg) = palette_from_pixels(&pixels(&[(60, 60, 60), (128, 128, 128), (200, 200, 200)]));
         assert!(ratio(accent, bg) >= 4.5, "grayscale contrast {:.2}", ratio(accent, bg));
         assert!(u32::from(accent.0) + u32::from(accent.1) + u32::from(accent.2) > 200, "neutral accent visible: {accent:?}");
+    }
+
+    fn visible_cells(line: &str) -> usize {
+        line.matches('\u{2580}').count()
+    }
+
+    #[test]
+    fn wide_cover_is_fitted_not_stretched() {
+        let dir = std::env::temp_dir().join("ting-art-fit-test");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("wide.png");
+        image::RgbaImage::from_pixel(200, 100, image::Rgba([200, 40, 40, 255]))
+            .save(&path)
+            .unwrap();
+        // 2:1 picture in a 40x20 cell grid (40x40 pixels): width 40 -> 20 px tall -> 10 rows.
+        let lines = render_path(path.to_str().unwrap(), 40, 20).unwrap();
+        assert_eq!(lines.len(), 10);
+        assert!(lines.iter().all(|l| visible_cells(l) == 40));
+        // Square cover keeps the full square.
+        let sq = dir.join("sq.png");
+        image::RgbaImage::from_pixel(64, 64, image::Rgba([40, 40, 200, 255]))
+            .save(&sq)
+            .unwrap();
+        let lines = render_path(sq.to_str().unwrap(), 40, 20).unwrap();
+        assert_eq!(lines.len(), 20);
+        assert!(lines.iter().all(|l| visible_cells(l) == 40));
     }
 }

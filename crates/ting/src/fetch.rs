@@ -91,7 +91,7 @@ async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEven
         }
         _ => {}
     }
-    cmd.arg(&url).current_dir(&dir);
+    cmd.arg("-o").arg(&dir).arg(&url).current_dir(&dir);
 
     match cmd.output().await {
         Ok(out) if out.status.success() => {
