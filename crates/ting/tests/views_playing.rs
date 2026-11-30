@@ -649,8 +649,9 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             );
         }
         let buf = styled_buf(w, h, &mut app);
-        // Right-side text keeps its air: at least one blank cell separates
-        // the meta text from the cover frame's border column.
+        // Right-side text keeps its air twice over: at least one blank
+        // cell inside the highlight band past the meta text, and one
+        // more between the band and the cover frame's border.
         let row = &rows[list];
         let meta_end = row.find("unheard").map(|x| x + "unheard".len());
         let frame_x = row.find('│');
@@ -658,6 +659,15 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             assert!(
                 frame_x >= meta_end + 1,
                 "{w}x{h} meta text flush against the frame: frame {frame_x} end {meta_end}"
+            );
+            let acc = ratatui::style::Color::Rgb(122, 162, 247);
+            let band_x = (0..w)
+                .rev()
+                .find(|x| buf[(*x, list as u16)].bg == acc)
+                .expect("band on the selected row");
+            assert!(
+                band_x as usize >= meta_end,
+                "{w}x{h} meta text flush at the band edge: band {band_x} end {meta_end}"
             );
         }
         // The marker lives inside the highlight band: its column carries
