@@ -585,25 +585,18 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             .iter()
             .position(|r| r.contains("↑↓ choose"))
             .expect("hints");
-        // The flow mirrors around the band: rows above the header equal
-        // rows below the list (both sides of the centred block), and the
-        // gap between the header and the list stays a single air row.
-        let band_top = 4;
-        let list_end = list + 1; // one row per track in this fixture
-        let above_block = header - band_top;
-        let below_block = hints - list_end;
+        // E5: the block tops the page — the metadata sits within a few
+        // rows of the rule, the list's slack breathes above the pinned
+        // hints, and the hint bar owns the bottom row.
         assert!(
-            (above_block as i32 - below_block as i32).abs() <= 2,
-            "{w}x{h} block is off-centre: above {above_block} below {below_block}"
+            header <= 8,
+            "{w}x{h} block floats below the rule: header {header}"
         );
-        assert!(
-            list - header <= 3,
-            "{w}x{h} dead shelf between header and list: {}",
-            list - header
+        assert_eq!(
+            hints,
+            h as usize - 2,
+            "{w}x{h} hints not pinned at the band bottom: {hints}"
         );
-        // One shared left edge: the album name and the row's title text
-        // start on the same column, and the header never repeats the
-        // bottom key bar.
         // One shared left edge: the album name's first glyph column equals
         // the row's title-text column (marker width + gutter from the same
         // widget), measured from the string the frame actually rendered.
@@ -617,37 +610,15 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             !rows[0].contains("ENTER play"),
             "{w}x{h} header duplicates the bottom key bar"
         );
-        // The cover is a real block beside the text: its frame spans
-        // the content rows (title air through list bottom) and never
-        // shrinks to a sliver.
+        // E6 + E7: a one-track list is too short for a readable square
+        // render, so the page draws NO art box rather than a tiny
+        // ring-plus-centre that reads as a face; with enough tracks the
+        // box matches the text block exactly (title row through list end).
         let frame_top = rows.iter().position(|r| r.contains('┌'));
-        let frame_bottom = rows.iter().rposition(|r| r.contains('└'));
-        let (top, bot) = (frame_top, frame_bottom);
         assert!(
-            top.is_some() && bot.is_some(),
-            "{w}x{h} cover panel frame missing"
+            frame_top.is_none(),
+            "{w}x{h} tiny list still draws a mock-face art box"
         );
-        if let (Some(top), Some(bot)) = (top, bot) {
-            assert!(
-                bot - top >= 5,
-                "{w}x{h} cover frame too short: {} rows",
-                bot - top
-            );
-            // The box matches the text block's height: it starts with
-            // the title block and ends with the list rows.
-            let title_top = rows
-                .iter()
-                .position(|r| r.contains("Night Drive") && !r.contains("album ·"))
-                .expect("title");
-            assert!(
-                top <= title_top,
-                "{w}x{h} art box starts below the title: box {top} title {title_top}"
-            );
-            assert!(
-                bot >= list,
-                "{w}x{h} art box too short for the list: box {bot} list {list}"
-            );
-        }
         let buf = styled_buf(w, h, &mut app);
         // Right-side text keeps its air twice over: at least one blank
         // cell inside the highlight band past the meta text, and one

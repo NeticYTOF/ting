@@ -68,9 +68,10 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     .split(rows[2]);
     let list_area = cols[0];
 
-    // The title block is three rows: air, name, metadata. The list rides
-    // directly under it, and the whole flow centres in its column so the
-    // page neither packs at the top nor floats mid-band.
+    // The block tops the page under the rule (E5): leading air, name,
+    // metadata, one gap, then the list. The bottom key bar is pinned by
+    // the layout, so the slack lives between the list and the hints
+    // instead of floating the block mid-band.
     let head_block = 3;
     let list_rows_needed = if app.detail_tracks.is_empty() {
         3 // the empty note: air, message, way out
@@ -78,15 +79,15 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         app.detail_tracks.len().max(1) as u16
     };
     let flow_h = head_block + 1 + list_rows_needed;
-    let slack = list_area.height.saturating_sub(flow_h);
     let flow = Layout::vertical([
-        Constraint::Length(slack / 2),
+        Constraint::Length(0), // top-aligned: no float above the block
         Constraint::Length(head_block),
         Constraint::Length(1),
         Constraint::Length(list_rows_needed),
-        Constraint::Length(slack - slack / 2),
+        Constraint::Min(0), // remaining space breathes above the hints
     ])
     .split(list_area);
+    let _ = flow_h;
 
     motif::header(f, rows[0], app.pill_index, &format!("{label} · {focus}"));
     // The bottom key bar owns the page's keys (A5): the header carries
@@ -117,21 +118,24 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         Rect::new(rows[2].x, flow[1].y, rows[2].width, head_block),
     );
 
-    // Cover art for the page: the exact renderer the Now Playing panel
-    // uses, in its own framed box, so the album page shows the same
-    // recognisable cover — same aspect, same centring, same hint while
-    // the first render is in flight. The box spans only the content
-    // rows (title through list end), so it sits beside the text block
-    // at a matching height instead of towering over a page-height gap.
+    // Cover art: the exact renderer the Now Playing panel uses. The box
+    // matches the text block EXACTLY — the title's first row through
+    // the list's last row. A box too short to host a readable render
+    // (inner width under 16 cells) is skipped outright so a tiny
+    // ring-plus-centre never reads as a face.
     if app.settings.show_art && !app.detail_tracks.is_empty() {
-        let top = flow[1].y.saturating_sub(1);
+        let title_y = flow[1].y + 1; // skip the block's lead air row
         let bottom = flow[3].bottom().min(rows[2].bottom());
-        let art_area = Rect::new(cols[2].x, top, cols[2].width, bottom.saturating_sub(top));
-        if art_area.height >= 6 {
+        let h = bottom.saturating_sub(title_y);
+        // A matched-height box must still host a SQUARE readable
+        // render: the CLI builds square art from rows*2 pixels, so
+        // shorter than 10 box rows means an under-16-wide face-like
+        // cluster — skip the box rather than draw a mock face.
+        if h >= 10 {
+            let art_area = Rect::new(cols[2].x, title_y, cols[2].width, h);
             crate::ui::art::draw_art(f, app, art_area);
         }
     }
-
     // The selectable list: one left edge, titles in a wide column, the
     // duration and plays right-aligned in a fixed meta column, and the
     // selection band running the full row width.
