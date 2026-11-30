@@ -567,11 +567,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     clip(&t.title, w),
                     Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                 ))];
-                let mut has_flourish = false;
+                let mut _has_flourish = false;
                 if h >= 14 {
                     if let Some(fl) = flourish_line(t.id.as_str(), w) {
                         lines.push(fl);
-                        has_flourish = true;
+                        _has_flourish = true;
                     }
                 }
                 if h >= 5 {
@@ -636,70 +636,23 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Style::new().fg(if status.audible { Color::Gray } else { DIM() }),
                     ));
                 }
-                // The progress cluster is air + seek bar + air: the seek bar
-                // never touches the info block above or the spectrum strip
-                // below, and no dotted rule is needed to separate them.
-                if h >= 14 {
-                    // Spread the head across the band above the cluster:
-                    // the gaps above the title and between the metadata
-                    // lines share the slack evenly, so the block reads as
-                    // distributed instead of floating over a dead band.
-                    let band = h - 3; // air, seek bar, air
-                    let head = lines.len();
-                    let first_seg = if has_flourish { 2 } else { 1 }; // title + flourish move together
-                    let nseg = head - first_seg + 1;
-                    let slack = band.saturating_sub(head);
-                    let base = slack / nseg;
-                    let extra = slack % nseg;
-                    let mut out: Vec<Line> = Vec::with_capacity(h);
-                    let push_gap = |out: &mut Vec<Line>, i: usize| {
-                        for _ in 0..base + usize::from(i < extra) {
-                            out.push(Line::from(""));
-                        }
-                    };
-                    push_gap(&mut out, 0);
-                    let mut idx = 0usize;
-                    let mut seg = 0usize;
-                    while idx < head {
-                        let take = if idx == 0 { first_seg } else { 1 };
-                        out.extend(lines.drain(..take));
-                        idx += take;
-                        seg += 1;
-                        if idx < head {
-                            push_gap(&mut out, seg);
-                        }
-                    }
-                    out.push(Line::from(""));
-                    seek_idx = Some(out.len());
-                    out.push(seekbar_line(&status, w, app.muted));
-                    out.push(Line::from(""));
-                    out
-                } else {
-                    // Short panels stack tight at the top, still with air
-                    // around the seek bar; when rows run out the lead blank
-                    // goes first, then the mid one — the seek bar and its
-                    // trailing blank outlive everything else.
-                    let mut out = vec![Line::from("")];
-                    out.extend(lines);
-                    out.push(Line::from(""));
-                    let mut seek_at = out.len();
-                    out.push(seekbar_line(&status, w, app.muted));
-                    out.push(Line::from(""));
-                    while out.len() > h {
-                        if out.first().is_some_and(|l| l.to_string().is_empty()) {
-                            out.remove(0);
-                            if seek_at > 0 {
-                                seek_at -= 1;
-                            }
-                        } else if out.len() >= 3 && out[out.len() - 3].to_string().is_empty() {
-                            out.remove(out.len() - 3);
-                        } else {
-                            break;
-                        }
-                    }
-                    seek_idx = Some(seek_at);
-                    out
+                // One compact style at every size (F1): the info block
+                // stacks tight like the small panel, and the spare rows
+                // fall between the block and the progress cluster, which
+                // separates it from the SPECTRUM strip with real air.
+                let mut out = vec![Line::from("")];
+                out.extend(lines);
+                out.push(Line::from(""));
+                let mut seek_at = out.len();
+                out.push(seekbar_line(&status, w, app.muted));
+                out.push(Line::from(""));
+                while out.len() < h {
+                    // Grow the gap above the seek bar first, then top air.
+                    out.insert(seek_at, Line::from(""));
+                    seek_at += 1;
                 }
+                seek_idx = Some(seek_at);
+                out
             } else {
                 let w = body_area.width as usize;
                 // A tight, centered welcome: every line centred by its own

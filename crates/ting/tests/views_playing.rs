@@ -2801,3 +2801,58 @@ async fn toast_uses_one_alignment_at_every_size() {
         );
     }
 }
+
+#[tokio::test]
+async fn info_block_stays_compact_at_every_size() {
+    // One style everywhere (F1): the metadata rows sit tight under the
+    // title — no spread-out spacing on tall panels — and the spare rows
+    // go to the gap above the seek bar, which itself keeps air below it
+    // before the SPECTRUM strip.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        let rows = vec_for(w, h, &mut app).await;
+        let title = rows
+            .iter()
+            .rposition(|r| r.contains("Midnight Station"))
+            .expect("title row");
+        let artist = rows
+            .iter()
+            .position(|r| r.trim_start().starts_with("artist"))
+            .expect("artist row");
+        let album = rows
+            .iter()
+            .position(|r| r.trim_start().starts_with("album"))
+            .expect("album row");
+        let sound = rows
+            .iter()
+            .position(|r| r.trim_start().starts_with("sound"))
+            .expect("sound row");
+        // Tight stack: each label follows the previous one immediately,
+        // allowing only the title's flourish underline in between.
+        assert_eq!(
+            album - artist,
+            1,
+            "{w}x{h} metadata spread: album {album} artist {artist}"
+        );
+        assert!(
+            sound - album <= 2,
+            "{w}x{h} metadata spread: sound {sound} album {album}"
+        );
+        assert!(
+            artist - title <= 2,
+            "{w}x{h} title block spread: artist {artist} title {title}"
+        );
+        // The leftover rows feed the pre-progress gap, never a piggy
+        // strip: the seek bar keeps at least one air row above SPECTRUM.
+        let seek = rows.iter().position(|r| r.contains("0:45")).expect("seek");
+        let spectrum = rows
+            .iter()
+            .position(|r| r.contains("SPECTRUM"))
+            .expect("spectrum");
+        assert!(
+            spectrum > seek + 1,
+            "{w}x{h} seek sits on the spectrum: {seek} {spectrum}"
+        );
+    }
+}
