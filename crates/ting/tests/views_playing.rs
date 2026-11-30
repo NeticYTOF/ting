@@ -1151,6 +1151,11 @@ async fn player_sidebar_and_art_fit_all_sizes() {
                 artist: app.library.read().tracks[0].artist.clone(),
                 track_id: id,
             });
+        // The last-heard tag follows live status: the playing track wears
+        // it even before its scrobble lands.
+        let mut st = ting::audio::AudioStatus::default();
+        st.now_playing = Some(app.library.read().tracks[0].clone());
+        ting::audio::on_status(&mut app, st);
         let rows = vec_for(w, h, &mut app).await;
         let joined = rows.join("\n");
         let left = if w < 110 { w * 44 / 100 } else { w * 34 / 100 };

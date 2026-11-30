@@ -100,8 +100,10 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         app.art_cols = want_cols;
         app.art_rows = want_rows;
         spawn_refresh(app, &track, want_cols, want_rows);
-        spawn_album_palette(app, &track);
     }
+    // The palette answer must not wait on an art redraw: switching to the
+    // album theme mid-song has to pick up the cover already on screen.
+    spawn_album_palette(app, &track);
 
     let lines = app.art_state.lines.read().clone();
     // While the first render for this track is in flight, show a hint.
@@ -352,11 +354,17 @@ pub(crate) fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows
 }
 
 /// Ask the art CLI for the album theme's palette and ease toward it when
-/// the album theme is active. No-op for every other theme.
-fn spawn_album_palette(_app: &App, track: &ting_core::Track) {
+/// the album theme is active. No-op for every other theme. Runs once per
+/// track: keyed on the track id, not on an art-panel refresh, so a cover
+/// that was already drawn still gets its palette read.
+fn spawn_album_palette(app: &App, track: &ting_core::Track) {
     if !crate::ui::album_theme_on() {
         return;
     }
+    if crate::ui::ALBUM_PALETTE_TRACK.read().as_deref() == Some(track.id.as_str()) {
+        return;
+    }
+    *crate::ui::ALBUM_PALETTE_TRACK.write() = Some(track.id.clone());
     let Some(path) = track
         .art_path
         .clone()
@@ -364,8 +372,12 @@ fn spawn_album_palette(_app: &App, track: &ting_core::Track) {
     else {
         return;
     };
+    let cli = app
+        .settings
+        .art_cli
+        .clone()
+        .unwrap_or_else(|| std::path::PathBuf::from("ting-art"));
     tokio::spawn(async move {
-        let cli = std::path::PathBuf::from("ting-art");
         let out = tokio::process::Command::new(cli)
             .arg("--palette")
             .arg("--path")

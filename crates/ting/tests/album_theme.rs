@@ -44,10 +44,17 @@ fn fallback_helper_enables_album_without_a_track() {
         Color::Rgb(_, _, _) => {}
         other => panic!("accent must be a concrete rgb color: {other:?}"),
     }
-    // Leaving album mode restores a named preset.
+    *ting::ui::ALBUM_PALETTE_TRACK.write() = Some("track-a".into());
+    // Leaving album mode restores a named preset and re-arms the palette
+    // gate so the same cover can derive its colours again.
     let back = ting::ui::disable_album_theme();
     assert_eq!(back, "midnight");
     assert!(!ting::ui::album_theme_on());
+    assert!(
+        ting::ui::ALBUM_PALETTE_TRACK.read().is_none(),
+        "gate cleared"
+    );
+
     ting::ui::apply_theme(back);
 }
 

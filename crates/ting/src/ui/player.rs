@@ -292,19 +292,25 @@ fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 Style::new().fg(Color::Gray)
             };
             let title = clip(&t.title, title_w);
-            let heard = heard_at
-                .get(t.id.as_str())
-                .map(|at| ting_core::ScrobbleLog::relative(*at));
-            // Only the track playing right now may say "just now": after a
-            // skip the previous track's scrobble is seconds old too, and two
-            // "now" rows read as a lie. Others floor at a minute.
-            let heard = heard.map(|rel| {
-                if rel == "just now" && playing_id.as_deref() != Some(t.id.as_str()) {
-                    "1m ago".to_string()
-                } else {
-                    rel
-                }
-            });
+            // The tag comes from live status, not history: the track
+            // playing right now always wears it (a fresh skip has no
+            // scrobble yet), and only it may say "just now" — a track
+            // heard seconds ago floors at a minute so two rows never
+            // both read as now.
+            let heard = if playing_id.as_deref() == Some(t.id.as_str()) {
+                Some("just now".to_string())
+            } else {
+                heard_at
+                    .get(t.id.as_str())
+                    .map(|at| ting_core::ScrobbleLog::relative(*at))
+                    .map(|rel| {
+                        if rel == "just now" {
+                            "1m ago".to_string()
+                        } else {
+                            rel
+                        }
+                    })
+            };
             let heard = heard.as_deref().map(|rel| {
                 if compact_rel {
                     match rel.strip_suffix(" ago") {
@@ -401,6 +407,31 @@ fn clip(s: &str, max: usize) -> String {
     format!("{t}…")
 }
 
+/// Ellipsis at a word boundary: a clipped sentence reads as clipped,
+/// never sawn off in the middle of a word.
+fn clip_words(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    for word in s.split_whitespace() {
+        let need = word.chars().count() + usize::from(!out.is_empty());
+        // Reserve one cell for the ellipsis itself.
+        if out.chars().count() + need + 1 > max {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    if out.is_empty() {
+        let t: String = s.chars().take(max.saturating_sub(1)).collect();
+        return format!("{t}…");
+    }
+    format!("{out}…")
+}
+
 fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
     // Keep this row strictly inside the left column: on narrow terminals a
     // full "RECENT · TRACKS · ARTISTS · ←→ switch" ran into the key hints.
@@ -450,24 +481,37 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         Tab::Queue => 2,
     };
     // Menu-pill styling carries through from the splash: the active tab is
-    // bracketed by soft pill glyphs in the accent, the rest stay dim.
-    let mut spans = vec![Span::raw(" ")];
+    // an accent pill, the rest stay dim. The row starts on the same left
+    // edge as the body below it.
+    let mut spans = Vec::new();
     for (i, title) in titles.iter().enumerate() {
         if i > 0 {
             spans.push(Span::raw("  "));
         }
         if i == tab_idx {
             spans.push(Span::styled(
-                format!("( {title} )"),
-                Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
+                format!("[{title}]"),
+                Style::new()
+                    .fg(Color::Black)
+                    .bg(ACCENT())
+                    .add_modifier(Modifier::BOLD),
             ));
         } else {
-            spans.push(Span::styled(format!("  {title}  "), Style::new().fg(DIM())));
+            spans.push(Span::styled(format!(" {title} "), Style::new().fg(DIM())));
         }
     }
     f.render_widget(
-        Paragraph::new(Line::from(spans)).style(Style::new().bg(crate::ui::BG())),
+        Paragraph::new("").style(Style::new().bg(crate::ui::BG())),
         rows[0],
+    );
+    f.render_widget(
+        Paragraph::new(Line::from(spans)),
+        Rect::new(
+            rows[0].x + 2,
+            rows[0].y,
+            rows[0].width.saturating_sub(2),
+            rows[0].height,
+        ),
     );
     // Remember tab/list positions so mouse clicks and wheel scrolling act
     // on the same regions the user sees.
@@ -492,36 +536,39 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             if let Some(t) = &status.now_playing {
                 let w = body_area.width as usize;
                 let h = body_area.height as usize;
-                // One shared left edge for the title, metadata, rule and
-                // seek bar; the block is vertically centred in the panel
-                // so it never floats against the tabs or the spectrum.
+                // One shared left edge for the title, metadata and the seek
+                // bar; tall panels spread the block across the band so no
+                // dead gap opens up, short panels stack tight at the top.
                 let meta = |label: &str, value: String, value_style: Style| {
                     Line::from(vec![
-                        Span::styled(format!(" {label:<7}"), Style::new().fg(DIM())),
+                        Span::styled(format!("{label:<7}"), Style::new().fg(DIM())),
                         Span::styled(value, value_style),
                     ])
                 };
-                let mut lines = vec![
-                    Line::from(Span::styled(
-                        format!(" {}", clip(&t.title, w.saturating_sub(1))),
-                        Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-                    )),
-                ];
+                let mut lines = vec![Line::from(Span::styled(
+                    clip(&t.title, w),
+                    Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
+                ))];
+                let mut has_flourish = false;
                 if h >= 14 {
                     if let Some(fl) = flourish_line(t.id.as_str(), w) {
                         lines.push(fl);
+                        has_flourish = true;
                     }
                 }
                 if h >= 5 {
-                    lines.push(Line::from(""));
                     lines.push(meta(
                         "artist",
-                        t.artist.clone(),
+                        clip(&t.artist, w.saturating_sub(7)),
                         Style::new().fg(Color::Gray),
                     ));
                 }
                 if h >= 7 {
-                    lines.push(meta("album", t.album.clone(), Style::new().fg(Color::Gray)));
+                    lines.push(meta(
+                        "album",
+                        clip(&t.album, w.saturating_sub(7)),
+                        Style::new().fg(Color::Gray),
+                    ));
                 }
                 if h >= 8 {
                     let st = app.audio_status.borrow().clone();
@@ -542,67 +589,91 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     } else {
                         String::new()
                     };
+                    let tail_txt = format!("{sleep}{speed}");
+                    let eq_text = format!(
+                        "{} · theme {}",
+                        app.settings.eq,
+                        crate::ui::THEME.read().name
+                    );
                     lines.push(Line::from(vec![
-                        Span::styled(format!(" {:<7}", "eq"), Style::new().fg(DIM())),
-                        Span::styled(app.settings.eq.clone(), Style::new().fg(Color::Gray)),
-                        Span::styled(" · theme ", Style::new().fg(DIM())),
+                        Span::styled(format!("{:<7}", "eq"), Style::new().fg(DIM())),
                         Span::styled(
-                            crate::ui::THEME.read().name.to_string(),
+                            clip_words(&eq_text, w.saturating_sub(7 + tail_txt.chars().count())),
                             Style::new().fg(Color::Gray),
                         ),
-                        Span::styled(format!("{sleep}{speed}"), Style::new().fg(ACCENT())),
+                        Span::styled(tail_txt, Style::new().fg(ACCENT())),
                     ]));
                 }
                 if h >= 8 {
                     lines.push(meta(
                         "sound",
-                        if status.audible {
-                            "playing out loud".to_string()
-                        } else {
-                            "no speakers found yet — press d to pick a device".to_string()
-                        },
+                        clip_words(
+                            if status.audible {
+                                "playing out loud"
+                            } else {
+                                "no speakers found yet — press d to pick a device"
+                            },
+                            w.saturating_sub(7),
+                        ),
                         Style::new().fg(if status.audible { Color::Gray } else { DIM() }),
                     ));
                 }
+                // The progress cluster is air + seek bar + air: the seek bar
+                // never touches the info block above or the spectrum strip
+                // below, and no dotted rule is needed to separate them.
                 if h >= 14 {
-                    lines.push(Line::from(""));
-                    lines.push(Line::from(Span::styled(
-                        "·".repeat(w.saturating_sub(1)),
-                        Style::new().fg(DIM()),
-                    )));
-                    // Air between the rule and the seek bar: stacked rules
-                    // and bars read as one stripe.
-                    lines.push(Line::from(""));
-                }
-                // Split into a head block (title + metadata) and a tail
-                // (rule + seek bar + air). Short panels stack them tight at
-                // the top so the toast clears the seek bar; tall panels pin
-                // the tail to the panel bottom and centre the head in the
-                // space above it, so nothing gaps internally and the bottom
-                // never dies empty. The seek bar is never the last row: one
-                // blank row keeps it off the spectrum strip below.
-                lines.push(seekbar_line(&status, w, app.muted));
-                lines.push(Line::from(""));
-                if h >= 14 {
-                    let tail = 4; // rule, gap, seek bar, gap
-                    let head = lines.len() - tail;
-                    let slack = h.saturating_sub(lines.len());
-                    let pad_top = slack / 2;
-                    let mut out: Vec<Line> = (0..pad_top).map(|_| Line::from("")).collect();
-                    out.extend(lines.drain(..head));
-                    out.extend((0..slack - pad_top).map(|_| Line::from("")));
-                    out.extend(lines);
+                    // Spread the head across the band above the cluster:
+                    // the gaps above the title and between the metadata
+                    // lines share the slack evenly, so the block reads as
+                    // distributed instead of floating over a dead band.
+                    let band = h - 3; // air, seek bar, air
+                    let head = lines.len();
+                    let first_seg = if has_flourish { 2 } else { 1 }; // title + flourish move together
+                    let nseg = head - first_seg + 1;
+                    let slack = band.saturating_sub(head);
+                    let base = slack / nseg;
+                    let extra = slack % nseg;
+                    let mut out: Vec<Line> = Vec::with_capacity(h);
+                    let push_gap = |out: &mut Vec<Line>, i: usize| {
+                        for _ in 0..base + usize::from(i < extra) {
+                            out.push(Line::from(""));
+                        }
+                    };
+                    push_gap(&mut out, 0);
+                    let mut idx = 0usize;
+                    let mut seg = 0usize;
+                    while idx < head {
+                        let take = if idx == 0 { first_seg } else { 1 };
+                        out.extend(lines.drain(..take));
+                        idx += take;
+                        seg += 1;
+                        if idx < head {
+                            push_gap(&mut out, seg);
+                        }
+                    }
+                    out.push(Line::from(""));
+                    out.push(seekbar_line(&status, w, app.muted));
+                    out.push(Line::from(""));
                     out
                 } else {
-                    // Lead with a blank row only when it fits: the trailing
-                    // blank matters more (it lifts the seek bar off the
-                    // spectrum strip), so it wins a tie.
-                    let mut out = if lines.len() < h {
-                        vec![Line::from("")]
-                    } else {
-                        Vec::new()
-                    };
+                    // Short panels stack tight at the top, still with air
+                    // around the seek bar; when rows run out the lead blank
+                    // goes first, then the mid one — the seek bar and its
+                    // trailing blank outlive everything else.
+                    let mut out = vec![Line::from("")];
                     out.extend(lines);
+                    out.push(Line::from(""));
+                    out.push(seekbar_line(&status, w, app.muted));
+                    out.push(Line::from(""));
+                    while out.len() > h {
+                        if out.first().is_some_and(|l| l.to_string().is_empty()) {
+                            out.remove(0);
+                        } else if out.len() >= 3 && out[out.len() - 3].to_string().is_empty() {
+                            out.remove(out.len() - 3);
+                        } else {
+                            break;
+                        }
+                    }
                     out
                 }
             } else {
@@ -744,11 +815,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     let artist_part = format!(" — {}", next.artist);
                     // Clip the title with an ellipsis inside the remaining
                     // budget so the line never hard-truncates mid-word.
-                    let t_budget = (body_area.width as usize)
-                        .saturating_sub(11 + artist_part.chars().count());
+                    let t_budget =
+                        (body_area.width as usize).saturating_sub(11 + artist_part.chars().count());
                     rows.push(Line::from(vec![
                         Span::styled(
-                            "  up next  ",
+                            "up next  ",
                             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
                         ),
                         Span::styled(clip(&next.title, t_budget), Style::new().fg(Color::Gray)),
@@ -823,19 +894,14 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 /// Render lyrics with time tags: the current line is highlighted; before the
 /// first tag everything is shown plain. Plain text falls back to as-is.
 fn synced_lyrics(raw: &str, elapsed: f64, budget: usize, width: usize) -> Vec<Line<'static>> {
-    // Text starts after the 3-cell marker; clip with an ellipsis instead of
+    // Text starts after the 2-cell marker; clip with an ellipsis instead of
     // hard-truncating at the panel edge.
-    let text_w = width.saturating_sub(3);
+    let text_w = width.saturating_sub(2);
     let timed = parse_lrc(raw);
     if timed.is_empty() {
         return raw
             .lines()
-            .map(|l| {
-                Line::from(Span::styled(
-                    clip(l, text_w),
-                    Style::new().fg(Color::Gray),
-                ))
-            })
+            .map(|l| Line::from(Span::styled(clip(l, text_w), Style::new().fg(Color::Gray))))
             .collect();
     }
     // Index of the active line: last tag <= elapsed.
@@ -847,7 +913,7 @@ fn synced_lyrics(raw: &str, elapsed: f64, budget: usize, width: usize) -> Vec<Li
     }
     let mut out = Vec::with_capacity(11);
     out.push(Line::from(Span::styled(
-        " ♪ synced lyrics ",
+        "♪ synced lyrics",
         Style::new().fg(DIM()),
     )));
     // Center a short window on the active line so the highlight stays visible.
@@ -860,7 +926,7 @@ fn synced_lyrics(raw: &str, elapsed: f64, budget: usize, width: usize) -> Vec<Li
     let end = (start + window).min(total);
     if start > 0 {
         out.push(Line::from(Span::styled(
-            "   ↑ earlier lines",
+            "  ↑ earlier lines",
             Style::new().fg(DIM()),
         )));
     }
@@ -871,7 +937,7 @@ fn synced_lyrics(raw: &str, elapsed: f64, budget: usize, width: usize) -> Vec<Li
         } else {
             Style::new().fg(Color::Rgb(120, 128, 150))
         };
-        let marker = if is_active { " ▶ " } else { "   " };
+        let marker = if is_active { "▶ " } else { "  " };
         out.push(Line::from(vec![
             Span::styled(marker.to_string(), Style::new().fg(ACCENT())),
             Span::styled(clip(text, text_w), style),
@@ -879,7 +945,7 @@ fn synced_lyrics(raw: &str, elapsed: f64, budget: usize, width: usize) -> Vec<Li
     }
     if end < total {
         out.push(Line::from(Span::styled(
-            "   ↓ more coming up",
+            "  ↓ more coming up",
             Style::new().fg(DIM()),
         )));
     }
@@ -1166,7 +1232,6 @@ fn flourish_line(track_id: &str, width: usize) -> Option<Line<'static>> {
     let _ = alpha; // density conveyed by glyph choice below
     let strong = if age_ms < total_ms / 2 { '▁' } else { '▂' };
     let mut s = String::new();
-    s.extend(std::iter::repeat_n(' ', 3));
     s.extend(std::iter::repeat_n(strong, sweep.max(1)));
     Some(Line::from(Span::styled(s, Style::new().fg(ACCENT()))))
 }

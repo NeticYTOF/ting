@@ -76,9 +76,7 @@ pub fn compact_footer_hint(app: &App) -> Option<&'static str> {
                 crate::app::SidebarSection::TopTracks => {
                     Some("↑↓ browse · ENTER play · G/B filter · ? help")
                 }
-                crate::app::SidebarSection::TopArtists => {
-                    Some("↑↓ browse · ENTER artist · ? help")
-                }
+                crate::app::SidebarSection::TopArtists => Some("↑↓ browse · ENTER artist · ? help"),
                 crate::app::SidebarSection::RecentlyPlayed => {
                     Some("space play/pause · n/b skip · ←→ seek · ? help")
                 }
@@ -103,6 +101,12 @@ pub static THEME: std::sync::LazyLock<parking_lot::RwLock<ting_core::Theme>> =
 /// Album-theme runtime: when set, the effective theme is derived from the
 /// current cover art and eased toward the target on track change.
 pub static ALBUM_THEME: std::sync::LazyLock<parking_lot::RwLock<Option<AlbumThemeState>>> =
+    std::sync::LazyLock::new(|| parking_lot::RwLock::new(None));
+
+/// Track id whose cover palette was last requested, so entering album
+/// mode mid-song still derives colours once for the current cover instead
+/// of waiting for a track change.
+pub static ALBUM_PALETTE_TRACK: std::sync::LazyLock<parking_lot::RwLock<Option<String>>> =
     std::sync::LazyLock::new(|| parking_lot::RwLock::new(None));
 
 #[derive(Clone, Copy)]
@@ -161,9 +165,12 @@ pub fn set_album_palette(target: ting_core::Theme) {
     *ALBUM_THEME.write() = Some(state);
 }
 
-/// Leave album mode; returns the theme name to restore.
+/// Leave album mode; returns the theme name to restore. Clears the
+/// per-track palette key so re-entering album mode for the same cover
+/// derives the palette again instead of keeping the gate shut.
 pub fn disable_album_theme() -> &'static str {
     *ALBUM_THEME.write() = None;
+    *ALBUM_PALETTE_TRACK.write() = None;
     "midnight"
 }
 
@@ -510,9 +517,10 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
     // toast never covers the progress row or the footer hints.
     let lift = match app.view {
         View::Splash => 2,
-        // Player chrome is hints + a spectrum strip: lift past both so the
-        // toast never sits on the visualizer.
-        View::Player => 3 + crate::ui::player::player_art_heights(frame.height).1,
+        // Player chrome is hints + a spectrum strip + the progress cluster
+        // (air, seek bar, air): lift past all of it so the toast never sits
+        // on the seek bar or the visualizer.
+        View::Player => 6 + crate::ui::player::player_art_heights(frame.height).1,
         View::Visualizers => 3,
         View::Streaming => 9,
         View::Settings => 2,
@@ -557,8 +565,12 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
         // In pill mode the toast parks right beside the pill: one row of
         // air between them, same corner, so the message and the pill always
         // read as one unit and the toast never covers the pill's text.
-        let w = (text_w as u16 + 4).max(24).min(f.area().width.saturating_sub(4));
-        let h = (lines.len() as u16 + 2).min(f.area().height.saturating_sub(2)).max(3);
+        let w = (text_w as u16 + 4)
+            .max(24)
+            .min(f.area().width.saturating_sub(4));
+        let h = (lines.len() as u16 + 2)
+            .min(f.area().height.saturating_sub(2))
+            .max(3);
         let screen = f.area();
         let corner = app.settings.pill.corner.as_str();
         let pill = pill::pill_rect(screen, corner);
@@ -583,11 +595,6 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
         toast_rect(f.area(), app, lines.len(), text_w)
     };
     let h = area.height;
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT()))
-        .style(Style::new().bg(Color::Rgb(28, 30, 44)));
     if lines.len() > h.saturating_sub(2) as usize {
         lines.truncate((h - 2) as usize);
         if let Some(last) = lines.last_mut() {
@@ -595,16 +602,26 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
             *last = format!("{trimmed}…");
         }
     }
+    // Chip, not slab: the border cells keep the screen background so no
+    // halo rectangle shows outside the rounded border; only the inside is
+    // filled, with one cell of air between text and border.
+    let block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT()))
+        .style(Style::new().bg(BG()));
+    let inside = block.inner(area);
     let text = Paragraph::new(
         lines
             .into_iter()
             .map(|l| Line::from(Span::styled(l, Style::new().fg(Color::White))))
             .collect::<Vec<_>>(),
     )
-    .block(block)
+    .style(Style::new().bg(Color::Rgb(28, 30, 44)))
     .alignment(ratatui::layout::Alignment::Center);
     f.render_widget(Clear, area);
-    f.render_widget(text, area);
+    f.render_widget(block, area);
+    f.render_widget(text, inside);
 }
 
 fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
