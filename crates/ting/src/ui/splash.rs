@@ -474,18 +474,26 @@ fn draw_progress(f: &mut ratatui::Frame, app: &App, area: Rect) {
 
 pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
+    // The rule, bands, seek bar and hint form one centred block: the free
+    // rows above it equal the free rows below it, never a top-packed
+    // cluster riding over a dead band.
+    let block_h = 14u16; // rule, air, 8 bands, air, bar, air, hint
+    let body_top = 4;
+    let body_h = area.height.saturating_sub(body_top);
+    let gap = body_h.saturating_sub(block_h);
+    let top_gap = gap / 2;
     let rows = Layout::vertical([
-        Constraint::Length(2), // header
-        Constraint::Length(2), // pills
-        Constraint::Min(1),    // top gap
-        Constraint::Length(1), // SPECTRUM rule
-        Constraint::Length(1), // gap
-        Constraint::Length(8), // bands
-        Constraint::Length(1), // gap
-        Constraint::Length(1), // progress wave
-        Constraint::Length(1), // gap
-        Constraint::Length(1), // hint
-        Constraint::Min(1),    // bottom gap
+        Constraint::Length(2),             // header
+        Constraint::Length(2),             // pills
+        Constraint::Length(top_gap),       // centred top gap
+        Constraint::Length(1),             // SPECTRUM rule
+        Constraint::Length(1),             // gap
+        Constraint::Length(8),             // bands
+        Constraint::Length(1),             // gap
+        Constraint::Length(1),             // progress bar
+        Constraint::Length(1),             // gap
+        Constraint::Length(1),             // hint
+        Constraint::Length(gap - top_gap), // bottom gap
     ])
     .split(area);
 
@@ -532,12 +540,7 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     }
     f.render_widget(Paragraph::new(lines), content(rows[5]));
 
-    crate::ui::player::paint_seekbar(
-        f,
-        &status,
-        content(rows[7]),
-        app.muted,
-    );
+    crate::ui::player::paint_seekbar(f, &status, content(rows[7]), app.muted);
 
     // Context-true hint: while a track plays, say what the keys do here.
     let hint = if status.now_playing.is_some() {

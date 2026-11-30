@@ -740,6 +740,32 @@ async fn streaming_has_its_own_frame_at_all_sizes() {
 }
 
 #[tokio::test]
+async fn visualizers_block_sits_dead_centre() {
+    // The SPECTRUM block — rule, bands, seek bar, hint — has as many
+    // free rows above it as below it at every reference size, so the
+    // screen reads balanced instead of top-packed over a dead band.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Visualizers;
+        let rows = vec_for(w, h, &mut app).await;
+        let rule = rows
+            .iter()
+            .position(|r| r.contains("SPECTRUM"))
+            .expect("spectrum rule");
+        let hint = rows
+            .iter()
+            .rposition(|r| r.contains("V style") || r.contains("help"))
+            .expect("hint row");
+        let above = rule - 4; // body starts under the pill row
+        let below = h as usize - 1 - hint;
+        assert_eq!(
+            above, below,
+            "{w}x{h} viz block off-centre: above {above} below {below}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn ctrl_p_clears_overlays_and_opens_palette() {
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
     let mut app = test_app();
