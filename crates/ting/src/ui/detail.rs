@@ -128,8 +128,15 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             cols[2].width.saturating_sub(2),
             rows[2].height.saturating_sub(2),
         );
-        let want_cols = art_area.width.saturating_sub(2);
-        let want_rows = art_area.height.saturating_sub(2);
+        // Request a square: the CLI's cells are twice as tall as they
+        // are wide, so a square cover wants rows = cols / 2, capped by
+        // the box height. The render path crops the CLI's lead-in pad
+        // and centres on the true content, so the cover sits square in
+        // the middle of its panel instead of striped against a side.
+        let want_cols = art_area.width.saturating_sub(2).min(60);
+        let want_rows = (want_cols / 2)
+            .min(art_area.height.saturating_sub(2))
+            .max(2);
         if app.art_track_id.as_deref() != Some(track.id.as_str())
             || app.art_cols != want_cols
             || app.art_rows != want_rows
@@ -140,19 +147,30 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             crate::ui::art::spawn_refresh(app, &track, want_cols, want_rows);
         }
         let lines = app.art_state.lines.read().clone();
-        let art: Vec<Line> = lines
-            .iter()
-            .take(art_area.height as usize)
-            .map(|l| crate::ui::art::ansi_line(l))
-            .collect();
+        let art: Vec<Line> = crate::ui::art::crop_to_content(
+            lines
+                .iter()
+                .take(art_area.height as usize)
+                .map(|l| crate::ui::art::ansi_line(l))
+                .collect(),
+        );
+        let pad_rows = art_area
+            .height
+            .saturating_sub(art.len() as u16)
+            .saturating_sub(2)
+            / 2;
+        let inner = ratatui::layout::Rect::new(
+            art_area.x + 1,
+            art_area.y + 1 + pad_rows,
+            art_area.width.saturating_sub(2),
+            art_area.height.saturating_sub(2).saturating_sub(pad_rows),
+        );
         f.render_widget(
             Paragraph::new(art)
                 .alignment(ratatui::layout::Alignment::Center)
                 .style(Style::new().bg(crate::ui::BG())),
-            art_area,
+            inner,
         );
-        // A frame makes the block read as a cover panel and keeps the
-        // art a recognisable square even while a redraw is in flight.
         let block = ratatui::widgets::Block::new()
             .borders(ratatui::widgets::Borders::ALL)
             .border_type(ratatui::widgets::BorderType::Rounded)

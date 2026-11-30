@@ -159,7 +159,7 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 /// the right. Trailing blanks are already stripped by ansi_line; here we
 /// drop the common lead-in and pad short rows back to one uniform width,
 /// which keeps every row aligned and puts the cover in the true middle.
-fn crop_to_content(lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
+pub(crate) fn crop_to_content(lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
     fn transparent(sp: &Span) -> bool {
         sp.style.bg.is_none() && sp.content.chars().all(|c| c == ' ')
     }
