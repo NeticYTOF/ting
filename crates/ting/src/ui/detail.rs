@@ -26,18 +26,14 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let rows = Layout::vertical([
         Constraint::Length(2), // header
         Constraint::Length(2), // dotted rule
-        Constraint::Length(8), // title block + cover
-        Constraint::Length(1), // gap under the cover
-        Constraint::Min(6),    // track list
+        Constraint::Min(12),   // one middle flow: title block, gap, list
         Constraint::Length(2), // hints
     ])
     .split(area);
 
-    motif::header(f, rows[0], app.pill_index, &format!("{label} · {focus}"));
-    motif::header_right(f, rows[0], "ENTER play · a queue · Esc back");
-    f.render_widget(motif::dotted_rule(rows[1].width as usize, label), rows[1]);
-
     // Gather the tracks for this focus from the library, cached in state.
+    // The list must be known before the band is split so the centring
+    // math sees the real row count, not the empty cache.
     if app.detail_tracks.is_empty() {
         let lib = app.library.read();
         app.detail_tracks = lib
@@ -54,8 +50,37 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             .collect();
         app.detail_tracks.sort_by_key(|t| t.title.to_lowercase());
     }
+
+    // The middle flow — header block, its gap, the list — is centred in
+    // the whole band below the rule so no dead shelf opens between the
+    // header and the rows, nor below them.
+    // The title block is three rows: air, name, metadata. The cover sits
+    // right of it and shares the band, so the flow reserves no extra.
+    let head_block = 3;
+    let list_rows_needed = if app.detail_tracks.is_empty() {
+        3 // the empty note: air, message, way out
+    } else {
+        app.detail_tracks.len().max(1) as u16
+    };
+    let flow_h = head_block + 1 + list_rows_needed;
+    let slack = rows[2].height.saturating_sub(flow_h);
+    let flow = Layout::vertical([
+        Constraint::Length(slack / 2),
+        Constraint::Length(head_block),
+        Constraint::Length(1),
+        Constraint::Length(list_rows_needed),
+        Constraint::Length(slack - slack / 2),
+    ])
+    .split(rows[2]);
+
+    motif::header(f, rows[0], app.pill_index, &format!("{label} · {focus}"));
+    motif::header_right(f, rows[0], "ENTER play · a queue · Esc back");
+    f.render_widget(motif::dotted_rule(rows[1].width as usize, label), rows[1]);
+
     let total = app.detail_tracks.len();
     let total_secs: f64 = app.detail_tracks.iter().map(|t| t.duration_secs).sum();
+    // Vertical balance: the header block and the list share one centred
+    // flow, so no dead shelf opens between or around them.
     let title_block = vec![
         Line::from(""),
         Line::from(Span::styled(
@@ -70,9 +95,10 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             ),
         ]),
     ];
+
     f.render_widget(
         Paragraph::new(title_block).style(Style::new().bg(crate::ui::BG())),
-        rows[2],
+        Rect::new(rows[2].x, flow[1].y, rows[2].width, head_block),
     );
 
     // Cover art for the page, right of the title block, when the album or
@@ -82,9 +108,9 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         let track = app.detail_tracks[sel].clone();
         let art_area = Rect::new(
             rows[2].right().saturating_sub(36),
-            rows[2].y,
+            flow[1].y,
             33.min(rows[2].width),
-            rows[2].height.saturating_sub(1),
+            head_block.saturating_sub(1),
         );
         let want_cols = art_area.width.saturating_sub(2);
         let want_rows = art_area.height;
@@ -114,7 +140,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     // The selectable list: one left edge, titles in a wide column, the
     // duration and plays right-aligned in a fixed meta column, and the
     // selection band running the full row width.
-    let row_w = rows[4].width.saturating_sub(2) as usize;
+    let row_w = rows[2].width.saturating_sub(2) as usize;
     let meta_w = 18.min(row_w / 4);
     let title_w = row_w.saturating_sub(meta_w + 4).max(8);
     let items: Vec<ListItem> = app
@@ -135,10 +161,17 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             let meta = format!("{} · {}", t.duration_label(), track_plays(app, t));
             let meta = clip_cell(&meta, meta_w);
             let pad = row_w.saturating_sub(3 + title_w + meta_w + 1);
+            // The marker is part of the row, not a stub hanging off it:
+            // its span carries the same band style so the highlight starts
+            // at the marker column and the glyph reads inside the band.
             ListItem::new(Line::from(vec![
                 Span::styled(
                     if selected { " ▶ " } else { "   " },
-                    Style::new().fg(if selected { Color::Black } else { DIM() }),
+                    if selected {
+                        style
+                    } else {
+                        Style::new().fg(DIM())
+                    },
                 ),
                 Span::styled(format!("{title:<title_w$}"), style),
                 Span::styled(
@@ -166,7 +199,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 )),
             ])
             .style(Style::new().bg(crate::ui::BG())),
-            rows[4],
+            flow[3],
         );
         return;
     }
@@ -174,7 +207,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 
     let mut state = ListState::default();
     state.select(Some(app.detail_sel));
-    f.render_stateful_widget(list, rows[4], &mut state);
+    f.render_stateful_widget(list, flow[3], &mut state);
 
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
@@ -182,7 +215,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),
-        rows[5],
+        rows[3],
     );
     let _ = Rect::default();
 }

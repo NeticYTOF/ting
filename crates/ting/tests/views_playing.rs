@@ -558,6 +558,63 @@ async fn search_finds_albums_and_opens_their_detail_page() {
 }
 
 #[tokio::test]
+async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        let mut t = ting_core::Track::local(std::path::PathBuf::from("/music/one.mp3"));
+        t.album = "Night Drive".to_string();
+        t.title = "Afterglow".to_string();
+        t.artist = "Laserpack".to_string();
+        let track = t.clone();
+        app.library.write().tracks.push(t);
+        app.library.write().bump();
+        app.view = ting::app::View::AlbumDetail;
+        app.detail_focus = Some(track.album.clone());
+        app.detail_tracks = vec![track];
+        app.detail_sel = 0;
+        let rows = vec_for(w, h, &mut app).await;
+        let header = rows
+            .iter()
+            .position(|r| r.contains("1 tracks"))
+            .expect("album metadata");
+        let list = rows
+            .iter()
+            .position(|r| r.contains("Afterglow"))
+            .expect("track row");
+        let hints = rows
+            .iter()
+            .position(|r| r.contains("↑↓ choose"))
+            .expect("hints");
+        // The flow mirrors around the band: rows above the header equal
+        // rows below the list (both sides of the centred block), and the
+        // gap between the header and the list stays a single air row.
+        let band_top = 4;
+        let list_end = list + 1; // one row per track in this fixture
+        let above_block = header - band_top;
+        let below_block = hints - list_end;
+        assert!(
+            (above_block as i32 - below_block as i32).abs() <= 2,
+            "{w}x{h} block is off-centre: above {above_block} below {below_block}"
+        );
+        assert!(
+            list - header <= 3,
+            "{w}x{h} dead shelf between header and list: {}",
+            list - header
+        );
+        // The marker lives inside the highlight band: its column carries
+        // the same accent background as the row's text.
+        let buf = styled_buf(w, h, &mut app);
+        let arrow_x = rows[list].find('▶').expect("marker");
+        let text_x = rows[list].find("Afterglow").expect("text");
+        assert_eq!(
+            buf[(arrow_x as u16, list as u16)].bg,
+            buf[(text_x as u16, list as u16)].bg,
+            "{w}x{h} marker sits outside the highlight band"
+        );
+    }
+}
+
+#[tokio::test]
 async fn palette_can_open_discover_and_set_sleep() {
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
     let mut app = test_app();
