@@ -311,19 +311,30 @@ fn make_span(
 }
 
 /// Resolve the art CLI: the configured path if set, else `ting-art`
-/// sitting next to the running player binary, else the bare name for
+/// sitting beside the running player binary, else the bare name for
 /// PATH. Without the sibling lookup a default install silently loses
 /// both cover art and the album theme's palette derivation.
 pub fn resolve_art_cli(app: &App) -> std::path::PathBuf {
     if let Some(cli) = &app.settings.art_cli {
         return cli.clone();
     }
-    let sibling = std::env::current_exe()
+    let exe_dir = std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("ting-art")))
-        .filter(|p| p.is_file());
-    sibling.unwrap_or_else(|| std::path::PathBuf::from("ting-art"))
+        .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()));
+    let Some(exe_dir) = exe_dir else {
+        return std::path::PathBuf::from("ting-art");
+    };
+    // Windows binaries carry an .exe suffix; check it first, then the
+    // bare name for cross-built or renamed installs.
+    for name in ["ting-art.exe", "ting-art"] {
+        let sibling = exe_dir.join(name);
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
+    std::path::PathBuf::from("ting-art")
 }
+
 pub(crate) fn spawn_refresh(app: &App, track: &ting_core::Track, cols: u16, rows: u16) {
     let state = app.art_state.clone();
     let id = track.id.clone();

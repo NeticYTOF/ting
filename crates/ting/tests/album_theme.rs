@@ -243,18 +243,41 @@ async fn real_cover_actually_recolours_the_theme() {
         // The reference CLI was not built: nothing to exercise.
         return;
     };
+    // Fresh album-mode state: the per-track palette gate is armed and the
+    // fallback palette is live, exactly like the moment the user presses
+    // T in a real session.
     let dir = std::env::temp_dir().join("ting-album-palette-e2e");
     std::fs::create_dir_all(&dir).unwrap();
     let png = dir.join("orange.png");
     solid_png(&png, (237, 108, 34));
-
-    // Fresh album mode with the per-track gate armed.
     *ting::ui::ALBUM_PALETTE_TRACK.write() = None;
     ting::ui::start_album_theme_fallback();
     assert!(ting::ui::album_theme_on());
 
+    // Real install shape: art_cli UNSET, so the app must find the CLI
+    // beside its own binary, exactly like a release install with both
+    // binaries in target/release (or a bindir). Plant the built CLI
+    // next to the test executable under its plain name.
+    let test_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .expect("test binary dir");
+    let suffix = if cfg!(windows) {
+        "ting-art.exe"
+    } else {
+        "ting-art"
+    };
+    let planted_cli = test_dir.join(suffix);
+    // Parallel test threads plant the same file: only copy when absent
+    // and let failures from a concurrent write pass (same bytes).
+    if !planted_cli.is_file() && std::fs::copy(&cli, &planted_cli).is_err() {
+        assert!(
+            planted_cli.is_file(),
+            "planting the sibling CLI failed and left nothing behind"
+        );
+    }
     let mut settings = ting_core::Settings::default();
-    settings.art_cli = Some(cli);
+    settings.art_cli = None;
     let (audio_cmd_tx, _arx) = tokio::sync::mpsc::unbounded_channel();
     let (_stx, status_rx) = tokio::sync::watch::channel(ting::audio::AudioStatus::default());
     let (_ft, fetch_event_rx) = tokio::sync::mpsc::unbounded_channel();
