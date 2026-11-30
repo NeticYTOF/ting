@@ -37,6 +37,7 @@ fn viz_app() -> ting::app::App {
         fetch_events: fetch_event_rx,
         fetch_cmds: fetch_cmd_tx,
         toast: None,
+        last_drawn_view: None,
         focused_list: FocusList::Sidebar,
         show_help: false,
         tour_step: None,

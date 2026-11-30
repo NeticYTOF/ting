@@ -43,6 +43,8 @@ pub struct App {
     pub scan_note_tx: tokio::sync::mpsc::UnboundedSender<crate::library::ScanReport>,
     pub fetch_cmds: tokio::sync::mpsc::UnboundedSender<crate::fetch::FetchCommand>,
     pub toast: Option<(String, std::time::Instant)>,
+    /// Last view the renderer drew; a view change retires stale toasts.
+    pub last_drawn_view: Option<View>,
     pub focused_list: FocusList,
     pub show_help: bool,
     /// First-run tour: current step (0..4) or None when closed.
@@ -179,7 +181,26 @@ pub enum SidebarSection {
 }
 
 pub async fn run() -> Result<(), String> {
-    let settings = Settings::load();
+    run_with(Vec::new()).await
+}
+
+/// CLI positional arguments override the saved music folders for this run:
+/// `ting PATH...` is documented in --help and must actually take effect.
+/// Folders are used as given; single files contribute their parent folder.
+pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> {
+    let mut settings = Settings::load();
+    if !cli_paths.is_empty() {
+        settings.music_dirs = cli_paths
+            .into_iter()
+            .map(|p| {
+                if p.is_file() {
+                    p.parent().map(|d| d.to_path_buf()).unwrap_or(p)
+                } else {
+                    p
+                }
+            })
+            .collect();
+    }
     if settings.theme == "album" {
         // Saved album theme: enable the runtime with the fallback palette;
         // real colors arrive with the first track's art.
@@ -268,6 +289,7 @@ pub async fn run() -> Result<(), String> {
             stream_source: 0,
             fetch_cmds: fetch_cmd_tx,
             toast: None,
+            last_drawn_view: None,
             focused_list: FocusList::Sidebar,
             show_help: false,
             tour_step: if start_tour { Some(0) } else { None },

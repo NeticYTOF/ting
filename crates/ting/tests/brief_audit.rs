@@ -40,6 +40,7 @@ fn test_app() -> ting::app::App {
         },
         fetch_cmds: fetch_cmd_tx,
         toast: None,
+        last_drawn_view: None,
         focused_list: FocusList::Sidebar,
         show_help: false,
         tour_step: None,
@@ -421,7 +422,7 @@ async fn now_playing_polish_at_small_sizes() {
         assert!(joined.contains("Now Playing"), "tab label at {w}x{h}");
         assert!(
             joined.contains('%') && joined.contains(']'),
-            "complete volume meter at {w}x{h}"
+            "complete volume meter at {w}x{h}: {joined:?}"
         );
         let footer_text = rows[(h as usize).saturating_sub(2)..].join(" ");
         assert!(

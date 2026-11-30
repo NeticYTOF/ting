@@ -41,11 +41,13 @@ pub fn header(f: &mut ratatui::Frame, area: Rect, _selected_pill: usize, screen:
 }
 
 pub fn header_right(f: &mut ratatui::Frame, area: Rect, text: &str) {
+    // Reserve the last screen column: flush-right text reads as cut off.
+    let inset = Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height);
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(text, Style::new().fg(DIM()))))
             .alignment(Alignment::Right)
             .style(Style::new().bg(BG())),
-        area,
+        inset,
     );
 }
 
@@ -134,7 +136,7 @@ fn frac_near(filled: f64, i: f64) -> bool {
 
 pub fn dotted_rule(width: usize, label: &str) -> Line<'static> {
     let used = label.chars().count() + 2;
-    let n = width.saturating_sub(used);
+    let n = width.saturating_sub(used + 1);
     Line::from(vec![
         Span::styled(format!(" {label} "), Style::new().fg(ACCENT())),
         Span::styled("·".repeat(n), Style::new().fg(DIM())),

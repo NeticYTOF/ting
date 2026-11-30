@@ -44,6 +44,7 @@ fn test_app_with_cmd() -> (
         },
         fetch_cmds: fetch_cmd_tx,
         toast: None,
+        last_drawn_view: None,
         focused_list: FocusList::Sidebar,
         show_help: false,
         tour_step: None,
@@ -1198,7 +1199,7 @@ async fn modal_overlays_and_toasts_fit_all_sizes() {
         app.toast = Some(("Sound shape: bass boost".into(), std::time::Instant::now()));
         let rows = vec_for(w, h, &mut app).await;
         let joined = rows.join("\n");
-        let rect = ting::ui::toast_rect(ratatui::layout::Rect::new(0, 0, w, h), &app, 1);
+        let rect = ting::ui::toast_rect(ratatui::layout::Rect::new(0, 0, w, h), &app, 1, 25);
         assert!(
             joined.contains("Sound shape: bass boost"),
             "{w}x{h} toast missing"
@@ -1875,7 +1876,7 @@ async fn each_settings_row_gets_its_own_hint() {
             "Visualizer family" => "Left and right change the visualizer family.",
             "Full-screen style" => "Left and right change the visual style.",
             "Cover art" => "Left and right turn cover art on or off.",
-            "Theme: contrast" => "Left and right cycle the contrast themes.",
+            "Contrast theme" => "Left and right cycle the contrast themes.",
             "Reduced motion" => "Left and right turn animation on or off.",
             "ASCII-only art" => "Left and right switch the art rendering.",
             "Spectrum gradient" => "Left and right turn the gradient on or off.",
@@ -1894,7 +1895,7 @@ async fn selected_settings_hint_follows_real_key_moves() {
     let rows = ting::ui::settings_ui::ROWS;
     let target = rows
         .iter()
-        .position(|r| r.label() == "Theme: contrast")
+        .position(|r| r.label() == "Contrast theme")
         .unwrap();
     while app.settings_sel != target {
         let direction = if app.settings_sel < target {

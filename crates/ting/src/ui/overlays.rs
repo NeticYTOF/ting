@@ -66,11 +66,24 @@ pub fn action_matches(query: &str, limit: usize) -> Vec<usize> {
 }
 
 pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
-    let area = overlay_rect(f.area(), 64.min(f.area().width), 18);
-    let hits = action_matches(&app.palette_query, area.height as usize - 4);
+    // Match every command, then show a window around the selection with a
+    // scroll note, so the box can size itself to what it actually shows.
+    let hits = action_matches(&app.palette_query, ACTIONS.len());
     if app.palette_sel >= hits.len() {
         app.palette_sel = hits.len().saturating_sub(1);
     }
+    let frame = f.area();
+    let w = 64.min(frame.width.saturating_sub(4));
+    let visible = (frame.height.saturating_sub(10) as usize).clamp(6, 16).min(hits.len().max(1));
+    let start = app
+        .palette_sel
+        .saturating_add(1)
+        .saturating_sub(visible)
+        .min(hits.len().saturating_sub(visible));
+    let shown = &hits[start..(start + visible).min(hits.len())];
+    let h = (shown.len() as u16 + 5 + u16::from(start + visible < hits.len()))
+        .min(frame.height.saturating_sub(2));
+    let area = overlay_rect(frame, w, h);
     let mut lines = vec![
         Line::from(vec![
             Span::styled("  ", Style::new().fg(ACCENT())),
@@ -91,8 +104,9 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )));
     }
-    for (row, idx) in hits.iter().enumerate() {
-        let selected = row == app.palette_sel;
+    let inner_w = area.width.saturating_sub(4) as usize;
+    for (row, idx) in shown.iter().enumerate() {
+        let selected = start + row == app.palette_sel;
         let style = if selected {
             Style::new()
                 .fg(Color::Black)
@@ -101,14 +115,21 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
         } else {
             Style::new().fg(Color::Gray)
         };
-        let marker = if selected { "▶ " } else { "  " };
+        let marker = if selected { " ▶ " } else { "   " };
+        let text = fit(ACTIONS[*idx], inner_w.saturating_sub(4));
+        // Pad the row to the full inner width so the selection band runs
+        // edge to edge instead of stopping at the text.
+        let pad = inner_w.saturating_sub(3 + text.chars().count());
         lines.push(Line::from(vec![
             Span::styled(marker, style),
-            Span::styled(
-                fit(ACTIONS[*idx], (area.width as usize).saturating_sub(7)),
-                style,
-            ),
+            Span::styled(format!("{text}{}", " ".repeat(pad)), style),
         ]));
+    }
+    if start + visible < hits.len() {
+        lines.push(Line::from(Span::styled(
+            format!("   ↓ {} more", hits.len() - start - visible),
+            Style::new().fg(DIM()),
+        )));
     }
     lines.push(Line::from(Span::styled(
         format!(" {}", crate::ui::footer_hint(app)),
@@ -120,6 +141,7 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
         .border_style(Style::new().fg(ACCENT()))
         .title(" Commands ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
+    crate::ui::dim_backdrop(f);
     f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
@@ -305,10 +327,10 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
     if rows.is_empty() {
         lines.push(Line::from(Span::styled(
             if app.search_query.is_empty() {
-                "searches your music, playlists and commands at once".to_string()
+                " searches your music, playlists and commands at once".to_string()
             } else {
                 format!(
-                    "nothing for “{}” yet — a few letters usually finds it",
+                    " nothing for “{}” yet — a few letters usually finds it",
                     app.search_query
                 )
             },
@@ -363,12 +385,14 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
                 ),
             ),
         };
+        let inner_w = area.width.saturating_sub(4) as usize;
+        let pad = inner_w.saturating_sub(3 + text.chars().count());
         lines.push(Line::from(vec![
             Span::styled(
-                if selected { "▶ " } else { marker },
+                if selected { " ▶ ".to_string() } else { format!(" {marker}") },
                 Style::new().fg(if selected { Color::Black } else { DIM() }),
             ),
-            Span::styled(text, style),
+            Span::styled(format!("{text}{}", " ".repeat(pad)), style),
         ]));
     }
     if let Some(last) = app.fetch_log.last() {
@@ -386,7 +410,10 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
                 format!("got “{title}” — press Esc and it's in your library")
             }
         };
-        lines.push(Line::from(Span::styled(note, Style::new().fg(DIM()))));
+        lines.push(Line::from(Span::styled(
+            format!(" {note}"),
+            Style::new().fg(DIM()),
+        )));
     }
     lines.push(Line::from(Span::styled(
         format!(" {}", crate::ui::footer_hint(app)),
@@ -400,7 +427,8 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         .border_style(Style::new().fg(ACCENT()))
         .title(" Search ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    f.render_widget(Clear, f.area());
+    crate::ui::dim_backdrop(f);
+    f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
@@ -414,15 +442,21 @@ fn overlay_rect(r: Rect, w: u16, h: u16) -> Rect {
 
 /// Pick an output device; Enter switches, Esc closes.
 pub fn draw_device_chooser(f: &mut ratatui::Frame, app: &mut App) {
-    let area = overlay_rect(f.area(), 58.min(f.area().width), 16);
     if app.device_list.is_empty() {
         app.device_list = crate::audio::output_devices();
     }
+    let frame = f.area();
+    let content = app.device_list.len().max(1) + 3;
+    let area = overlay_rect(
+        frame,
+        58.min(frame.width.saturating_sub(4)),
+        (content as u16 + 2).min(frame.height.saturating_sub(2)),
+    );
     if app.device_sel >= app.device_list.len() {
         app.device_sel = app.device_list.len().saturating_sub(1);
     }
     let mut lines = vec![Line::from(Span::styled(
-        "Play through which device?",
+        " Play through which device?",
         Style::new().fg(DIM()),
     ))];
     if app.device_list.is_empty() {
@@ -456,6 +490,7 @@ pub fn draw_device_chooser(f: &mut ratatui::Frame, app: &mut App) {
         .border_style(Style::new().fg(ACCENT()))
         .title(" Output device ")
         .style(Style::new().bg(ratatui::style::Color::Rgb(24, 26, 38)));
-    f.render_widget(Clear, f.area());
+    crate::ui::dim_backdrop(f);
+    f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }

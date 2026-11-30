@@ -13,8 +13,8 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let Some(prompt) = app.playlist_prompt.clone() else {
         return;
     };
-    let area = overlay_rect(f.area(), 54.min(f.area().width), 14);
-    let title_pad = ((area.width.saturating_sub(4)).saturating_sub(13)) as usize;
+    let box_w = 54.min(f.area().width.saturating_sub(4));
+    let title_pad = ((box_w.saturating_sub(4)).saturating_sub(13)) as usize;
     let mut lines = Vec::new();
     match prompt {
         PlaylistPrompt::Name(action, text) => {
@@ -44,13 +44,19 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                     Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                 ),
             ]));
+            let area = overlay_rect(
+                f.area(),
+                box_w,
+                (lines.len() as u16 + 2).min(f.area().height.saturating_sub(2)),
+            );
             let block = Block::new()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .border_style(Style::new().fg(ACCENT()))
                 .title(title)
                 .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-            f.render_widget(Clear, f.area());
+            crate::ui::dim_backdrop(f);
+            f.render_widget(Clear, area);
             f.render_widget(Paragraph::new(lines).block(block), area);
         }
         PlaylistPrompt::Choose(track) => {
@@ -58,7 +64,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             let hits = fuzzy_filter(&app.search_query, names.iter().map(|s| s.as_str()), 8);
             lines.push(Line::from(vec![
                 Span::styled(
-                    "Add ",
+                    " Add ",
                     Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(track.title.clone(), Style::new().fg(ACCENT())),
@@ -83,19 +89,29 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 } else {
                     Style::new().fg(Color::Gray)
                 };
-                lines.push(Line::from(vec![Span::styled(names[*idx].clone(), style)]));
+                let marker = if selected { " ▶ " } else { "   " };
+                lines.push(Line::from(vec![
+                    Span::styled(marker, style),
+                    Span::styled(names[*idx].clone(), style),
+                ]));
             }
             lines.push(Line::from(Span::styled(
                 " ENTER add · N new · Esc close",
                 Style::new().fg(DIM()),
             )));
+            let area = overlay_rect(
+                f.area(),
+                box_w,
+                (lines.len() as u16 + 2).min(f.area().height.saturating_sub(2)),
+            );
             let block = Block::new()
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .border_style(Style::new().fg(ACCENT()))
                 .title(" Playlists ")
                 .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-            f.render_widget(Clear, f.area());
+            crate::ui::dim_backdrop(f);
+            f.render_widget(Clear, area);
             f.render_widget(Paragraph::new(lines).block(block), area);
         }
     }

@@ -215,6 +215,12 @@ impl VisualizerKind {
 }
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
+    // A toast belongs to the screen that raised it: switching views
+    // retires it so stale messages never leak across screens.
+    if app.last_drawn_view.is_some() && app.last_drawn_view != Some(app.view) {
+        app.toast = None;
+    }
+    app.last_drawn_view = Some(app.view);
     if app.pill_mode {
         // Mini pill mode: everything else hidden behind a black screen.
         f.render_widget(Block::new().style(Style::new().bg(Color::Black)), f.area());
@@ -306,9 +312,8 @@ fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
     let lines = vec![
         field(0, "title", &edit.title),
         field(1, "artist", &edit.artist),
-        Line::from(""),
         Line::from(Span::styled(
-            "Tab · Ctrl-S save · Esc cancel",
+            " Tab · Ctrl-S save · Esc cancel",
             Style::new().fg(DIM()),
         )),
     ];
@@ -319,7 +324,8 @@ fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
         .border_style(Style::new().fg(ACCENT()))
         .title(" Edit tags ")
         .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    f.render_widget(Clear, f.area());
+    dim_backdrop(f);
+    f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
@@ -431,16 +437,49 @@ fn draw_tour(f: &mut ratatui::Frame, app: &mut App) {
             Span::styled(row.clone(), style),
         ]));
     }
+    // No backdrop for the tour: it walks the splash, so the wordmark and
+    // art stay alive behind the box.
     f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-pub fn toast_rect(frame: Rect, app: &App, line_count: usize) -> Rect {
-    let w = 96.min(frame.width.saturating_sub(4)).max(20);
+/// Dim every cell behind a modal overlay: foregrounds sink toward the
+/// background and backgrounds deepen, so the screen reads as present but
+/// recessed instead of either untouched or wiped to black.
+pub fn dim_backdrop(f: &mut ratatui::Frame) {
+    // Modal backdrop: blank the frame behind the overlay and lay a dark
+    // wash over it, so nothing underneath reads through the box.
+    let area = f.area();
+    let buf = f.buffer_mut();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let cell = &mut buf[(x, y)];
+            cell.set_symbol(" ");
+            cell.set_style(Style::new().bg(Color::Rgb(13, 14, 22)));
+        }
+    }
+}
+
+pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> Rect {
+    // Sized to the message: border + one cell of padding each side.
+    let w = ((text_w as u16) + 4)
+        .max(24)
+        .min(frame.width.saturating_sub(4));
     let h = (line_count as u16 + 2)
         .min(frame.height.saturating_sub(2))
         .max(3);
-    let lift = if app.view == View::Splash { 2 } else { 4 };
+    // Float just above the bottom chrome of the current screen so the
+    // toast never covers the progress row or the footer hints.
+    let lift = match app.view {
+        View::Splash => 2,
+        View::Player => 3,
+        View::Visualizers => 3,
+        View::Streaming => 9,
+        View::Settings => 2,
+        View::Stats => 3,
+        View::Discover => 2,
+        View::AlbumDetail | View::ArtistDetail => 3,
+    };
     Rect::new(
         frame.x + (frame.width.saturating_sub(w)) / 2,
         frame.bottom().saturating_sub(h + lift),
@@ -467,10 +506,28 @@ fn toast_lines(msg: &str, width: usize) -> Vec<String> {
     lines
 }
 fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
-    let w = 96.min(f.area().width.saturating_sub(4)).max(20);
-    let inner = w.saturating_sub(4) as usize;
+    // Wrap to the narrowest width that still fits the message, so the box
+    // hugs its text instead of spanning an arbitrary band.
+    let max_inner = f.area().width.saturating_sub(8) as usize;
+    let msg_w = msg.chars().count();
+    let inner = msg_w.min(max_inner).max(20);
     let mut lines = toast_lines(msg, inner);
-    let area = toast_rect(f.area(), app, lines.len());
+    let text_w = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let area = if app.pill_mode {
+        // In pill mode the pill owns the bottom corner; the toast parks
+        // just above it instead of covering it.
+        let w = (text_w as u16 + 4).max(24).min(f.area().width.saturating_sub(4));
+        let h = (lines.len() as u16 + 2).min(f.area().height.saturating_sub(2)).max(3);
+        let pill_top = crate::ui::pill::pill_rect(f.area(), &app.settings.pill.corner).y;
+        Rect::new(
+            f.area().x + (f.area().width.saturating_sub(w)) / 2,
+            pill_top.saturating_sub(h + 1),
+            w,
+            h,
+        )
+    } else {
+        toast_rect(f.area(), app, lines.len(), text_w)
+    };
     let h = area.height;
     let block = Block::new()
         .borders(Borders::ALL)
@@ -497,7 +554,7 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
 }
 
 fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
-    let area = center_rect(f.area(), 60.min(f.area().width), 5);
+    let area = center_rect(f.area(), 60.min(f.area().width.saturating_sub(4)), 4);
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -506,15 +563,16 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
         .style(Style::new().bg(Color::Rgb(28, 30, 44)));
     let lines = vec![
         Line::from(Span::styled(
-            "Paste a music link and press ENTER (Esc cancels):",
+            " Paste a music link and press ENTER (Esc cancels):",
             Style::new().fg(DIM()),
         )),
         Line::from(vec![
-            Span::raw("  > "),
+            Span::styled("  > ", Style::new().fg(ACCENT())),
             Span::styled(app.fetch_prompt_text.clone(), Style::new().fg(Color::White)),
             Span::styled("_", Style::new().fg(ACCENT())),
         ]),
     ];
+    dim_backdrop(f);
     f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
@@ -686,7 +744,8 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
         }
     }
     let area = help_rect(f.area(), lines.len());
-    f.render_widget(Clear, f.area());
+    dim_backdrop(f);
+    f.render_widget(Clear, area);
     f.render_widget(Paragraph::new(lines).block(block), area);
 }
 fn section(label: &str) -> Line<'static> {
