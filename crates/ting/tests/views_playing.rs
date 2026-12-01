@@ -1592,6 +1592,54 @@ async fn modal_overlays_and_toasts_fit_all_sizes() {
 }
 
 #[tokio::test]
+async fn tag_editor_shows_one_caret_in_the_focused_field() {
+    // H3: the caret lives in the focused field only — never two carets
+    // riding both fields at once.
+    for (w, h) in [(100u16, 30u16), (140, 40)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        let t = app.library.read().tracks[0].clone();
+        app.tag_edit = Some(ting::app::TagEdit {
+            title: t.title.clone(),
+            artist: t.artist.clone(),
+            original: (String::new(), String::new()),
+            field: 0,
+            track: t,
+        });
+        let rows = vec_for(w, h, &mut app).await;
+        let carets: Vec<&String> = rows.iter().filter(|r| r.contains('▏')).collect();
+        assert_eq!(
+            carets.len(),
+            1,
+            "{w}x{h} exactly one caret expected, found {}",
+            carets.len()
+        );
+        let caret_row = rows.iter().find(|r| r.contains('▏')).unwrap();
+        assert!(
+            caret_row.contains("title"),
+            "{w}x{h} caret rides the unfocused field: {caret_row:?}"
+        );
+
+        // Tab moves the caret to the artist field — still exactly one.
+        futures::executor::block_on(ting::ui::on_key(
+            &mut app,
+            crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Tab,
+                crossterm::event::KeyModifiers::NONE,
+            ),
+        ));
+        let rows = vec_for(w, h, &mut app).await;
+        let carets: Vec<&String> = rows.iter().filter(|r| r.contains('▏')).collect();
+        assert_eq!(carets.len(), 1, "{w}x{h} one caret after Tab");
+        let caret_row = rows.iter().find(|r| r.contains('▏')).unwrap();
+        assert!(
+            caret_row.contains("artist"),
+            "{w}x{h} caret never moved to artist: {caret_row:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn small_chrome_padding_fits_all_sizes() {
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         for view in [ting::app::View::Stats, ting::app::View::Discover] {

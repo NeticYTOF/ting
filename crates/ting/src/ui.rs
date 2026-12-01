@@ -356,11 +356,16 @@ fn draw_tag_edit(f: &mut ratatui::Frame, app: &App) {
             Style::new().fg(Color::Gray)
         };
         let shown: String = value.chars().take(inner).collect();
-        Line::from(vec![
+        // The caret is a cursor, not decoration: only the focused field
+        // carries it, so exactly one caret rides the dialog at a time.
+        let mut spans = vec![
             Span::styled(format!(" {label:<7} "), style),
             Span::styled(shown, style),
-            Span::styled("▏", style),
-        ])
+        ];
+        if edit.field == n {
+            spans.push(Span::styled("▏", style));
+        }
+        Line::from(spans)
     };
     let lines = vec![
         field(0, "title", &edit.title),
