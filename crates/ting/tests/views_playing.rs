@@ -690,6 +690,32 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
                 "{w}x{h} meta text flush at the band edge: band {band_x} end {meta_end}"
             );
         }
+        // L2 sharpened (P3): the rule's LAST dot lands exactly on the
+        // cover box's right border column — one right edge, no shadow.
+        let rule_row = rows
+            .iter()
+            .find(|r| {
+                let dot_run = r.matches("····").count();
+                r.trim_end().ends_with('·') && dot_run >= 4
+            })
+            .expect("rule row");
+        let box_top = rows
+            .iter()
+            .find(|r| r.contains("ALBUM ART"))
+            .expect("cover box");
+        let rule_end = rule_row.trim_end().chars().count();
+        let border_col = {
+            let chars: Vec<char> = box_top.chars().collect();
+            (0..chars.len())
+                .rev()
+                .find(|&i| chars[i] == '┐')
+                .map(|i| i + 1)
+                .expect("box corner")
+        };
+        assert_eq!(
+            rule_end, border_col,
+            "{w}x{h} rule ends {rule_end}, box border {border_col}"
+        );
         // The marker lives inside the highlight band: its column carries
         // the same accent background as the row's text. Glyph columns,
         // not byte offsets — the row holds multibyte glyphs.

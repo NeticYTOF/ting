@@ -108,8 +108,11 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     // L2: the rule and the cover box share one right edge: the rule
     // paints to the same column the box's border closes on, so the
     // header reads as one aligned band, not two ragged ones.
+    // The rule must END on the box's border column: dotted_rule insets
+    // four cells by contract, so give it the full box width plus the
+    // inset so its last dot lands exactly on the border (P3).
     let rule_w = if show_cover {
-        (cols[2].right() - rows[1].x + 1) as usize
+        (cols[2].right() - rows[1].x + 4) as usize
     } else {
         rows[1].width as usize
     };
@@ -139,14 +142,23 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         Rect::new(rows[2].x, flow[1].y, rows[2].width, head_block),
     );
 
-    // Cover art (L1): the box owns the column — the band's top through
-    // nearly its bottom — so the art page fills beside the text block
-    // at every track count instead of stranding a short box over a
-    // dead band. A band too short for a readable square (under 10
-    // rows) still skips the box: no mock face, ever.
-    if show_cover && cover_h >= 10 {
-        let art_area = Rect::new(cols[2].x, rows[2].y, cols[2].width, cover_h);
-        crate::ui::art::draw_art(f, app, art_area);
+    // Cover art (P3): the box hugs the art it has — full band height
+    // when the art fills it (the last render's own row count), else
+    // the art's real height with a floor of ten readable rows, so the
+    // frame never stands as a tall empty shell around a few art rows.
+    // A band too short for a readable square (under 10) skips the box:
+    // no mock face, ever.
+    if show_cover {
+        let art_rows = app.art_rows.max(0);
+        let box_h = if art_rows >= 1 {
+            (art_rows as u16).clamp(10, cover_h)
+        } else {
+            cover_h
+        };
+        if box_h >= 10 {
+            let art_area = Rect::new(cols[2].x, rows[2].y, cols[2].width, box_h);
+            crate::ui::art::draw_art(f, app, art_area);
+        }
     }
     // The selectable list: one left edge, titles in a wide column, the
     // duration and plays right-aligned in a fixed meta column, and the

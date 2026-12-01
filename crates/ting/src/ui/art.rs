@@ -69,6 +69,9 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     }
     let status = app.audio_status.borrow().clone();
     let Some(track) = status.now_playing else {
+        // No art in flight: clear the height memo so a later view
+        // does not hug a stale count.
+        app.art_rows = 0;
         let body = vec![
             Line::from(Span::styled("▛▀▀▜", Style::new().fg(ACCENT()))),
             Line::from(Span::styled("▌  ▐  cover art", Style::new().fg(DIM()))),
@@ -139,9 +142,11 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             .map(|l| ansi_line(l))
             .collect(),
     );
-    // Equal air above and below the art; the para must never extend
-    // past the box's last inner row — an overflow hangs a light strip
-    // on the frame's bottom edge.
+    // The box never outlives the art's last row (P3): the caller sizes
+    // Feed the caller the art's own height so the box can hug it
+    // (P3): a tall frame standing around a short render reads as
+    // shells, not structure.
+    app.art_rows = art.len() as u16;
     let pad_rows = inner.height.saturating_sub(art.len() as u16) / 2;
     let show_rows = art.len() as u16;
     let art_area = Rect::new(
