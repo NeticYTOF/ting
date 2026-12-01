@@ -139,11 +139,27 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         )));
     }
 
-    // Centre the figures in their band (P6): stats sat in the top
-    // fraction of tall screens, stranding the rest as dead air.
+    // Centre the figures in their band, both axes (P6 + I1): vertical
+    // air splits evenly, and the wide page centres its figures so the
+    // charts read as one card instead of a left-third strip.
     let free = rows[4].height.saturating_sub(lines.len() as u16);
+    let widest = lines
+        .iter()
+        .map(|l| {
+            l.spans
+                .iter()
+                .map(|s| s.content.chars().count())
+                .sum::<usize>()
+        })
+        .max()
+        .unwrap_or(0) as u16;
+    let inset = rows[4].width.saturating_sub(widest) / 2;
     let mut centred = vec![Line::from(""); free as usize / 2];
-    centred.extend(lines);
+    for l in lines {
+        let mut out = Line::from(Span::raw(" ".repeat(inset as usize)));
+        out.spans.extend(l.spans.clone());
+        centred.push(out);
+    }
     f.render_widget(
         Paragraph::new(centred).style(Style::new().bg(crate::ui::BG())),
         rows[4],

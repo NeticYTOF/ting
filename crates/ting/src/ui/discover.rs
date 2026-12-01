@@ -120,11 +120,29 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         );
     }
     drop(lib);
-    // Centre the block in its band (P6): discover sat in the top
-    // fraction of tall screens, stranding the bottom half.
-    let free = rows[3].height.saturating_sub(lines.len() as u16);
-    let mut centred = vec![Line::from(""); free as usize / 2];
-    centred.extend(lines);
+    // Centre the block in its band, both axes (P6 + I1): vertical air
+    // splits evenly top and bottom, and the wide column centres its
+    // row pair so the content reads as one card, not a left-third
+    // strip.
+    let free_rows = rows[3].height.saturating_sub(lines.len() as u16);
+    let widest = lines
+        .iter()
+        .map(|l| {
+            l.spans
+                .iter()
+                .map(|s| s.content.chars().count())
+                .sum::<usize>()
+        })
+        .max()
+        .unwrap_or(0) as u16;
+    let inset = rows[3].width.saturating_sub(widest) / 2;
+    let pad = Line::from(vec![Span::raw(" ".repeat(inset as usize))]);
+    let mut centred = vec![Line::from(""); free_rows as usize / 2];
+    for l in lines {
+        let mut out = pad.clone();
+        out.spans.extend(l.spans.clone());
+        centred.push(out);
+    }
     f.render_widget(Paragraph::new(centred), rows[3]);
 }
 
