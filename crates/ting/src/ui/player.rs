@@ -631,7 +631,10 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     lines.push(Line::from(vec![
                         Span::styled(format!("{:<7}", "eq"), Style::new().fg(DIM())),
                         Span::styled(
-                            clip_words(&eq_text, w.saturating_sub(7 + tail_txt.chars().count())),
+                            clip_words(
+                                &eq_text,
+                                w.saturating_sub(7 + tail_txt.chars().count() + 4),
+                            ),
                             Style::new().fg(Color::Gray),
                         ),
                         Span::styled(tail_txt, Style::new().fg(ACCENT())),

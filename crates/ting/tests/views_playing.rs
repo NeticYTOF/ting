@@ -2266,6 +2266,31 @@ async fn settings_never_orphans_a_group_header_or_crowds_the_footer() {
 }
 
 #[tokio::test]
+async fn eq_line_keeps_its_right_margin_at_every_size() {
+    // Q4: a loaded eq line — long preset, theme and a sleep suffix —
+    // still leaves breathing room before the panel edge; the tail
+    // never rides within three cells of the margin.
+    for (w, h) in [(100u16, 30u16), (140, 40)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.settings.eq = "late night".into();
+        ting::ui::THEME.write().name = "magma".into();
+        app.sleep_deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        let rows = vec_for(w, h, &mut app).await;
+        let eq_row = rows
+            .iter()
+            .find(|r| r.trim_start().starts_with("eq"))
+            .expect("eq line");
+        let used = eq_row.trim_end().chars().count() as u16;
+        let panel_w = w.saturating_sub(2); // the page's own margin
+        assert!(
+            panel_w.saturating_sub(used) >= 4,
+            "{w}x{h} eq line ends {used}/{panel_w}: {eq_row:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn settings_keeps_only_the_bottom_key_hint() {
     let mut app = test_app();
     app.view = ting::app::View::Settings;
