@@ -501,9 +501,24 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     // The rule, bands, seek bar and hint form one centred block: the free
     // rows above it equal the free rows below it, never a top-packed
     // cluster riding over a dead band.
-    let block_h = 14u16; // rule, air, 8 bands, air, bar, air, hint
+    // The bands breathe with the frame (K2): a taller screen draws
+    // more band rows instead of stranding eight in the middle of a
+    // tall dead band — the block fills two-thirds of the body and the
+    // remaining slack splits evenly above and below.
     let body_top = 4;
     let body_h = area.height.saturating_sub(body_top);
+    // Bands breathe with the frame (K2): a taller screen draws more
+    // band rows instead of stranding eight in the middle of a tall
+    // dead band. When the slack is odd the spare row joins the bands,
+    // so the free rows split into equal air above the rule and below
+    // the hint — dead centre at every height.
+    let free = body_h.saturating_sub(6);
+    let mut band_rows = (free - free / 4).max(8);
+    if (body_h - (band_rows + 6)) % 2 != 0 {
+        band_rows += 1;
+    }
+    band_rows = band_rows.min(20);
+    let block_h = band_rows + 6;
     let gap = body_h.saturating_sub(block_h);
     let top_gap = gap / 2;
     let rows = Layout::vertical([
@@ -512,7 +527,7 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
         Constraint::Length(top_gap),       // centred top gap
         Constraint::Length(1),             // SPECTRUM rule
         Constraint::Length(1),             // gap
-        Constraint::Length(8),             // bands
+        Constraint::Length(band_rows),     // bands
         Constraint::Length(1),             // gap
         Constraint::Length(1),             // progress bar
         Constraint::Length(1),             // gap
@@ -522,7 +537,7 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     .split(area);
 
     motif::header(f, rows[0], 1, "VISUALIZERS");
-    motif::header_right(f, rows[0], "SPACE play/pause · q back ");
+    motif::header_right(f, rows[0], "SPACE play/pause ");
     // Pills centre on the screen, matching the splash's centred menu.
     let pills = motif::pills(1);
     let pills_w = pills.width() as u16;
@@ -547,12 +562,13 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
         content(rows[3]),
     );
 
-    let mut lines = Vec::with_capacity(8);
+    let mut lines = Vec::with_capacity(band_rows as usize);
     let glyphs_w = cw.saturating_sub(6) as usize;
-    for band in 0..8usize {
+    let band_n = band_rows as usize;
+    for band in 0..band_n {
         let glyphs: String = (0..glyphs_w)
             .map(|i| {
-                let idx = (band * 4 + i * 32 / glyphs_w.max(1)) % 32;
+                let idx = (band * 32 / band_n.max(1) + i * 32 / glyphs_w.max(1)) % 32;
                 let level = (status.spectrum[idx] * 7.0).round() as usize;
                 bar_chars[level.min(7)]
             })
