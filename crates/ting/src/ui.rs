@@ -2249,7 +2249,7 @@ async fn handle_playlist_key(app: &mut App, key: KeyEvent) {
             let name = text.trim().to_string();
             if !name.is_empty() {
                 let mut pls = app.playlists.write();
-                if action == "queue" {
+                if action.starts_with("queue\t") || action == "queue" {
                     // Saved from the queue tab: beyond the marker the action
                     // string carries tab-joined track ids to import.
                     for id in action.split('\t').skip(1).filter(|s| !s.is_empty()) {

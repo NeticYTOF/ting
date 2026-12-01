@@ -1592,6 +1592,71 @@ async fn modal_overlays_and_toasts_fit_all_sizes() {
 }
 
 #[tokio::test]
+async fn queue_save_prompt_offers_a_new_playlist() {
+    // H4: L on the queue saves the queue as a NEW playlist — the prompt
+    // says so, names no rename, and carries no stray glyph.
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.tab = ting::app::Tab::Queue;
+    // A queue with one real track, delivered through the status watch
+    // exactly as the engine does — L only opens when the queue exists.
+    let mut st = ting::audio::AudioStatus::default();
+    st.queue = vec![app.library.read().tracks[0].clone()];
+    let (_stx, srx) = tokio::sync::watch::channel(st);
+    app.audio_status = srx;
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        KeyEvent {
+            code: KeyCode::Char('L'),
+            modifiers: KeyModifiers::NONE,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        },
+    ));
+    assert!(app.playlist_prompt.is_some(), "L opens the save prompt");
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(
+        joined.contains("Save queue as playlist"),
+        "title offers saving the queue: {joined:?}"
+    );
+    assert!(
+        joined.contains("Name a playlist to save this queue into"),
+        "label describes the save: {joined:?}"
+    );
+    assert!(
+        !joined.contains("Rename"),
+        "saving a queue never looks like a rename: {joined:?}"
+    );
+    assert!(!joined.trim_end().is_empty(), "prompt renders");
+    // Type a name and save: the playlist now exists under that name.
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        KeyEvent {
+            code: KeyCode::Char('m'),
+            modifiers: KeyModifiers::NONE,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        },
+    ));
+    futures::executor::block_on(ting::ui::on_key(
+        &mut app,
+        KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: KeyModifiers::NONE,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        },
+    ));
+    let names: Vec<String> = app.playlists.read().names().to_vec();
+    assert!(
+        names.iter().any(|n| n == "m"),
+        "queue saved as a playlist, got {names:?}"
+    );
+}
+
+#[tokio::test]
 async fn tag_editor_shows_one_caret_in_the_focused_field() {
     // H3: the caret lives in the focused field only — never two carets
     // riding both fields at once.

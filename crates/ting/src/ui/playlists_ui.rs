@@ -14,27 +14,28 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         return;
     };
     let box_w = 54.min(f.area().width.saturating_sub(4));
-    let title_pad = ((box_w.saturating_sub(4)).saturating_sub(13)) as usize;
     let mut lines = Vec::new();
     match prompt {
         PlaylistPrompt::Name(action, text) => {
-            let title = if action == "create" {
+            let is_queue = action.starts_with("queue\t");
+            let title = if is_queue {
+                " Save queue as playlist "
+            } else if action == "create" {
                 " New playlist "
             } else {
                 " Rename playlist "
             };
-            let label = if action == "create" {
+            let label = if is_queue {
+                "Name a playlist to save this queue into (ENTER saves, Esc cancels): "
+            } else if action == "create" {
                 "Name your new playlist (ENTER saves, Esc cancels): "
             } else {
                 "Rename this playlist (ENTER saves, Esc cancels): "
             };
-            let padded = format!(
-                "{:width$}",
-                "",
-                width = (title_pad + 2).saturating_sub(label.chars().count() + 2)
-            );
+            // The enter glyph rides the label's last word — a corner
+            // hint, never a stray mark floating in dead space.
             lines.push(Line::from(Span::styled(
-                format!(" {}{padded}↵", label.trim_end_matches(':')),
+                format!(" {} ↵", label.trim_end_matches(':')),
                 Style::new().fg(DIM()),
             )));
             lines.push(Line::from(vec![
