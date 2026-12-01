@@ -1397,16 +1397,24 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.view = View::Settings;
         }
         KeyCode::Char('q') if key.modifiers.is_empty() => {
-            if app.view == View::Splash
-                || app.view == View::Visualizers
-                || app.view == View::Streaming
-            {
+            // M1: only the home screen owns quit. Everywhere else a
+            // plain q is "back" — the footers promise it, so the keys
+            // must keep that promise.
+            if app.view == View::Splash {
                 app.should_quit = true;
+            } else if app.view == View::Visualizers || app.view == View::Streaming {
+                // Back from the full-screen pages is the splash nav,
+                // their home base.
+                app.view = View::Splash;
             } else {
                 app.view = View::Splash;
             }
         }
-        KeyCode::Esc => {}
+        KeyCode::Esc if app.view == View::Visualizers || app.view == View::Streaming => {
+            // The footer owns navigation and says "Esc back": leave the
+            // full-screen pages for the splash, their home base.
+            app.view = View::Splash;
+        }
         KeyCode::Char('?') => app.show_help = true,
         KeyCode::Char(' ') => crate::audio::toggle(app).await,
         KeyCode::Char('n') => crate::audio::skip(app).await,
