@@ -95,30 +95,20 @@ fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     // under it, whatever the style paints.
     let block_h = 11u16; // art(6) + air(1) + labels(3)
     let gap_h = 2u16; // fixed 1-2 rows between title and visual
-    let wedge_h = 4u16;
+                      // One group (pass 52): the volume readout left with the seek row,
+                      // so the centring pair is just block + gap + visual band — the
+                      // group rides the middle of [header .. seek] with balanced air.
     let band_h = area
         .height
-        .saturating_sub(block_h + gap_h + wedge_h)
+        .saturating_sub(block_h + gap_h)
+        .saturating_sub(4) // breathing rows above the seek
         .clamp(3, 14);
-    let group_h = block_h + gap_h + band_h + wedge_h;
-    let slack = area.height.saturating_sub(group_h);
+    let group_h = block_h + gap_h + band_h;
+    let slack = area.height.saturating_sub(group_h + 4);
     let top_air = slack / 2;
     let start_y = area.y + top_air;
     let head = Rect::new(area.x, start_y, area.width, block_h);
     let band = Rect::new(area.x, start_y + block_h + gap_h, area.width, band_h);
-    // The wedge ends one row above the seek row (pass 45, fix 2): its
-    // last row is the seat for the volume line, so the readout rides
-    // directly above the seek bar — no floating air gap, at any size.
-    let wedge_bottom = area.bottom().saturating_sub(2).max(band.bottom());
-    let wedge_h_actual = wedge_h
-        .min(wedge_bottom.saturating_sub(band.bottom()))
-        .max(1);
-    let wedge = Rect::new(
-        area.x,
-        wedge_bottom.saturating_sub(wedge_h_actual),
-        area.width,
-        wedge_h_actual,
-    );
     // draw_art_and_labels seats the block to end one row above its
     // rect bottom (the gap row), so hand it the block plus the gap.
     draw_art_and_labels(f, app, head);
@@ -126,9 +116,7 @@ fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     // fix 1): the content rect already insets two columns a side.
     draw_big_spectrum(f, app, band);
     // One volume readout (pass 49): the seek row's right group already
-    // carries it; the wedge band above stays quiet air instead of
-    // painting a second copy.
-    let _ = wedge;
+    // carries it — the air above stays clear.
 }
 
 fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
@@ -550,7 +538,6 @@ fn mix_rgb(a: ratatui::style::Color, b: ratatui::style::Color, t: f32) -> ratatu
         a
     }
 }
-
 
 fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
