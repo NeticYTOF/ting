@@ -753,8 +753,15 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         .rev()
         .take(rows[4].height.saturating_sub(2) as usize)
     {
+        // In-flight rows wear a spinner (I4): the head ticks each
+        // half-second, so a fetch in progress visibly breathes instead
+        // of sitting frozen on its URL.
+        let spinner_tick =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() / 500).unwrap_or(0) as usize;
+        let spinner = "⠁⠃⠇⠦⠴⠸".chars().nth(spinner_tick % 6).unwrap_or('…');
         let label = match ev {
-            crate::fetch::FetchEvent::Started { url } => format!(" … {url}"),
+            crate::fetch::FetchEvent::Started { url } => format!(" {spinner} {url}"),
             crate::fetch::FetchEvent::Progress { pct } => format!(" ↓ {pct:.0}%"),
             crate::fetch::FetchEvent::Done { title, .. } => format!(" ✓ {title}"),
             crate::fetch::FetchEvent::Failed { url, .. } => format!(" ! {url} (failed)"),

@@ -702,6 +702,28 @@ async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
 }
 
 #[tokio::test]
+async fn streaming_marks_an_in_flight_fetch_with_a_spinner() {
+    // I4: a fetch in progress wears a spinner (not a static ellipsis)
+    // in RECENT FETCHES, so the row visibly breathes.
+    let mut app = test_app();
+    app.view = ting::app::View::Streaming;
+    app.fetch_log.push(ting::fetch::FetchEvent::Started {
+        url: "https://example.com/hot-track".to_string(),
+    });
+    let rows = vec_for(140, 40, &mut app).await;
+    let fetch_row = rows
+        .iter()
+        .find(|r| r.contains("hot-track"))
+        .expect("the in-flight fetch shows");
+    assert!(
+        ["⠁", "⠃", "⠇", "⠦", "⠴", "⠸"]
+            .iter()
+            .any(|g| fetch_row.contains(g)),
+        "in-flight fetch must wear a spinner: {fetch_row:?}"
+    );
+}
+
+#[tokio::test]
 async fn settings_pinned_counter_counts_the_replaced_row() {
     // Pass 46: 'above' counts every hidden setting row above the
     // first VISIBLE row — a pinned header hides that row too, so the
