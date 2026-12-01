@@ -1046,9 +1046,18 @@ pub(crate) fn seekbar_line(
     } else {
         format!("   ⏮  {play_pause}  ⏭ ")
     };
-    let wave_len = wave.chars().count();
-    let meter_len = meter.chars().count() + vol_label.chars().count();
-    let used = wave_len + meter_len + transport.chars().count();
+    // Wide transport glyphs cost two cells in real terminals (pass 58,
+    // item 1): account the row in CELLS so the ink truly reaches the
+    // pane's right edge and the screen margin matches the w screen —
+    // narrow backends clip only the trailing pad.
+    let cell_w = |s: &str| {
+        s.chars()
+            .map(|c| if matches!(c, '⏮' | '⏭' | '⏸') { 2 } else { 1 })
+            .sum::<usize>()
+    };
+    let wave_len = cell_w(&wave);
+    let meter_len = cell_w(&meter) + cell_w(&vol_label);
+    let used = wave_len + meter_len + cell_w(&transport);
     // Flex the dead middle (pass 39, fix 2): whatever the wave
     // under-consumed becomes air between the wave and the volume
     // cluster, so the right group lands exactly on the panel's right
