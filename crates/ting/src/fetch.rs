@@ -92,6 +92,16 @@ async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEven
         _ => {}
     }
     cmd.arg("-o").arg(&dir).arg(&url).current_dir(&dir);
+    // Fully detach the child from the terminal (H1): a nulled stdin and
+    // captured pipes mean a missing binary — or the OS's interactive
+    // "suggestion" stub for one — can neither scribble over the raw-mode
+    // UI nor seize the console for tens of seconds.
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 
     match cmd.output().await {
         Ok(out) if out.status.success() => {
@@ -201,8 +211,21 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
                 let _ = app.audio_cmd.send(crate::audio::AudioCommand::Play(track));
             }
         }
-        FetchEvent::Failed { ref error, .. } => {
-            app.fetch_log.push(ev.clone());
+        FetchEvent::Failed { ref url, ref error } => {
+            // One fetch, one row (H1): a failure RETIRES the matching
+            // Started row instead of stacking a second one on top.
+            if let Some(pos) = app
+                .fetch_log
+                .iter()
+                .position(|e| matches!(e, FetchEvent::Started { url: u } if u == url))
+            {
+                app.fetch_log[pos] = ev.clone();
+            } else {
+                app.fetch_log.push(ev.clone());
+                if app.fetch_log.len() > 50 {
+                    app.fetch_log.remove(0);
+                }
+            }
             app.toast = Some((friendly_fetch_error(error), std::time::Instant::now()));
         }
     }
