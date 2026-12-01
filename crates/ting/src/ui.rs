@@ -216,6 +216,18 @@ pub fn DIM() -> Color {
     Color::Rgb(r, g, b)
 }
 
+/// Quieter than dim: brackets and scaffolding ink that must not compete
+/// with the labels they frame. Halfway between dim and the background.
+pub fn DIM_FAINT() -> Color {
+    let t = THEME.read();
+    let mix = |d: u8, b: u8| ((d as u16 + b as u16) / 2) as u8;
+    Color::Rgb(
+        mix(t.dim.0, t.bg.0),
+        mix(t.dim.1, t.bg.1),
+        mix(t.dim.2, t.bg.2),
+    )
+}
+
 pub fn BG() -> Color {
     let (r, g, b) = THEME.read().bg;
     Color::Rgb(r, g, b)

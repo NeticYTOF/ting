@@ -2926,3 +2926,41 @@ async fn tabs_info_and_lyrics_share_one_left_edge() {
         );
     }
 }
+
+#[tokio::test]
+async fn inactive_tab_brackets_are_hushed() {
+    // F3: the inactive tab keeps its exact brackets and width, but the
+    // bracket glyphs drop to quieter ink than the label itself so the
+    // filled active chip owns the hierarchy.
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    let (w, h) = (140u16, 40u16);
+    let rows = vec_for(w, h, &mut app).await;
+    let buf = styled_buf(w, h, &mut app);
+    let tab_row = rows
+        .iter()
+        .position(|r| r.contains("[Now Playing]"))
+        .expect("tab row") as u16;
+    let line = &rows[tab_row as usize];
+    let lyrics_at = line.find("[Lyrics]").expect("inactive tab");
+    let sum = |cell: &ratatui::buffer::Cell| -> u16 {
+        match cell.fg {
+            ratatui::style::Color::Rgb(r, g, b) => r as u16 + g as u16 + b as u16,
+            _ => 0,
+        }
+    };
+    // The bracket glyphs sit on faint ink, the label on dim ink: faint
+    // is strictly quieter, so the brackets never compete with the label.
+    let label_x = (lyrics_at + 1) as u16;
+    let label = buf[(label_x, tab_row)].clone();
+    for offset in [0, 7] {
+        let x = (lyrics_at + offset) as u16;
+        let cell = buf[(x, tab_row)].clone();
+        assert!(
+            sum(&cell) < sum(&label),
+            "bracket glyph not hushed: fg {:?} vs label {:?}",
+            cell.fg,
+            label.fg
+        );
+    }
+}

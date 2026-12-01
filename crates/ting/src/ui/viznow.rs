@@ -56,15 +56,22 @@ fn draw_top_row(f: &mut ratatui::Frame, app: &App, area: Rect) {
         if i > 0 {
             tabs.push(Span::raw("  "));
         }
-        let style = if i == app.visualizer_tab {
-            Style::new()
-                .fg(ratatui::style::Color::Black)
-                .bg(ACCENT())
-                .add_modifier(Modifier::BOLD)
+        if i == app.visualizer_tab {
+            tabs.push(Span::styled(
+                format!("[{title}]"),
+                Style::new()
+                    .fg(ratatui::style::Color::Black)
+                    .bg(ACCENT())
+                    .add_modifier(Modifier::BOLD),
+            ));
         } else {
-            Style::new().fg(DIM())
-        };
-        tabs.push(Span::styled(format!("[{title}]"), style));
+            // Scaffolding ink for the brackets (F3): same width and
+            // shape as the active chip, half the presence.
+            let faint = Style::new().fg(crate::ui::DIM_FAINT());
+            tabs.push(Span::styled("[", faint));
+            tabs.push(Span::styled(*title, Style::new().fg(DIM())));
+            tabs.push(Span::styled("]", faint));
+        }
     }
     let tabs_text = Line::from(tabs);
     let tab_w = (tabs_text.width() as u16 + 1).min(area.width.saturating_sub(12));

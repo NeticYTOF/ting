@@ -508,9 +508,14 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     .add_modifier(Modifier::BOLD),
             ));
         } else {
-            // Same brackets, dim ink: switching tabs changes colour only,
-            // never the row's width or left edge.
-            spans.push(Span::styled(format!("[{title}]"), Style::new().fg(DIM())));
+            // Same brackets, same width as the active chip (F3's look),
+            // but the brackets themselves drop to faint ink so the quiet
+            // tabs read as scaffolding, not shouting chips next to the
+            // filled pill.
+            let faint = Style::new().fg(crate::ui::DIM_FAINT());
+            spans.push(Span::styled("[", faint));
+            spans.push(Span::styled(*title, Style::new().fg(DIM())));
+            spans.push(Span::styled("]", faint));
         }
     }
     f.render_widget(
