@@ -610,22 +610,26 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             !rows[0].contains("ENTER play"),
             "{w}x{h} header duplicates the bottom key bar"
         );
-        // E6 + E7: a one-track list is too short for a readable square
-        // render, so the page draws NO art box rather than a tiny
-        // ring-plus-centre that reads as a face; with enough tracks the
-        // box matches the text block exactly (title row through list end).
-        let frame_top = rows.iter().position(|r| r.contains('┌'));
+        // G2 rides alongside E6: with enough tracks the box matches the
+        // text block exactly; with a short list the box instead keeps a
+        // readable square height top-aligned with the block — real art,
+        // never a tiny ring-plus-centre mock face, never a blank column.
         assert!(
-            frame_top.is_none(),
-            "{w}x{h} tiny list still draws a mock-face art box"
+            rows.iter().any(|r| r.contains("ALBUM ART")),
+            "{w}x{h} short list draws no art box at all"
         );
         let buf = styled_buf(w, h, &mut app);
         // Right-side text keeps its air twice over: at least one blank
         // cell inside the highlight band past the meta text, and one
         // more between the band and the cover frame's border.
         let row = &rows[list];
-        let meta_end = row.find("unheard").map(|x| x + "unheard".len());
-        let frame_x = row.find('│');
+        // Glyph columns, not byte offsets: the row carries multibyte
+        // markers, so &str::find would miscount by the width of the
+        // glyphs before the text being measured.
+        let meta_end = row
+            .find("unheard")
+            .map(|b| row[..b].chars().count() + "unheard".chars().count());
+        let frame_x = row.find('│').map(|b| row[..b].chars().count());
         if let (Some(meta_end), Some(frame_x)) = (meta_end, frame_x) {
             assert!(
                 frame_x >= meta_end + 1,

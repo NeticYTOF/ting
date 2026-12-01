@@ -118,19 +118,28 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         Rect::new(rows[2].x, flow[1].y, rows[2].width, head_block),
     );
 
-    // Cover art: the exact renderer the Now Playing panel uses. The box
-    // matches the text block EXACTLY — the title's first row through
-    // the list's last row. A box too short to host a readable render
-    // (inner width under 16 cells) is skipped outright so a tiny
-    // ring-plus-centre never reads as a face.
-    if app.settings.show_art && !app.detail_tracks.is_empty() {
+    // Cover art: the exact renderer the Now Playing panel uses. Beside
+    // a tall block the box matches the text block exactly (title row
+    // through list end); beside a short one it keeps its own readable
+    // height instead of collapsing into a mock face or vanishing.
+    if show_cover {
         let title_y = flow[1].y + 1; // skip the block's lead air row
-        let bottom = flow[3].bottom().min(rows[2].bottom());
-        let h = bottom.saturating_sub(title_y);
-        // A matched-height box must still host a SQUARE readable
-        // render: the CLI builds square art from rows*2 pixels, so
-        // shorter than 10 box rows means an under-16-wide face-like
-        // cluster — skip the box rather than draw a mock face.
+        let page_bottom = rows[2].bottom();
+        // G2: the art box no longer shrink-wraps a short text block —
+        // beside a 3-track list the matched box was ~6 rows and the art
+        // vanished at every size. The box keeps the block-matched height
+        // when the block is tall (E6's exact match), and otherwise
+        // grows to a readable 16-row square top-aligned with the block,
+        // so short albums get real art instead of twenty blank rows.
+        // Anything still too short for a square render stays skipped:
+        // no mock face, ever.
+        let matched_h = flow[3].bottom().min(page_bottom).saturating_sub(title_y);
+        let room_h = page_bottom.saturating_sub(title_y);
+        let h = if matched_h >= 10 {
+            matched_h
+        } else {
+            16.min(room_h)
+        };
         if h >= 10 {
             let art_area = Rect::new(cols[2].x, title_y, cols[2].width, h);
             crate::ui::art::draw_art(f, app, art_area);
