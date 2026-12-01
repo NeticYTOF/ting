@@ -93,18 +93,26 @@ fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     // pair rides the middle of the content with balanced air above and
     // below — the title is never pinned to absolute rows with a hole
     // under it, whatever the style paints.
-    let block_h = 11u16; // art(6) + air(1) + labels(3)
-    let gap_h = 2u16; // fixed 1-2 rows between title and visual
-                      // One group (pass 52): the volume readout left with the seek row,
-                      // so the centring pair is just block + gap + visual band — the
-                      // group rides the middle of [header .. seek] with balanced air.
+    // Centre on the DRAWN rows (pass 55): the block is only as tall as
+    // what it really paints — with art: art(6)+air+labels; without:
+    // just the labels, so the centred pair never counts blank rows.
+    // Four breathing rows stay clear above the seek row.
+    let gap_h = 2u16; // fixed rows between the title block and visual
+    let breath = 4u16; // clear air above the seek row
+    let art_lines = app.art_state.lines.read();
+    let block_h: u16 = if art_lines.is_empty() {
+        4 // labels(3) + air(1) — no art rows reserved
+    } else {
+        11 // art(6) + air(1) + labels(3)
+    };
+    drop(art_lines);
     let band_h = area
         .height
         .saturating_sub(block_h + gap_h)
-        .saturating_sub(4) // breathing rows above the seek
+        .saturating_sub(breath)
         .clamp(3, 14);
     let group_h = block_h + gap_h + band_h;
-    let slack = area.height.saturating_sub(group_h + 4);
+    let slack = area.height.saturating_sub(group_h + breath);
     let top_air = slack / 2;
     let start_y = area.y + top_air;
     let head = Rect::new(area.x, start_y, area.width, block_h);
@@ -121,42 +129,31 @@ fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 
 fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let art_cols = 12u16;
-    let art_rows = 6u16;
     let labels_h = 3;
-    let total_h = art_rows + 1 + labels_h;
-    // The caller seats this rect directly over the visual with a fixed
-    // one-row gap (pass 41, fix 2): the block fills it so its last
-    // label rides the gap row above the band.
-    let top = area.height.saturating_sub(total_h);
-
     let status = app.audio_status.borrow().clone();
     let lines = app.art_state.lines.read().clone();
+    // The block is only as tall as what it paints (pass 55): with art,
+    // art(6) + air + labels; without art, no reserved rows at all —
+    // the labels ride the top and the centring follows the drawn ink.
+    let has_art = !lines.is_empty();
+    let art_rows: u16 = if has_art { 6 } else { 0 };
+    let top = if has_art {
+        area.height.saturating_sub(art_rows + 1 + labels_h)
+    } else {
+        area.height.saturating_sub(labels_h)
+    };
     let x = area.x + (area.width.saturating_sub(art_cols)) / 2;
-    let art_rect = Rect::new(x, area.y + top, art_cols, art_rows);
-    if !lines.is_empty() {
+    let art_rect = Rect::new(x, area.y + top, art_cols, art_rows.max(1));
+    if has_art {
         let art: Vec<Line> = lines
             .iter()
             .take(art_rows as usize)
             .map(|l| art::ansi_line(l))
             .collect();
         f.render_widget(Paragraph::new(art).style(Style::new().bg(BG())), art_rect);
-    } else {
-        let glyph: Vec<Line> = (0..art_rows)
-            .map(|i| {
-                Line::from(Span::styled(
-                    if i == 0 || i == art_rows - 1 {
-                        "▓▓▓▓▓▓▓▓▓▓▓▓"
-                    } else {
-                        "▓░░░░░░░░░░▓"
-                    },
-                    Style::new().fg(DIM()),
-                ))
-            })
-            .collect();
-        f.render_widget(Paragraph::new(glyph).style(Style::new().bg(BG())), art_rect);
     }
 
-    let label_y = area.y + top + art_rows + 1;
+    let label_y = area.y + top + art_rows + if has_art { 1 } else { 0 };
     let label_area = Rect::new(area.x, label_y, area.width, labels_h);
     if let Some(t) = &status.now_playing {
         let l = vec![

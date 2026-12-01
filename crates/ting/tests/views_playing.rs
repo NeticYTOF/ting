@@ -823,24 +823,34 @@ async fn showcase_toast_parks_in_top_air_above_the_visual() {
 
 #[tokio::test]
 async fn showcase_identity_and_visual_centre_as_one_group() {
-    // Pass 43, fix 2: title + visual centre as one group at every size —
-    // the label rows move with the frame instead of pinning to absolute
-    // rows, whatever the style paints.
+    // Pass 55: the drawn group — labels (art only when real) + visual
+    // — centres in [header .. seek]: the air above the first drawn row
+    // matches the air below the visual within a rounding row, and four
+    // breathing rows stay above the seek.
     for style in ["filled", "bars", "mirrored", "wave"] {
         for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
             let mut app = test_app();
             app.view = ting::app::View::NowPlayingViz;
             app.settings.viz_style = style.to_string();
             let rows = vec_for(w, h, &mut app).await;
-            let label = rows
+            let title = rows
                 .iter()
-                .position(|r| r.contains("Unknown artist"))
-                .expect("artist label");
-            let frame_mid = h as usize / 2;
+                .position(|r| r.contains("Midnight Station") || r.contains("Unknown artist"))
+                .expect("title label row");
+            let seek = rows
+                .iter()
+                .rposition(|r| r.contains('⣿'))
+                .expect("seek row");
+            // The visual's rect ends before the seek's breathing rows —
+            // style-agnostic (sparse styles paint mid-band).
+            let group_bottom = ((title + 3 + 2 + 14) as usize).min(seek - 5);
+            let air_above = title - 1;
+            let air_below = seek - group_bottom - 1;
             assert!(
-                (label as i32 - frame_mid as i32).abs() <= 8,
-                "{w}x{h} {style}: label {label} drifts from the frame middle {frame_mid}"
+                (air_above as i32 - air_below as i32).abs() <= 2,
+                "{w}x{h} {style}: air {air_above} above vs {air_below} below — not centred"
             );
+            assert!(air_below >= 4, "{w}x{h}: seek needs its 4 breathing rows");
         }
     }
 }
