@@ -3432,6 +3432,42 @@ async fn visualizer_rule_meets_the_band_right_edge() {
 }
 
 #[tokio::test]
+async fn stats_and_discover_centre_their_content() {
+    // P6: the figures ride the middle of the page — no top-packed
+    // corner over a dead lower half.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        for view in [ting::app::View::Stats, ting::app::View::Discover] {
+            let mut app = test_app();
+            let id = app.library.read().tracks[0].id.clone();
+            app.scrobbles
+                .entries
+                .push(ting_core::scrobbles::ScrobbleEntry {
+                    track_id: id,
+                    at: 1234,
+                    title: String::new(),
+                    artist: String::new(),
+                });
+            app.view = view;
+            let rows = vec_for(w, h, &mut app).await;
+            let content: Vec<usize> = rows
+                .iter()
+                .enumerate()
+                .filter(|(i, r)| *i > 3 && *i < (h - 3) as usize && !r.trim().is_empty())
+                .map(|(i, _)| i)
+                .collect();
+            let first = *content.first().expect("content rows");
+            let last = *content.last().expect("content rows");
+            let mid = (first + last) / 2;
+            let frame_mid = h as usize / 2;
+            assert!(
+                (mid as i32 - frame_mid as i32).abs() <= 3,
+                "{w}x{h} {view:?} content mid {mid} off frame middle {frame_mid}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn tabs_info_and_lyrics_share_one_left_edge() {
     // One shared left edge (F2): the tab chip, the now-playing title and
     // the lyrics header all start on the same column at every size; a

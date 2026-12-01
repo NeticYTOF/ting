@@ -139,8 +139,13 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         )));
     }
 
+    // Centre the figures in their band (P6): stats sat in the top
+    // fraction of tall screens, stranding the rest as dead air.
+    let free = rows[4].height.saturating_sub(lines.len() as u16);
+    let mut centred = vec![Line::from(""); free as usize / 2];
+    centred.extend(lines);
     f.render_widget(
-        Paragraph::new(lines).style(Style::new().bg(crate::ui::BG())),
+        Paragraph::new(centred).style(Style::new().bg(crate::ui::BG())),
         rows[4],
     );
     f.render_widget(

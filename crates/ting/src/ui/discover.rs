@@ -120,7 +120,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         );
     }
     drop(lib);
-    f.render_widget(Paragraph::new(lines), rows[3]);
+    // Centre the block in its band (P6): discover sat in the top
+    // fraction of tall screens, stranding the bottom half.
+    let free = rows[3].height.saturating_sub(lines.len() as u16);
+    let mut centred = vec![Line::from(""); free as usize / 2];
+    centred.extend(lines);
+    f.render_widget(Paragraph::new(centred), rows[3]);
 }
 
 fn section(lines: &mut Vec<Line<'static>>, label: &str, count: usize) {
