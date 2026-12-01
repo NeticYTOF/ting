@@ -630,7 +630,11 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     .split(area);
 
     motif::header(f, rows[0], 2, "STREAMING");
-    motif::header_right(f, rows[0], "←→ source · F new link · ENTER fetch · q back ");
+    motif::header_right(
+        f,
+        rows[0],
+        "←→ source · F new link · ENTER fetch · Esc back ",
+    );
     // One left edge for the whole page (H6): the pills, chips, callout
     // and log all open on the header's own text column.
     let tabs = Rect {

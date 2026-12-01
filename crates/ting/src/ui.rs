@@ -42,7 +42,7 @@ pub fn footer_hint(app: &App) -> &'static str {
             View::Discover => "ENTER play · ? help · Esc back",
             View::Stats => "S switch view · ? help · Esc back",
             View::Visualizers => "V style · c family · ? help · Esc back",
-            View::Streaming => "←→ source · F new link · ENTER fetch · q back",
+            View::Streaming => "←→ source · F new link · ENTER fetch · Esc back",
             View::Splash => "←→ choose · ENTER open · ? help · q quit",
             View::AlbumDetail | View::ArtistDetail => "↑↓ choose · ENTER play · a queue · Esc back",
             View::Player => match app.tab {
@@ -83,7 +83,7 @@ pub fn compact_footer_hint(app: &App) -> Option<&'static str> {
             },
         },
         View::Settings => Some("↑↓ move · ←→ change · ? help"),
-        View::Streaming => Some("←→ source · ENTER fetch · q back"),
+        View::Streaming => Some("←→ source · ENTER fetch · Esc back"),
         _ => None,
     }
 }

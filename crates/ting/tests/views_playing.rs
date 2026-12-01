@@ -596,6 +596,29 @@ async fn q_and_esc_back_never_quit_off_the_splash() {
 }
 
 #[tokio::test]
+async fn back_is_promised_with_one_wording_everywhere() {
+    // N2: "Esc back" is the app's single back phrase — no surface says
+    // "q back", and the splash alone says "q quit".
+    let views = [
+        ting::app::View::Settings,
+        ting::app::View::Discover,
+        ting::app::View::Stats,
+        ting::app::View::Visualizers,
+        ting::app::View::Streaming,
+    ];
+    for view in views {
+        let mut app = test_app();
+        app.view = view;
+        let rows = vec_for(140, 40, &mut app).await;
+        let joined = rows.join("\n");
+        assert!(
+            !joined.contains("q back"),
+            "{view:?} still says 'q back': one wording only"
+        );
+    }
+}
+
+#[tokio::test]
 async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         let mut app = test_app();
