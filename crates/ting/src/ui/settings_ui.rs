@@ -171,9 +171,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         full.width.saturating_sub(2),
         full.height,
     );
+    //The content starts higher (pass 58, item 4): the rule hugs the
+    //header — no gap row rides between them.
     let rows = Layout::vertical([
         Constraint::Length(1), // header
-        Constraint::Length(1), // gap
         Constraint::Length(1), // dotted rule
         Constraint::Min(8),    // settings list
         Constraint::Length(1), // gap
@@ -185,8 +186,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     motif::header(f, rows[0], 3, "SETTINGS");
     f.render_widget(
-        motif::dotted_rule(rows[2].width as usize, "SETTINGS"),
-        rows[2],
+        motif::dotted_rule(rows[1].width as usize, "SETTINGS"),
+        rows[1],
     );
 
     const GROUPS: &[(&str, &[Row])] = &[
@@ -221,7 +222,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let selected = ROWS.get(app.settings_sel).copied().unwrap_or(Row::Volume);
     // Value column: every leader ends on the same column, every value
     // starts on the same column, and the selection band fills the row.
-    let row_w = rows[3].width as usize;
+    let row_w = rows[2].width as usize;
     let value_col = 28.min(row_w / 2);
     let mut flat: Vec<(Option<usize>, Line)> = Vec::new();
     let mut idx = 0;
@@ -300,7 +301,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         ));
     }
 
-    let visible = rows[3].height as usize;
+    let visible = rows[2].height as usize;
     let sel_pos = flat
         .iter()
         .position(|(i, _)| *i == Some(app.settings_sel))
@@ -374,7 +375,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             .collect()
     };
     let block = Block::new().style(Style::new().bg(crate::ui::BG()));
-    f.render_widget(Paragraph::new(lines).block(block), rows[3]);
+    f.render_widget(Paragraph::new(lines).block(block), rows[2]);
 
     // The hint counts HIDDEN ROWS only — never section headers or
     // blanks — and stays quiet when nothing hides (pass 42).
@@ -400,7 +401,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(hint_text, Style::new().fg(DIM()))))
             .style(Style::new().bg(crate::ui::BG())),
-        rows[5],
+        rows[4],
     );
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
@@ -408,7 +409,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),
-        rows[7],
+        rows[6],
     );
     if app.settings_prompt.is_some() {
         draw_prompt(f, app);

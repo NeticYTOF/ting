@@ -649,7 +649,7 @@ async fn settings_counter_counts_hidden_rows_only() {
     app.view = ting::app::View::Settings;
     app.settings_sel = 6;
     let rows = vec_for(100, 30, &mut app).await;
-    let window_top = rows.iter().skip(3).take(3).find(|r| !r.trim().is_empty());
+    let window_top = rows.iter().skip(2).take(3).find(|r| !r.trim().is_empty());
     assert!(
         window_top.is_some_and(|r| {
             let t = r.trim_start();
@@ -678,11 +678,12 @@ async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
             app.settings_sel = sel;
             let rows = vec_for(w, h, &mut app).await;
             // The panel's first content row sits right under the rule
-            // (row 3): never blank, never orphaned.
-            let first = if rows[3].trim().is_empty() {
+            // (pass 58: the rule hugs the header; the list opens at row 2):
+            // never blank, never orphaned.
+            let first = if rows[2].trim().is_empty() {
                 ""
             } else {
-                rows[3].trim()
+                rows[2].trim()
             };
             assert!(
                 sections.iter().any(|s| first.starts_with(s))
@@ -2436,8 +2437,10 @@ async fn final_spacing_and_toasts_clear_chrome() {
         app.view = ting::app::View::Settings;
         let rows = vec_for(w, h, &mut app).await;
         assert!(
-            rows[1].trim().is_empty(),
-            "{w}x{h} settings gap missing: {:?}",
+            // Pass 58: the rule hugs the header (row 1) — no dead gap
+            // row rides between them.
+            rows[1].contains('·'),
+            "{w}x{h} settings rule missing under the header: {:?}",
             rows[1]
         );
 
