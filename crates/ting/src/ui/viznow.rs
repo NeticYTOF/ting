@@ -88,22 +88,32 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    // The identity block seats itself relative to the visual (pass 41,
-    // fix 2): the head band is the block plus a fixed one-row gap, and
-    // the visual band begins right under it at every size and style —
-    // no absolute row, no hole under the title.
-    let head_h = 12u16; // art(6) + air(1) + labels(3) + gap(1)
-    let rows = Layout::vertical([
-        Constraint::Length(head_h),
-        Constraint::Min(0),
-        Constraint::Length(4),
-    ])
-    .split(area);
-    draw_art_and_labels(f, app, rows[0]);
+    // Title and visual centre as ONE group (pass 43, fix 2): the block
+    // (art, labels) and its visual band size up as a unit, then the
+    // pair rides the middle of the content with balanced air above and
+    // below — the title is never pinned to absolute rows with a hole
+    // under it, whatever the style paints.
+    let block_h = 11u16; // art(6) + air(1) + labels(3)
+    let gap_h = 2u16; // fixed 1-2 rows between title and visual
+    let wedge_h = 4u16;
+    let band_h = area
+        .height
+        .saturating_sub(block_h + gap_h + wedge_h)
+        .clamp(3, 14);
+    let group_h = block_h + gap_h + band_h + wedge_h;
+    let slack = area.height.saturating_sub(group_h);
+    let top_air = slack / 2;
+    let start_y = area.y + top_air;
+    let head = Rect::new(area.x, start_y, area.width, block_h);
+    let band = Rect::new(area.x, start_y + block_h + gap_h, area.width, band_h);
+    let wedge = Rect::new(area.x, band.bottom(), area.width, wedge_h);
+    // draw_art_and_labels seats the block to end one row above its
+    // rect bottom (the gap row), so hand it the block plus the gap.
+    draw_art_and_labels(f, app, head);
     // Bars fill the content width between its own margins (pass 39,
     // fix 1): the content rect already insets two columns a side.
-    draw_big_spectrum(f, app, rows[1]);
-    draw_volume_wedge(f, app, rows[2]);
+    draw_big_spectrum(f, app, band);
+    draw_volume_wedge(f, app, wedge);
 }
 
 fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
@@ -114,7 +124,7 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     // The caller seats this rect directly over the visual with a fixed
     // one-row gap (pass 41, fix 2): the block fills it so its last
     // label rides the gap row above the band.
-    let top = area.height.saturating_sub(total_h + 1);
+    let top = area.height.saturating_sub(total_h);
 
     let status = app.audio_status.borrow().clone();
     let lines = app.art_state.lines.read().clone();

@@ -585,6 +585,13 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
         }
         return Rect::new(x, frame.y + 3, w, h);
     }
+    // The showcase visualizer (pass 43, fix 1): its visuals paint the
+    // whole width down to the bottom chrome, so the toast parks in the
+    // frame's top air — over the pill gap, covering nothing, never
+    // kissing the lowest bars.
+    if app.view == View::NowPlayingViz {
+        return Rect::new(x, frame.y + 3, w, h);
+    }
     if app.view != View::Player {
         return above_chrome;
     }

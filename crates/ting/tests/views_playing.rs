@@ -663,6 +663,47 @@ async fn settings_counter_counts_hidden_rows_only() {
         window_top
     );
 }
+
+#[tokio::test]
+async fn showcase_toast_parks_in_top_air_above_the_visual() {
+    // Pass 43, fix 1: the w screen's visuals paint down into the bottom
+    // chrome, so its toast parks in the frame's top air — over the pill
+    // gap where it covers nothing, at every size.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::NowPlayingViz;
+        let frame = ratatui::layout::Rect::new(0, 0, w, h);
+        let rect = ting::ui::toast_rect(frame, &app, 1, "Visuals: bars".len());
+        assert_eq!(
+            rect.y, 3,
+            "{w}x{h} toast must park in the top air, got {rect:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn showcase_identity_and_visual_centre_as_one_group() {
+    // Pass 43, fix 2: title + visual centre as one group at every size —
+    // the label rows move with the frame instead of pinning to absolute
+    // rows, whatever the style paints.
+    for style in ["filled", "bars", "mirrored", "wave"] {
+        for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+            let mut app = test_app();
+            app.view = ting::app::View::NowPlayingViz;
+            app.settings.viz_style = style.to_string();
+            let rows = vec_for(w, h, &mut app).await;
+            let label = rows
+                .iter()
+                .position(|r| r.contains("Unknown artist"))
+                .expect("artist label");
+            let frame_mid = h as usize / 2;
+            assert!(
+                (label as i32 - frame_mid as i32).abs() <= 8,
+                "{w}x{h} {style}: label {label} drifts from the frame middle {frame_mid}"
+            );
+        }
+    }
+}
 #[tokio::test]
 async fn back_is_promised_with_one_wording_everywhere() {
     // N2: "Esc back" is the app's single back phrase — no surface says
