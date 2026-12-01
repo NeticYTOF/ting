@@ -735,12 +735,19 @@ async fn fetch_prompt_keeps_a_gap_to_the_cover_frame() {
         assert_eq!(box_left, 2, "{w}x{h}: box must open on col 2");
         let instr = rows
             .iter()
-            .find(|r| r.contains("ENTER fetches"))
+            .find(|r| r.contains("ENTER fetch"))
             .expect("instruction row");
         assert!(
-            instr.contains("cancels:"),
+            instr.contains("Esc cancels"),
             "{w}x{h}: instruction truncated mid-word: {instr:?}"
         );
+        // One pad column off the border (pass 58, item 3).
+        let border = instr.chars().position(|c| c == '│').expect("left border");
+        let text_start = instr
+            .chars()
+            .position(|c| !c.is_whitespace() && c != '│')
+            .expect("text");
+        assert!(text_start > border + 1, "{w}x{h}: text touches the border");
     }
 }
 

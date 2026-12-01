@@ -741,9 +741,9 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
         .style(Style::new().bg(Color::Rgb(28, 30, 44)));
     let lines = vec![
         Line::from(Span::styled(
-            // Fits the narrowest box whole — never clipped mid-word
-            // (pass 54).
-            "Paste link, ENTER fetches, Esc cancels:",
+            // One pad column off the border (pass 58) and still
+            // whole in the narrowest box.
+            " Paste URL · ENTER fetch · Esc cancels ",
             Style::new().fg(DIM()),
         )),
         Line::from(vec![
