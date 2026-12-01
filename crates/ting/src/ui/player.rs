@@ -1000,12 +1000,13 @@ pub(crate) fn seekbar_line(
     } else {
         0.0
     };
-    // Reserve room for the volume meter (and, when there is space, the
-    // transport glyphs) before sizing the dotted wave.
-    let compact = width < 58;
-    // The wave keeps its proven wide/compact budget; the flex spacer
-    // below lands the right group on the edge regardless (pass 39).
-    let wave_width = width.saturating_sub(if compact { 12 } else { 30 });
+    // The transport glyphs outrank strip air (pass 50, fix 1): they
+    // ride along from 44 columns wide, and only truly cramped bars
+    // drop them — the volume meter comes with them.
+    let compact = width < 44;
+    // The flex spacer below lands the right group on the edge
+    // regardless (pass 39).
+    let wave_width = width.saturating_sub(if compact { 12 } else { 22 });
     let wave = motif::wave(
         pct,
         status.playing,
@@ -1014,9 +1015,10 @@ pub(crate) fn seekbar_line(
         status.elapsed_secs,
     );
     // The wave carries its own lead space; the row opens at its pane's
-    // first column, so trim it (pass 39, fix 2).
+    // first column, so trim it and bank the freed column into the mid
+    // air so the row still fills the pane's last cell (pass 50, fix 2).
     let wave = wave.trim_start().to_string();
-    let segs_total = if compact { 4 } else { 8 };
+    let segs_total = if width >= 58 { 8 } else { 4 };
     let segs = ((status.volume * segs_total as f32).ceil() as usize).min(segs_total);
     let mut meter = String::from("[");
     for i in 0..segs_total {
@@ -1025,7 +1027,7 @@ pub(crate) fn seekbar_line(
     meter.push(']');
     let vol_label = if muted {
         " MUTE".to_string()
-    } else if compact {
+    } else if width < 58 {
         // The wave string carries its own padding; a leading space here
         // would push the % past the panel edge on narrow terminals.
         format!("{:>3}%", (status.volume * 100.0) as u32)

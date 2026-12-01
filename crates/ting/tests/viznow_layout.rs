@@ -227,6 +227,56 @@ fn spectrum_is_big_and_shaped_with_bass_peak() {
     );
 }
 
+#[tokio::test]
+async fn the_seek_row_keeps_its_transport_glyphs_when_cramped() {
+    // Pass 50, fix 1: at 100x30 the player's seek row still carries
+    // the transport glyphs and the volume meter — strip air yields
+    // first, the controls never drop off.
+    let mut app = viz_app();
+    app.view = ting::app::View::Player;
+    use ratatui::backend::TestBackend;
+    let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    term.draw(|f| ting::ui::draw(f, &mut app)).unwrap();
+    let buffer = term.backend().buffer().clone();
+    let rows: Vec<String> = (0..30u16)
+        .map(|y| {
+            (0..100u16)
+                .map(|x| buffer[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+        .collect();
+    let seek = rows
+        .iter()
+        .rfind(|r| r.contains('⣿') || r.contains('%'))
+        .expect("seek row");
+    assert!(seek.contains('⏮'), "prev glyph rides: {seek:?}");
+    assert!(seek.contains('⏭'), "next glyph rides: {seek:?}");
+    assert!(seek.contains('▪'), "volume meter rides: {seek:?}");
+}
+
+#[test]
+fn w_screen_seek_fills_to_two_col_margin() {
+    // Pass 50, fix 2: the w screen's seek row ends exactly on the pane
+    // edge — two clear columns from the frame's right side — the same
+    // margin it keeps on the left.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = viz_app();
+        let rows = rows_at(w, h, &mut app);
+        let seek = rows
+            .iter()
+            .rfind(|r| r.contains('⣿'))
+            .expect("seek row");
+        let last = seek.trim_end();
+        let last_col = last.chars().count() - 1;
+        assert_eq!(
+            last_col as u16,
+            w - 3,
+            "{w}x{h} seek ends at {last_col}, not the pane edge {}",
+            w - 3
+        );
+    }
+}
+
 #[test]
 fn volume_progress_render_once() {
     // Pass 49: volume shows exactly once — the seek row's mini bar
