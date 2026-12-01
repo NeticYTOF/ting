@@ -79,8 +79,12 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
     }
     let frame = f.area();
     let w = 64.min(frame.width.saturating_sub(4));
+    // P2: the palette caps its window at half the frame so tall lists
+    // never run the box to the screen floor, and its TOP docks on the
+    // family band — where a compact box floats — growing downward.
     let visible = (frame.height.saturating_sub(10) as usize)
         .clamp(6, 16)
+        .min(((frame.height / 2) as usize).saturating_sub(4).max(3))
         .min(hits.len().max(1));
     let start = app
         .palette_sel
@@ -90,7 +94,13 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
     let shown = &hits[start..(start + visible).min(hits.len())];
     let h = (shown.len() as u16 + 5 + u16::from(start + visible < hits.len()))
         .min(frame.height.saturating_sub(2));
-    let area = overlay_rect(frame, w, h);
+    let w64 = w;
+    // The band where a compact family box floats: same math as the
+    // search box anchor, so every overlay's top row reads on one line.
+    let band_top = overlay_rect(frame, w64, h.min(8)).y;
+    let x = frame.x + frame.width.saturating_sub(w64) / 2;
+    let y = band_top.min(frame.bottom().saturating_sub(h));
+    let area = Rect::new(x, y, w64, h);
     let mut lines = vec![
         Line::from(vec![
             Span::styled(" / ", Style::new().fg(ACCENT())),

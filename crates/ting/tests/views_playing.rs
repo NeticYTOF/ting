@@ -1733,13 +1733,32 @@ async fn every_floating_box_docks_on_one_anchor() {
             .position(|r| r.contains('╭'))
             .expect("playlist top"),
     );
-    let spread = tops.iter().max().unwrap() - tops.iter().min().unwrap();
+    // P2: the palette rides the same band — its top sits within one row
+    // of the compact boxes, however tall its list grows.
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.palette_open = true;
+    let rows = vec_for(100, 30, &mut app).await;
+    let palette_top = rows
+        .iter()
+        .position(|r| r.contains('╭'))
+        .expect("palette top");
+    let palette_bottom = rows
+        .iter()
+        .rposition(|r| r.contains('╰'))
+        .expect("palette bottom");
+    let family_min = tops.iter().min().unwrap();
+    let palette_spread = palette_top.abs_diff(*family_min);
     assert!(
-        spread <= 2,
-        "floating boxes dock {spread} rows apart: {tops:?}",
+        palette_spread <= 2,
+        "palette docks {palette_spread} rows off the family band: {palette_top} vs {tops:?}"
+    );
+    // Tall lists stop short of the floor: a breath of screen stays free.
+    assert!(
+        palette_bottom <= 24,
+        "100x30 palette runs to the floor: bottom {palette_bottom}"
     );
 }
-
 #[tokio::test]
 async fn queue_save_prompt_offers_a_new_playlist() {
     // H4: L on the queue saves the queue as a NEW playlist — the prompt
