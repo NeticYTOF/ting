@@ -243,7 +243,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             let label_w = label.chars().count();
             let value_budget = row_w.saturating_sub(value_col + 2);
             let value = if value.chars().count() > value_budget && value_budget > 1 {
-                let t: String = value.chars().take(value_budget - 1).collect();
+                let t: String = value
+                    .chars()
+                    .take(value_budget - 1)
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string();
                 format!("{t}…")
             } else {
                 value

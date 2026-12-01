@@ -56,6 +56,8 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
                 .chars()
                 .take(max.saturating_sub(1))
                 .collect::<String>()
+                .trim_end()
+                .to_string()
                 + "…"
         };
         vec![

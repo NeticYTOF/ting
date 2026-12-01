@@ -256,7 +256,12 @@ fn clip_cell(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
     }
-    let t: String = s.chars().take(max.saturating_sub(1)).collect();
+    let t: String = s
+        .chars()
+        .take(max.saturating_sub(1))
+        .collect::<String>()
+        .trim_end()
+        .to_string();
     format!("{t}…")
 }
 

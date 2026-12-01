@@ -157,7 +157,7 @@ fn row(lines: &mut Vec<Line<'static>>, title: &str, sub: &str) {
             out.push(c);
             used += cw;
         }
-        format!("{out}…")
+        format!("{}…", out.trim_end())
     };
     let pad_to = |s: &str, w: usize| {
         let sw: usize = s.chars().map(|c| c.width().unwrap_or(0)).sum();

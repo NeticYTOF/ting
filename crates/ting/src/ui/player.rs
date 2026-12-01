@@ -414,7 +414,12 @@ fn clip(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
     }
-    let t: String = s.chars().take(max.saturating_sub(1)).collect();
+    let t: String = s
+        .chars()
+        .take(max.saturating_sub(1))
+        .collect::<String>()
+        .trim_end()
+        .to_string();
     format!("{t}…")
 }
 
@@ -437,10 +442,15 @@ pub(crate) fn clip_words(s: &str, max: usize) -> String {
         out.push_str(word);
     }
     if out.is_empty() {
-        let t: String = s.chars().take(max.saturating_sub(1)).collect();
+        let t: String = s
+            .chars()
+            .take(max.saturating_sub(1))
+            .collect::<String>()
+            .trim_end()
+            .to_string();
         return format!("{t}…");
     }
-    format!("{out}…")
+    format!("{}…", out.trim_end())
 }
 
 fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {

@@ -56,7 +56,12 @@ fn fit(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         text.to_string()
     } else {
-        let prefix: String = text.chars().take(max.saturating_sub(1)).collect();
+        let prefix: String = text
+            .chars()
+            .take(max.saturating_sub(1))
+            .collect::<String>()
+            .trim_end()
+            .to_string();
         format!("{prefix}…")
     }
 }
@@ -74,7 +79,9 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
     }
     let frame = f.area();
     let w = 64.min(frame.width.saturating_sub(4));
-    let visible = (frame.height.saturating_sub(10) as usize).clamp(6, 16).min(hits.len().max(1));
+    let visible = (frame.height.saturating_sub(10) as usize)
+        .clamp(6, 16)
+        .min(hits.len().max(1));
     let start = app
         .palette_sel
         .saturating_add(1)
@@ -389,7 +396,11 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         let pad = inner_w.saturating_sub(3 + text.chars().count());
         lines.push(Line::from(vec![
             Span::styled(
-                if selected { " ▶ ".to_string() } else { format!(" {marker}") },
+                if selected {
+                    " ▶ ".to_string()
+                } else {
+                    format!(" {marker}")
+                },
                 Style::new().fg(if selected { Color::Black } else { DIM() }),
             ),
             Span::styled(format!("{text}{}", " ".repeat(pad)), style),

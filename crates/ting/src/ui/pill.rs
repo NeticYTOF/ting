@@ -93,6 +93,8 @@ pub fn draw(f: &mut ratatui::Frame, app: &App) {
         hint.chars()
             .take(max_hint.saturating_sub(1))
             .collect::<String>()
+            .trim_end()
+            .to_string()
             + "…"
     } else {
         hint.to_string()

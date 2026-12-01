@@ -632,7 +632,12 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
     if lines.len() > h.saturating_sub(2) as usize {
         lines.truncate((h - 2) as usize);
         if let Some(last) = lines.last_mut() {
-            let trimmed: String = last.chars().take(inner.saturating_sub(1)).collect();
+            let trimmed: String = last
+                .chars()
+                .take(inner.saturating_sub(1))
+                .collect::<String>()
+                .trim_end()
+                .to_string();
             *last = format!("{trimmed}…");
         }
     }

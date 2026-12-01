@@ -157,7 +157,12 @@ fn truncate(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
     } else {
-        let t: String = s.chars().take(max.saturating_sub(1)).collect();
+        let t: String = s
+            .chars()
+            .take(max.saturating_sub(1))
+            .collect::<String>()
+            .trim_end()
+            .to_string();
         format!("{t}…")
     }
 }

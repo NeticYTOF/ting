@@ -1655,6 +1655,31 @@ async fn streaming_page_keeps_one_edge_and_whole_chips() {
 }
 
 #[tokio::test]
+async fn clipped_text_never_leaves_air_before_the_ellipsis() {
+    // H7: truncation glues the ellipsis to the last kept glyph — a
+    // clipped word reads "wor…" never "wor …".
+    for (w, h) in [(100u16, 30u16), (140, 40)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        let mut st = playing_status();
+        st.now_playing = Some(ting_core::Track::local(std::path::PathBuf::from(
+            "/music/A very long track name that will certainly be clipped at narrow widths here.flac",
+        )));
+        st.now_playing.as_mut().unwrap().artist = "An artist with a deliberately long name ".into();
+        st.now_playing.as_mut().unwrap().album = "Album titles also grow long ".to_string();
+        let (_tx, rx) = tokio::sync::watch::channel(st);
+        app.audio_status = rx;
+        let rows = vec_for(w, h, &mut app).await;
+        for row in &rows {
+            assert!(
+                !row.contains(" …"),
+                "{w}x{h} air before the ellipsis: {row:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn queue_save_prompt_offers_a_new_playlist() {
     // H4: L on the queue saves the queue as a NEW playlist — the prompt
     // says so, names no rename, and carries no stray glyph.
