@@ -156,8 +156,15 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             cover_h
         };
         if box_h >= 10 {
-            let art_area = Rect::new(cols[2].x, rows[2].y, cols[2].width, box_h);
-            crate::ui::art::draw_art(f, app, art_area);
+            // Q2: the box top rides the text block's top (the title
+            // row, one past its lead air) — the frame opens level with
+            // the words beside it, not far above the centred list.
+            let art_y = flow[1].y.saturating_add(1);
+            let art_h = box_h.min(rows[2].bottom().saturating_sub(art_y));
+            if art_h >= 10 {
+                let art_area = Rect::new(cols[2].x, art_y, cols[2].width, art_h);
+                crate::ui::art::draw_art(f, app, art_area);
+            }
         }
     }
     // The selectable list: one left edge, titles in a wide column, the
