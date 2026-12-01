@@ -10,6 +10,7 @@ pub enum View {
     Splash,
     Player,
     Visualizers,
+    NowPlayingViz,
     Streaming,
     Settings,
     AlbumDetail,

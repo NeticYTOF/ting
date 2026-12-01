@@ -42,6 +42,7 @@ pub fn footer_hint(app: &App) -> &'static str {
             View::Discover => "ENTER play · ? help · Esc back",
             View::Stats => "S switch view · ? help · Esc back",
             View::Visualizers => "V style · c family · ? help · Esc back",
+            View::NowPlayingViz => "V style · c family · SPACE pause · ? help · Esc back",
             View::Streaming => "←→ source · F new link · ENTER fetch · Esc back",
             View::Splash => "←→ choose · ENTER open · ? help · q quit",
             View::AlbumDetail | View::ArtistDetail => "↑↓ choose · ENTER play · a queue · Esc back",
@@ -285,6 +286,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         View::Splash => splash::draw(f, app),
         View::Player => player::draw(f, app),
         View::Visualizers => splash::draw_visualizers(f, app),
+        View::NowPlayingViz => viznow::draw(f, app),
         View::Streaming => splash::draw_streaming(f, app),
         View::Settings => settings_ui::draw(f, app),
         View::ArtistDetail => detail::draw(f, app),
@@ -547,6 +549,7 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
         // on the seek bar or the visualizer.
         View::Player => 6 + crate::ui::player::player_art_heights(frame.height).1,
         View::Visualizers => 3,
+        View::NowPlayingViz => 3,
         View::Streaming => 9,
         View::Settings => 2,
         View::Stats => 3,
@@ -857,6 +860,20 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                 [("ENTER", "play the newest find"), ("Esc", "back")]
                     .iter()
                     .map(|(k, w)| hint(k, w)),
+            );
+        }
+        View::NowPlayingViz => {
+            lines.push(section(" full-screen player "));
+            lines.extend(
+                [
+                    ("w", "open the full-screen player"),
+                    ("V", "cycle the visual style"),
+                    ("c", "cycle the visual family"),
+                    ("SPACE", "play or pause"),
+                    ("Esc", "back"),
+                ]
+                .iter()
+                .map(|(k, w)| hint(k, w)),
             );
         }
         View::Stats => {
@@ -1436,14 +1453,27 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 // Back from the full-screen pages is the splash nav,
                 // their home base.
                 app.view = View::Splash;
+            } else if app.view == View::NowPlayingViz {
+                // The showcase visualizer returns to the player it
+                // grew out of — w and Esc mean the same trip back.
+                app.view = View::Player;
             } else {
                 app.view = View::Splash;
             }
         }
-        KeyCode::Esc if app.view == View::Visualizers || app.view == View::Streaming => {
+        KeyCode::Esc
+            if app.view == View::Visualizers
+                || app.view == View::Streaming
+                || app.view == View::NowPlayingViz =>
+        {
             // The footer owns navigation and says "Esc back": leave the
-            // full-screen pages for the splash, their home base.
-            app.view = View::Splash;
+            // full-screen pages for the splash, their home base — and
+            // the showcase player returns to the player view.
+            app.view = if app.view == View::NowPlayingViz {
+                View::Player
+            } else {
+                View::Splash
+            };
         }
         KeyCode::Char('?') => app.show_help = true,
         KeyCode::Char(' ') => crate::audio::toggle(app).await,
@@ -1660,6 +1690,15 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             } else {
                 app.view = View::Visualizers;
                 app.pill_index = 1;
+            }
+        }
+        // w opens the full-screen Now Playing visualizer and toggles
+        // back out of it — one showcase key, no modifier, no clash.
+        KeyCode::Char('w') => {
+            if app.view == View::NowPlayingViz {
+                app.view = View::Player;
+            } else {
+                app.view = View::NowPlayingViz;
             }
         }
         KeyCode::Char('m') if key.modifiers.is_empty() => app.pill_mode = !app.pill_mode,

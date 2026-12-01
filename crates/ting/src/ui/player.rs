@@ -633,7 +633,10 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     );
                     let budget = w.saturating_sub(7 + tail_txt.chars().count() + 4);
                     let shown = if eq_text.chars().count() > budget {
-                        let bare = format!("eq {}", app.settings.eq);
+                        // The row's own "eq" label already introduces
+                        // the line: the bare shape drops the theme
+                        // segment without restating the label.
+                        let bare = app.settings.eq.clone();
                         if bare.chars().count() <= budget {
                             bare
                         } else {
