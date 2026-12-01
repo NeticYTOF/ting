@@ -89,7 +89,19 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     section(&mut lines, "most played", played.len());
     for (t, n) in &played {
-        row(&mut lines, &t.title, &format!("{} · {n} plays", t.artist));
+        row(
+            &mut lines,
+            &t.title,
+            &format!(
+                "{} · {}",
+                t.artist,
+                if *n == 1 {
+                    "1 play".to_string()
+                } else {
+                    format!("{n} plays")
+                }
+            ),
+        );
     }
     if played.is_empty() {
         empty(
@@ -155,7 +167,10 @@ fn row(lines: &mut Vec<Line<'static>>, title: &str, sub: &str) {
     let s = clip(sub, 32);
     lines.push(Line::from(vec![
         Span::raw("   "),
-        Span::styled(pad_to(&t, 34), Style::new().fg(ratatui::style::Color::White)),
+        Span::styled(
+            pad_to(&t, 34),
+            Style::new().fg(ratatui::style::Color::White),
+        ),
         Span::styled(s, Style::new().fg(DIM())),
     ]));
 }

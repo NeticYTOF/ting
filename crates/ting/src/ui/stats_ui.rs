@@ -64,7 +64,11 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     lines.push(Line::from(vec![
         Span::styled(" tracks played  ", Style::new().fg(DIM())),
         Span::styled(
-            format!("{total_plays}"),
+            if total_plays == 1 {
+                "1 play".to_string()
+            } else {
+                format!("{total_plays} plays")
+            },
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         ),
         Span::styled("   listening time  ", Style::new().fg(DIM())),
@@ -114,7 +118,14 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 format!("{:<28}", truncate(title, 28)),
                 Style::new().fg(Color::Gray),
             ),
-            Span::styled(format!(" {:>3} plays", plays), Style::new().fg(ACCENT())),
+            Span::styled(
+                if *plays == 1 {
+                    "  1 play".to_string()
+                } else {
+                    format!(" {:>3} plays", plays)
+                },
+                Style::new().fg(ACCENT()),
+            ),
             Span::styled(
                 format!(" · {}", truncate(artist, 18)),
                 Style::new().fg(DIM()),

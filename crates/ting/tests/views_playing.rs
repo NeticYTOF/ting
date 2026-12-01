@@ -2689,6 +2689,40 @@ async fn stats_screen_reads_from_play_counts() {
 }
 
 #[tokio::test]
+async fn one_play_reads_singular_everywhere() {
+    // H2: a single play never reads "1 plays" — stats and discover
+    // both say "1 play".
+    let mut app = test_app();
+    let id = app.library.read().tracks[0].id.clone();
+    app.play_counts.insert(id, 1);
+    app.view = ting::app::View::Stats;
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("tracks played  1 play"),
+        "stats header singular: {joined:?}"
+    );
+    assert!(!joined.contains("1 plays"), "stats leak '1 plays'");
+
+    let mut app = test_app();
+    let id = app.library.read().tracks[0].id.clone();
+    app.scrobbles
+        .entries
+        .push(ting_core::scrobbles::ScrobbleEntry {
+            track_id: id,
+            at: 1234,
+            title: String::new(),
+            artist: String::new(),
+        });
+    app.view = ting::app::View::Discover;
+    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    assert!(
+        joined.contains("1 play"),
+        "discover most-played singular: {joined:?}"
+    );
+    assert!(!joined.contains("1 plays"), "discover leaks '1 plays'");
+}
+
+#[tokio::test]
 async fn sort_and_filter_show_in_the_library_header() {
     let mut app = test_app();
     app.selected_sidebar = ting::app::SidebarSection::TopArtists;
