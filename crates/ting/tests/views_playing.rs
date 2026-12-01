@@ -558,6 +558,44 @@ async fn search_finds_albums_and_opens_their_detail_page() {
 }
 
 #[tokio::test]
+async fn q_and_esc_back_never_quit_off_the_splash() {
+    // M1: the footers promise q/Esc "back" on the full-screen pages;
+    // only the splash's own q quits the app.
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    for view in [ting::app::View::Visualizers, ting::app::View::Streaming] {
+        let mut app = test_app();
+        app.view = view;
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
+        assert!(!app.should_quit, "{view:?}: plain q must go back, not quit",);
+        assert_eq!(
+            app.view,
+            ting::app::View::Splash,
+            "{view:?}: q backs to splash"
+        );
+
+        let mut app = test_app();
+        app.view = view;
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+        assert_eq!(
+            app.view,
+            ting::app::View::Splash,
+            "{view:?}: Esc must honour the footer's back promise",
+        );
+    }
+    // The splash itself: q still quits.
+    let mut app = test_app();
+    app.view = ting::app::View::Splash;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
+    assert!(app.should_quit, "splash q keeps its quit meaning");
+}
+
+#[tokio::test]
 async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         let mut app = test_app();
@@ -585,26 +623,33 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             .iter()
             .position(|r| r.contains("↑↓ choose"))
             .expect("hints");
-        // E5: the block tops the page — the metadata sits within a few
-        // rows of the rule, the list's slack breathes above the pinned
-        // hints, and the hint bar owns the bottom row.
+        // L1: the block centres in its column beside the full-height
+        // cover, so the metadata no longer needs to hug the rule — it
+        // must merely stay in the page's upper half and clear of the
+        // hints.
         assert!(
-            header <= 8,
-            "{w}x{h} block floats below the rule: header {header}"
+            header <= (h as usize) / 2,
+            "{w}x{h} block sinks below the page middle: header {header}"
         );
         assert_eq!(
             hints,
             h as usize - 2,
             "{w}x{h} hints not pinned at the band bottom: {hints}"
         );
-        // One shared left edge: the album name's first glyph column equals
-        // the row's title-text column (marker width + gutter from the same
-        // widget), measured from the string the frame actually rendered.
-        let title_x = rows[header - 1].find(|c: char| !c.is_whitespace());
-        let marker_x = rows[list].find(|c: char| !c.is_whitespace()).map(|x| x + 2);
+        // One shared left edge (L3): the highlight band opens on the
+        // head title's own column — no band cell sits left of the
+        // page's text edge — and the track title follows the marker.
+        let title_x = rows[header - 1].chars().position(|c| !c.is_whitespace());
+        let buf = styled_buf(w, h, &mut app);
+        let acc = ratatui::style::Color::Rgb(122, 162, 247);
+        let band_x = (0..w)
+            .find(|x| buf[(*x, list as u16)].bg == acc)
+            .expect("band on the selected row");
         assert_eq!(
-            title_x, marker_x,
-            "{w}x{h} title sits off the row left edge: {title_x:?} vs {marker_x:?}"
+            title_x.map(|x| x as u16),
+            Some(band_x),
+            "{w}x{h} band starts {band_x}, title edge {:?}: one left edge only",
+            title_x
         );
         assert!(
             !rows[0].contains("ENTER play"),
@@ -646,9 +691,17 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             );
         }
         // The marker lives inside the highlight band: its column carries
-        // the same accent background as the row's text.
-        let arrow_x = rows[list].find('▶').expect("marker");
-        let text_x = rows[list].find("Afterglow").expect("text");
+        // the same accent background as the row's text. Glyph columns,
+        // not byte offsets — the row holds multibyte glyphs.
+        let row_s = &rows[list];
+        let arrow_x = row_s
+            .find('▶')
+            .map(|b| row_s[..b].chars().count())
+            .expect("marker");
+        let text_x = row_s
+            .find("Afterglow")
+            .map(|b| row_s[..b].chars().count())
+            .expect("text");
         assert_eq!(
             buf[(arrow_x as u16, list as u16)].bg,
             buf[(text_x as u16, list as u16)].bg,

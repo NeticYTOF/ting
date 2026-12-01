@@ -67,32 +67,53 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     ])
     .split(rows[2]);
     let list_area = cols[0];
+    // L1: the cover owns its whole column — the band's top through
+    // nearly its bottom — so a short album's page shows a real piece
+    // of art instead of a lone 16-row box over a dead band, and the
+    // two columns fill the page together.
+    let cover_h = if show_cover {
+        rows[2].height.saturating_sub(1)
+    } else {
+        0
+    };
 
-    // The block tops the page under the rule (E5): leading air, name,
-    // metadata, one gap, then the list. The bottom key bar is pinned by
-    // the layout, so the slack lives between the list and the hints
-    // instead of floating the block mid-band.
+    // The block centres in its column (L1): leading air, name,
+    // metadata, one gap, the list, then trailing air. With the cover
+    // column filling the band beside it, a short album reads as one
+    // balanced page instead of a top-packed corner over a dead band.
     let head_block = 3;
     let list_rows_needed = if app.detail_tracks.is_empty() {
         3 // the empty note: air, message, way out
     } else {
         app.detail_tracks.len().max(1) as u16
     };
-    let flow_h = head_block + 1 + list_rows_needed;
+    let flow_h = head_block + 1 + list_rows_needed + 1;
+    let top_air = list_area
+        .height
+        .saturating_sub(flow_h)
+        .saturating_sub(2) // keep the band's own breathing room intact
+        / 2;
     let flow = Layout::vertical([
-        Constraint::Length(0), // top-aligned: no float above the block
+        Constraint::Length(top_air), // centred: balanced air above…
         Constraint::Length(head_block),
         Constraint::Length(1),
         Constraint::Length(list_rows_needed),
-        Constraint::Min(0), // remaining space breathes above the hints
+        Constraint::Min(0), // …and below, never floating the block
     ])
     .split(list_area);
-    let _ = flow_h;
 
     motif::header(f, rows[0], app.pill_index, &format!("{label} · {focus}"));
     // The bottom key bar owns the page's keys (A5): the header carries
     // only the identity, so no hint is told twice on one screen.
-    f.render_widget(motif::dotted_rule(rows[1].width as usize, label), rows[1]);
+    // L2: the rule and the cover box share one right edge: the rule
+    // paints to the same column the box's border closes on, so the
+    // header reads as one aligned band, not two ragged ones.
+    let rule_w = if show_cover {
+        (cols[2].right() - rows[1].x + 1) as usize
+    } else {
+        rows[1].width as usize
+    };
+    f.render_widget(motif::dotted_rule(rule_w, label), rows[1]);
 
     let total = app.detail_tracks.len();
     let total_secs: f64 = app.detail_tracks.iter().map(|t| t.duration_secs).sum();
@@ -118,32 +139,14 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         Rect::new(rows[2].x, flow[1].y, rows[2].width, head_block),
     );
 
-    // Cover art: the exact renderer the Now Playing panel uses. Beside
-    // a tall block the box matches the text block exactly (title row
-    // through list end); beside a short one it keeps its own readable
-    // height instead of collapsing into a mock face or vanishing.
-    if show_cover {
-        let title_y = flow[1].y + 1; // skip the block's lead air row
-        let page_bottom = rows[2].bottom();
-        // G2: the art box no longer shrink-wraps a short text block —
-        // beside a 3-track list the matched box was ~6 rows and the art
-        // vanished at every size. The box keeps the block-matched height
-        // when the block is tall (E6's exact match), and otherwise
-        // grows to a readable 16-row square top-aligned with the block,
-        // so short albums get real art instead of twenty blank rows.
-        // Anything still too short for a square render stays skipped:
-        // no mock face, ever.
-        let matched_h = flow[3].bottom().min(page_bottom).saturating_sub(title_y);
-        let room_h = page_bottom.saturating_sub(title_y);
-        let h = if matched_h >= 10 {
-            matched_h
-        } else {
-            16.min(room_h)
-        };
-        if h >= 10 {
-            let art_area = Rect::new(cols[2].x, title_y, cols[2].width, h);
-            crate::ui::art::draw_art(f, app, art_area);
-        }
+    // Cover art (L1): the box owns the column — the band's top through
+    // nearly its bottom — so the art page fills beside the text block
+    // at every track count instead of stranding a short box over a
+    // dead band. A band too short for a readable square (under 10
+    // rows) still skips the box: no mock face, ever.
+    if show_cover && cover_h >= 10 {
+        let art_area = Rect::new(cols[2].x, rows[2].y, cols[2].width, cover_h);
+        crate::ui::art::draw_art(f, app, art_area);
     }
     // The selectable list: one left edge, titles in a wide column, the
     // duration and plays right-aligned in a fixed meta column, and the
@@ -174,11 +177,16 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
             // to a shared right edge, but no text kisses the edge.
             let pad = row_w.saturating_sub(3 + title_w + meta_w + 2);
             // The marker is part of the row, not a stub hanging off it:
-            // its span carries the same band style so the highlight starts
-            // at the marker column and the glyph reads inside the band.
+            // its span carries the band style so the highlight owns the
+            // glyph and everything after it in the row.
             ListItem::new(Line::from(vec![
+                // L3: the band's left edge rides the page's shared text
+                // column (the head title's own column): three unstyled
+                // lead cells match the head block's indent, and the
+                // marker glyph pulls the band open from that edge.
+                Span::raw("   "),
                 Span::styled(
-                    if selected { " ▶ " } else { "   " },
+                    if selected { "▶ " } else { "  " },
                     if selected {
                         style
                     } else {

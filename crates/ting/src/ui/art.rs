@@ -139,12 +139,16 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             .map(|l| ansi_line(l))
             .collect(),
     );
+    // Equal air above and below the art; the para must never extend
+    // past the box's last inner row — an overflow hangs a light strip
+    // on the frame's bottom edge.
     let pad_rows = inner.height.saturating_sub(art.len() as u16) / 2;
+    let show_rows = art.len() as u16;
     let art_area = Rect::new(
         inner.x,
         inner.y + pad_rows,
         inner.width,
-        inner.height - pad_rows,
+        show_rows.min(inner.height.saturating_sub(pad_rows)),
     );
     f.render_widget(Block::new().style(Style::new().bg(crate::ui::BG())), inner);
     let para = Paragraph::new(art)
