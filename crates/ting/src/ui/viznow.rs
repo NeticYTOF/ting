@@ -99,20 +99,24 @@ fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     // Four breathing rows stay clear above the seek row.
     let gap_h = 2u16; // fixed rows between the title block and visual
     let breath = 4u16; // clear air above the seek row
-    let art_lines = app.art_state.lines.read();
-    let block_h: u16 = if art_lines.is_empty() {
-        4 // labels(3) + air(1) — no art rows reserved
-    } else {
-        11 // art(6) + air(1) + labels(3)
-    };
-    drop(art_lines);
+    // The group is the VISIBLE identity (labels) + visual (pass 56,
+    // fix 1): art rows ride painted air above the labels and never
+    // count as placed group content — whatever art shows or doesn't,
+    // labels+bars centre on the same axis.
+    let block_h: u16 = 4; // labels(3) + air(1)
+    // Cap the band so the WHOLE group centres (pass 56, fix 1): the band
+    // yields air FIRST — two rows above the block and the breathing
+    // zone below — before the sink: bars never ride down to the seek.
+    let usable = area.height.saturating_sub(breath);
+    let band_room = usable.saturating_sub(block_h + gap_h).saturating_sub(4);
     let band_h = area
         .height
         .saturating_sub(block_h + gap_h)
         .saturating_sub(breath)
-        .clamp(3, 14);
+        .clamp(3, 14)
+        .min(band_room.max(3));
     let group_h = block_h + gap_h + band_h;
-    let slack = area.height.saturating_sub(group_h + breath);
+    let slack = usable.saturating_sub(group_h);
     let top_air = slack / 2;
     let start_y = area.y + top_air;
     let head = Rect::new(area.x, start_y, area.width, block_h);
@@ -137,13 +141,17 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     // the labels ride the top and the centring follows the drawn ink.
     let has_art = !lines.is_empty();
     let art_rows: u16 = if has_art { 6 } else { 0 };
-    let top = if has_art {
-        area.height.saturating_sub(art_rows + 1 + labels_h)
-    } else {
-        area.height.saturating_sub(labels_h)
-    };
+    // Labels own the rect (pass 56): art floats in the air ABOVE them,
+    // clipped by the frame when the column runs out — the group's
+    // centring never counts it.
+    let top = area.height.saturating_sub(labels_h);
     let x = area.x + (area.width.saturating_sub(art_cols)) / 2;
-    let art_rect = Rect::new(x, area.y + top, art_cols, art_rows.max(1));
+    let art_rect = Rect::new(
+        x,
+        area.y.saturating_add(top).saturating_sub(art_rows + 1),
+        art_cols,
+        art_rows.max(1),
+    );
     if has_art {
         let art: Vec<Line> = lines
             .iter()
@@ -153,7 +161,9 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         f.render_widget(Paragraph::new(art).style(Style::new().bg(BG())), art_rect);
     }
 
-    let label_y = area.y + top + art_rows + if has_art { 1 } else { 0 };
+    // Labels sit at the rect's bottom rows (pass 56): the art floats
+    // above them, clipped by the frame when space runs out.
+    let label_y = area.y + top;
     let label_area = Rect::new(area.x, label_y, area.width, labels_h);
     if let Some(t) = &status.now_playing {
         let l = vec![
