@@ -619,6 +619,87 @@ async fn back_is_promised_with_one_wording_everywhere() {
 }
 
 #[tokio::test]
+async fn w_opens_the_full_screen_player_and_esc_backs_out() {
+    // VIZ-WIRE: 'w' opens viznow's full-screen Now Playing visualizer;
+    // the screen carries its identity, the help overlay names the key,
+    // and Esc/w return to the player at every reference size.
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('w'))));
+        assert_eq!(
+            app.view,
+            ting::app::View::NowPlayingViz,
+            "{w}x{h} w should open the full-screen player"
+        );
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("\n");
+        // Identity + live state at every size, no overflow.
+        assert!(
+            joined.contains("t i n g"),
+            "{w}x{h} wordmark missing on the full-screen player"
+        );
+        assert!(
+            joined.contains("Midnight Station"),
+            "{w}x{h} now-playing title missing"
+        );
+        for row in &rows {
+            assert!(
+                row.chars().count() <= w as usize,
+                "{w}x{h} row overflows: {row:?}"
+            );
+        }
+
+        // Esc backs to the player.
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+        assert_eq!(
+            app.view,
+            ting::app::View::Player,
+            "{w}x{h} Esc should return to the player"
+        );
+
+        // w again: re-enters, then w once more leaves.
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('w'))));
+        assert_eq!(app.view, ting::app::View::NowPlayingViz);
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('w'))));
+        assert_eq!(
+            app.view,
+            ting::app::View::Player,
+            "{w}x{h} w toggles back out"
+        );
+    }
+
+    // The help overlay names the showcase key.
+    let mut app = test_app();
+    app.view = ting::app::View::NowPlayingViz;
+    app.show_help = true;
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(
+        joined.contains("full-screen player"),
+        "help names the showcase screen: {joined:?}"
+    );
+    assert!(
+        joined.contains("SPACE"),
+        "help lists the pause key for the showcase screen"
+    );
+
+    // q never quits off the showcase: it backs to the player.
+    let mut app = test_app();
+    app.view = ting::app::View::NowPlayingViz;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
+    assert!(!app.should_quit, "q on the showcase player must not quit");
+    assert_eq!(app.view, ting::app::View::Player);
+}
+
+#[tokio::test]
 async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         let mut app = test_app();
