@@ -258,7 +258,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
 
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            "  ↑↓ choose · ENTER play · a queue",
+            "  ↑↓ choose · ENTER play · a queue · Esc back",
             Style::new().fg(DIM()),
         )))
         .style(Style::new().bg(crate::ui::BG())),

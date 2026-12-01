@@ -646,6 +646,13 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
             .iter()
             .position(|r| r.contains("↑↓ choose"))
             .expect("hints");
+        // Q5: the album footer promises the same way out as every
+        // other screen — Esc back rides the hint row.
+        assert!(
+            rows[hints].contains("Esc back"),
+            "{w}x{h} detail footer lacks the Esc back promise: {:?}",
+            rows[hints]
+        );
         // L1: the block centres in its column beside the full-height
         // cover, so the metadata no longer needs to hug the rule — it
         // must merely stay in the page's upper half and clear of the
