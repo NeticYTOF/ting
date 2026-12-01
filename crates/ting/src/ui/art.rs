@@ -135,12 +135,36 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         );
         return;
     }
+    // Never crop the cover (pixel rule): if the cached render predates
+    // this frame size — too many rows or any line wider than the box —
+    // showing it would cut an edge. Park the warm placeholder instead
+    // and let the size-keyed refresh (already in flight) repaint a
+    // fitted cover for this box.
+    let fits = lines.len() <= inner.height as usize
+        && lines.iter().all(|l| visible_cols(l) as u16 <= inner.width);
+    if !fits {
+        app.art_rows = 0;
+        let body = vec![
+            Line::from(Span::styled("▛▀▀▜", Style::new().fg(ACCENT()))),
+            Line::from(Span::styled("▌  ▐  cover art", Style::new().fg(DIM()))),
+            Line::from(Span::styled("▙▄▄▟  is refitting", Style::new().fg(DIM()))),
+            Line::from(""),
+            Line::from(Span::styled(
+                "the whole cover shows in a moment",
+                Style::new().fg(DIM()),
+            )),
+        ];
+        f.render_widget(
+            Paragraph::new(centered_in(body, inner.height))
+                .alignment(Alignment::Center)
+                .wrap(Wrap { trim: true })
+                .style(Style::new().bg(crate::ui::BG())),
+            inner,
+        );
+        return;
+    }
     let art: Vec<Line> = crop_to_content(
-        lines
-            .iter()
-            .take(inner.height as usize)
-            .map(|l| ansi_line(l))
-            .collect(),
+        lines.iter().map(|l| ansi_line(l)).collect(),
     );
     // The box never outlives the art's last row (P3): the caller sizes
     // Feed the caller the art's own height so the box can hug it
@@ -168,6 +192,25 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 /// the right. Trailing blanks are already stripped by ansi_line; here we
 /// drop the common lead-in and pad short rows back to one uniform width,
 /// which keeps every row aligned and puts the cover in the true middle.
+/// Visible cell count of one raw art line: SGR escape sequences carry
+/// no width, so strip them and count the real glyphs.
+fn visible_cols(raw: &str) -> usize {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            for c2 in chars.by_ref() {
+                if c2 == 'm' {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.chars().count()
+}
+
 pub(crate) fn crop_to_content(lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
     fn transparent(sp: &Span) -> bool {
         sp.style.bg.is_none() && sp.content.chars().all(|c| c == ' ')

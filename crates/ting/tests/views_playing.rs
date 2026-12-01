@@ -702,6 +702,65 @@ async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
     }
 }
 
+
+#[tokio::test]
+async fn album_cover_never_crops_at_any_panel_size() {
+    // Pixel rule: the cover is fit-to-box. An oversized cached render
+    // (the resize window) parks on the refit placeholder instead of
+    // slicing an edge; art that fits shows every row.
+    for (w, h) in [(80u16, 24u16), (100, 30), (140, 40), (180, 50)] {
+        // Oversized cache: 60 rows of 80-column art — wider and taller
+        // than any panel here.
+        {
+            let (status_tx, status_rx) =
+                tokio::sync::watch::channel(ting::audio::AudioStatus::default());
+            let mut app = test_app();
+            app.audio_status = status_rx;
+            let track = ting_core::Track::local(std::path::PathBuf::from("Midnight Station.mp3"));
+            let mut st = ting::audio::AudioStatus::default();
+            st.now_playing = Some(track);
+            let _ = status_tx.send(st);
+            let mut lines = app.art_state.lines.write();
+            lines.clear();
+            for _ in 0..60 {
+                lines.push("A".repeat(80));
+            }
+            drop(lines);
+            drop(status_tx);
+            let rows = vec_for(w, h, &mut app).await;
+            assert!(
+                rows.iter().any(|r| r.contains("is refitting")),
+                "{w}x{h}: oversized art must not render cropped — no refit placeholder"
+            );
+        }
+
+        // Fitting cache: a small 4-row cover always shows whole.
+        {
+            let (status_tx, status_rx) =
+                tokio::sync::watch::channel(ting::audio::AudioStatus::default());
+            let mut app = test_app();
+            app.audio_status = status_rx;
+            let track = ting_core::Track::local(std::path::PathBuf::from("Midnight Station.mp3"));
+            let mut st = ting::audio::AudioStatus::default();
+            st.now_playing = Some(track);
+            let _ = status_tx.send(st);
+            let mut lines = app.art_state.lines.write();
+            lines.clear();
+            for _ in 0..4 {
+                lines.push("ABCD".to_string());
+            }
+            drop(lines);
+            drop(status_tx);
+            let rows = vec_for(w, h, &mut app).await;
+            let art_rows = rows.iter().filter(|r| r.contains("ABCD")).count();
+            assert_eq!(
+                art_rows, 4,
+                "{w}x{h}: a fitting cover must show every one of its rows"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn fetch_prompt_keeps_a_gap_to_the_cover_frame() {
     // Pass 51: the fetch prompt box never touches the cover-art
