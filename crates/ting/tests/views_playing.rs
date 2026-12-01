@@ -1650,6 +1650,32 @@ async fn streaming_page_keeps_one_edge_and_whole_chips() {
             callout_x, recent_x,
             "{w}x{h} callout and rule edges differ: {callout_x} vs {recent_x}"
         );
+        // P4: the wrapped chips keep one blank row above the callout
+        // heading, and the key hint lives in the header alone.
+        let fetch_row = rows
+            .iter()
+            .position(|r| r.contains("Fetch music"))
+            .expect("callout heading");
+        let above_is_blank = rows
+            .get(fetch_row.wrapping_sub(1))
+            .is_some_and(|r| r.trim().is_empty());
+        assert!(
+            above_is_blank,
+            "{w}x{h} chips sit on the callout heading: {:?}",
+            rows.get(fetch_row.wrapping_sub(1))
+        );
+        let footer_hints = rows[rows.len() - 3..]
+            .iter()
+            .filter(|r| r.contains("←→ source"))
+            .count();
+        assert_eq!(
+            footer_hints, 0,
+            "{w}x{h} the row under the wave repeats the header's keys"
+        );
+        assert!(
+            rows[0].contains("←→ source"),
+            "{w}x{h} header owns the keys once"
+        );
         // Every chip is whole: no row ends inside a chip word.
         let chip_row = rows[chips].clone();
         assert!(

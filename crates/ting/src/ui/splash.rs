@@ -685,6 +685,9 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     f.render_widget(Paragraph::new(chip_text), rows[2]);
 
     let lines = vec![
+        // One air row above: the wrapped chips never sit on the
+        // heading (P4).
+        Line::from(""),
         Line::from(Span::styled(
             "  Fetch music from a link",
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
@@ -733,9 +736,11 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         ..rows[5]
     };
     crate::ui::player::paint_seekbar(f, &status, wave_area, app.muted);
+    // The header carries this screen's keys once (P4): the row under
+    // the wave stays quiet — no hint told twice on one screen.
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            format!(" {}", crate::ui::footer_hint(app)),
+            " ".to_string(),
             Style::new().fg(DIM()),
         ))),
         rows[6],
