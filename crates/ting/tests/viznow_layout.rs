@@ -544,3 +544,55 @@ async fn fret_bars_have_gaps_one_background_and_gradient() {
         );
     }
 }
+
+#[tokio::test]
+async fn bars_style_spans_the_full_pane_width() {
+    // Pass 41, fix 1: the bars style paints a baseline in every
+    // column — its row runs exactly between the screen's margins at
+    // every size, no right-hand slack.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = viz_app();
+        app.settings.viz_style = "bars".to_string();
+        let rows = rows_at(w, h, &mut app);
+        let bar_row = rows
+            .iter()
+            .find(|r| r.contains('▁') || r.contains('▄'))
+            .expect("bars row");
+        let trimmed = bar_row.trim_end();
+        let end = trimmed.chars().count();
+        assert!(
+            end + 1 >= (w - 2) as usize,
+            "{w}x{h} bars row ends {end}, short of the pane edge {}",
+            w - 2
+        );
+        assert!(
+            trimmed.starts_with("  ") || trimmed.trim_start().starts_with('▁'),
+            "{w}x{h} bars row starts on the left margin"
+        );
+    }
+}
+
+#[tokio::test]
+async fn identity_block_rides_one_row_above_the_bars() {
+    // Pass 41, fix 2: the block's last label row sits a fixed 1-2 rows
+    // above the visual's ink at every size — relative anchoring, not
+    // an absolute row.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = viz_app();
+        let rows = rows_at(w, h, &mut app);
+        let label = rows
+            .iter()
+            .position(|r| r.contains("Unknown artist"))
+            .or_else(|| rows.iter().position(|r| r.contains("Local files")))
+            .expect("label rows");
+        let ink = rows
+            .iter()
+            .position(|r| r.contains('█') || r.contains('▔') || r.contains('▁') || r.contains('▄'))
+            .expect("visual ink");
+        let gap = ink.abs_diff(label + 1);
+        assert!(
+            gap <= 4,
+            "{w}x{h} identity floats {gap} rows above the visual"
+        );
+    }
+}

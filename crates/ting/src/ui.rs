@@ -549,7 +549,10 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
         // on the seek bar or the visualizer.
         View::Player => 6 + crate::ui::player::player_art_heights(frame.height).1,
         View::Visualizers => 3,
-        View::NowPlayingViz => 3,
+        // The showcase visualizer's mirrored style paints its lowest
+        // rows right up to the chrome: one extra row of air keeps the
+        // toast box clear of them (pass 41, fix 3).
+        View::NowPlayingViz => 4,
         View::Streaming => 9,
         View::Settings => 2,
         View::Stats => 3,

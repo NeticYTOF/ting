@@ -88,13 +88,11 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    // The identity block hunkers with the bar field directly under it
-    // (pass 39, fix 3): the head is exactly the block plus one air
-    // row, bars grow up through every remaining row — tall terminals
-    // get tall bars and labels that lean close to them, never afloat.
-    let art_rows = 6u16;
-    let labels_h = 3u16;
-    let head_h = (art_rows + 1 + labels_h + 1).max(6);
+    // The identity block seats itself relative to the visual (pass 41,
+    // fix 2): the head band is the block plus a fixed one-row gap, and
+    // the visual band begins right under it at every size and style —
+    // no absolute row, no hole under the title.
+    let head_h = 12u16; // art(6) + air(1) + labels(3) + gap(1)
     let rows = Layout::vertical([
         Constraint::Length(head_h),
         Constraint::Min(0),
@@ -113,9 +111,10 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let art_rows = 6u16;
     let labels_h = 3;
     let total_h = art_rows + 1 + labels_h;
-    // The head band is the block plus one air row, so the block fills
-    // it exactly (pass 39, fix 3): no float above the bars.
-    let top = area.height.saturating_sub(total_h);
+    // The caller seats this rect directly over the visual with a fixed
+    // one-row gap (pass 41, fix 2): the block fills it so its last
+    // label rides the gap row above the band.
+    let top = area.height.saturating_sub(total_h + 1);
 
     let status = app.audio_status.borrow().clone();
     let lines = app.art_state.lines.read().clone();
@@ -250,9 +249,13 @@ fn draw_big_spectrum(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             let from_top = rows_out - 1 - row_idx;
             let ch = match style {
                 "bars" => {
-                    let blocks = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+                    let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
                     if row_idx == rows_out - 1 {
-                        blocks[(lvl * 8.0).round() as usize % blocks.len()]
+                        // Every column paints at least its baseline (pass
+                        // 41, fix 1): the row rides the full width with
+                        // no right-hand slack.
+                        let idx = (lvl.max(0.10) * 7.99).round() as usize % blocks.len();
+                        blocks[idx.min(7)]
                     } else {
                         ' '
                     }
