@@ -334,24 +334,26 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
             Span::styled("▏", Style::new().fg(ACCENT())),
         ]),
         Line::from(Span::styled(
-            format!(
-                " {} result{}",
-                rows.len(),
-                if rows.len() == 1 { "" } else { "s" }
-            ),
+            // An empty query is an invitation, not a zero (P5); any
+            // typed query reports its find count.
+            if app.search_query.is_empty() {
+                " searches your music, playlists and commands at once".to_string()
+            } else {
+                format!(
+                    " {} result{}",
+                    rows.len(),
+                    if rows.len() == 1 { "" } else { "s" }
+                )
+            },
             Style::new().fg(DIM()),
         )),
     ];
-    if rows.is_empty() {
+    if rows.is_empty() && !app.search_query.is_empty() {
         lines.push(Line::from(Span::styled(
-            if app.search_query.is_empty() {
-                "  searches your music, playlists and commands at once".to_string()
-            } else {
-                format!(
-                    "  nothing for “{}” yet — a few letters usually finds it",
-                    app.search_query
-                )
-            },
+            format!(
+                " nothing for “{}” yet — a few letters usually finds it",
+                app.search_query
+            ),
             Style::new().fg(DIM()),
         )));
     }

@@ -1445,6 +1445,18 @@ async fn search_keeps_one_hint_and_sizes_to_content() {
                 count, 1,
                 "{w}x{h} {label} hint appears {count} times in the search box"
             );
+            // P5: an empty query never reads as a count; typed queries
+            // do.
+            if query.is_empty() {
+                assert!(
+                    !joined.contains("0 result"),
+                    "{w}x{h} empty query counts its zeros: {joined:?}"
+                );
+                assert!(
+                    joined.contains("searches your music"),
+                    "{w}x{h} empty query invites instead of counting"
+                );
+            }
             assert!(
                 !joined.contains("type a few letters"),
                 "{w}x{h} {label} has a second in-box hint"
