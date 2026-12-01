@@ -122,6 +122,8 @@ fn overlay_rect(r: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(r.width);
     let h = h.min(r.height);
     let x = r.x + (r.width - w) / 2;
-    let y = r.y + (r.height.saturating_sub(h)) / 4;
+    // Same anchor as every other floating box (H8): a third of the
+    // free rows above, never a fourth.
+    let y = r.y + (r.height.saturating_sub(h)) / 3;
     Rect::new(x, y, w, h)
 }

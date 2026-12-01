@@ -1425,9 +1425,13 @@ async fn search_keeps_one_hint_and_sizes_to_content() {
             );
             let rect = ting::ui::overlays::search_rect(ratatui::layout::Rect::new(0, 0, w, h), 5);
             assert!(rect.bottom() <= h, "{w}x{h} search box overflows");
-            assert!(
-                rect.y >= 8,
-                "{w}x{h} {label} search box overlaps the art frame: {rect:?}"
+            // H8: the search box docks on the same band as every other
+            // floating box — a third of the free rows above it. It may
+            // sit over the dimmed art frame; that is what backdrops do.
+            let expected_y = (h.saturating_sub(rect.height)) / 3;
+            assert_eq!(
+                rect.y, expected_y,
+                "{w}x{h} {label} search box off the family anchor: {rect:?}"
             );
             for row in &rows {
                 assert!(
@@ -1677,6 +1681,63 @@ async fn clipped_text_never_leaves_air_before_the_ellipsis() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn every_floating_box_docks_on_one_anchor() {
+    // H8: palette, search, prompts and the tag editor all dock on the
+    // same vertical band — one anchor, not a scatter of thirds and
+    // fourths and bottom-pins.
+    let area = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let help_y = ting::ui::help_rect(area, 8).y;
+    let search_y = ting::ui::overlays::search_rect(area, 5).y;
+    assert_eq!(
+        help_y, search_y,
+        "help {help_y} and search {search_y} dock on different bands"
+    );
+
+    // Same band via rendered boxes: fetch prompt, tag editor and the
+    // playlist prompt all open within two rows of one another.
+    let mut tops: Vec<usize> = Vec::new();
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.show_fetch_prompt = true;
+    let rows = vec_for(100, 30, &mut app).await;
+    let fetch_top = rows
+        .iter()
+        .position(|r| r.contains('┌') && (r.contains("link") || r.contains("Fetch")))
+        .or_else(|| rows.iter().position(|r| r.contains("Paste")))
+        .expect("fetch prompt top");
+    tops.push(fetch_top);
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    let t = app.library.read().tracks[0].clone();
+    app.tag_edit = Some(ting::app::TagEdit {
+        title: t.title.clone(),
+        artist: t.artist.clone(),
+        original: (String::new(), String::new()),
+        field: 0,
+        track: t,
+    });
+    let rows = vec_for(100, 30, &mut app).await;
+    tops.push(rows.iter().position(|r| r.contains('╭')).expect("tag top"));
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.playlist_prompt = Some(ting::app::PlaylistPrompt::Name(
+        "create".into(),
+        String::new(),
+    ));
+    let rows = vec_for(100, 30, &mut app).await;
+    tops.push(
+        rows.iter()
+            .position(|r| r.contains('╭'))
+            .expect("playlist top"),
+    );
+    let spread = tops.iter().max().unwrap() - tops.iter().min().unwrap();
+    assert!(
+        spread <= 2,
+        "floating boxes dock {spread} rows apart: {tops:?}",
+    );
 }
 
 #[tokio::test]
