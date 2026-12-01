@@ -1,8 +1,7 @@
 //! The full-screen Now Playing visualizer: wordmark top-left, tabs top-right,
-//! a dim sidebar of grouped lists on the left, and (centered in the rest)
-//! cover art, title/artist/album, a big filled spectrum filling the lower
-//! half, a small volume wedge with its percent, then progress and hints.
-//! Sidebar hides under ~90 columns; everything scales to the terminal.
+//! centered cover art with title/artist/album hunkering just above a big
+//! filled spectrum, a small volume wedge with its percent, then progress
+//! and hints — one margin on every edge, the whole frame its canvas.
 
 use crate::app::App;
 use crate::ui::art;
@@ -10,43 +9,35 @@ use crate::ui::{ACCENT, BG, DIM};
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph};
-use ting_core::Track;
+use ratatui::widgets::Paragraph;
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
-    let show_sidebar = area.width >= 90;
-    // Row 0 is chrome (wordmark + tabs); content lives below it.
+    // True full screen (defect 2): no library sidebar at any width —
+    // the showcase owns the whole frame.
     let content = Rect::new(
-        area.x,
+        area.x + 2,
         area.y + 1,
-        area.width,
+        area.width.saturating_sub(4),
         area.height.saturating_sub(1),
     );
-    let cols = Layout::horizontal(if show_sidebar {
-        [Constraint::Percentage(30), Constraint::Percentage(70)]
-    } else {
-        [Constraint::Percentage(0), Constraint::Percentage(100)]
-    })
-    .split(content);
 
     draw_top_row(f, app, area);
-    if show_sidebar {
-        draw_sidebar(f, app, cols[0]);
-    }
-    let right = if show_sidebar { cols[1] } else { content };
-    draw_center_column(f, app, right);
+    draw_center_column(f, app, content);
     draw_footer(f, app, area);
 }
 
 fn draw_top_row(f: &mut ratatui::Frame, app: &App, area: Rect) {
+    // One margin for the whole screen (defect 4): the margin is two —
+    // logo, seek row and hint row all open there, and the pills close
+    // two columns before the frame's edge (defect 5).
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
             "t i n g",
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         )))
         .style(Style::new().bg(BG())),
-        Rect::new(area.x, area.y, 12.min(area.width), 1),
+        Rect::new(area.x + 2, area.y, 12.min(area.width.saturating_sub(4)), 1),
     );
     // Bracketed pills, same idiom as the player body and splash menu:
     // only the colours change between tabs, never the row's width.
@@ -74,80 +65,13 @@ fn draw_top_row(f: &mut ratatui::Frame, app: &App, area: Rect) {
         }
     }
     let tabs_text = Line::from(tabs);
-    let tab_w = (tabs_text.width() as u16 + 1).min(area.width.saturating_sub(12));
+    let tab_w = (tabs_text.width() as u16 + 3).min(area.width.saturating_sub(14));
     f.render_widget(
         Paragraph::new(tabs_text)
             .alignment(Alignment::Right)
             .style(Style::new().bg(BG())),
-        Rect::new(area.right().saturating_sub(tab_w), area.y, tab_w, 1),
+        Rect::new(area.right().saturating_sub(tab_w + 2), area.y, tab_w, 1),
     );
-}
-
-fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_style(Style::new().fg(Color::Rgb(40, 44, 60)));
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-
-    let w = inner.width as usize;
-    let title_w = ((w.saturating_sub(4)) * 3 / 5).clamp(8, 30);
-    let sub_w = w.saturating_sub(title_w + 2).clamp(4, 30);
-
-    let groups: [(&str, Vec<Track>); 3] = [
-        ("Recently Played", app.recent.clone()),
-        ("Your Top Tracks", app.recent.clone()),
-        ("Your Top Artists", app.recent.clone()),
-    ];
-    let mut artists_seen: Vec<String> = Vec::new();
-    let mut lines: Vec<Line> = Vec::new();
-    lines.push(Line::from(Span::styled(
-        "Library ‹ playlist › radio",
-        Style::new().fg(DIM()),
-    )));
-    lines.push(Line::from(""));
-    for (gi, (label, tracks)) in groups.iter().enumerate() {
-        lines.push(Line::from(Span::styled(
-            format!("  {label}"),
-            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-        )));
-        let mut shown = 0;
-        for t in tracks.iter() {
-            if gi == 2 {
-                let a = t.artist.trim();
-                if a.is_empty() || artists_seen.iter().any(|x| x == a) {
-                    continue;
-                }
-                artists_seen.push(a.to_string());
-            }
-            let is_sel = app.viz_sidebar_sel == lines.len() as i16;
-            let style = if is_sel {
-                Style::new()
-                    .fg(Color::Black)
-                    .bg(ACCENT())
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::new().fg(Color::White)
-            };
-            let bar = if is_sel { "▎" } else { " " };
-            lines.push(Line::from(vec![
-                Span::styled(format!("{bar} "), Style::new().fg(ACCENT())),
-                Span::styled(clip(&t.title, title_w), style),
-                Span::styled(
-                    format!(" {}", clip(&t.artist, sub_w)),
-                    Style::new().fg(DIM()),
-                ),
-            ]));
-            shown += 1;
-            if shown >= 6 {
-                break;
-            }
-        }
-        if gi < 2 {
-            lines.push(Line::from(""));
-        }
-    }
-    f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), inner);
 }
 
 fn clip(s: &str, max: usize) -> String {
@@ -165,15 +89,30 @@ fn clip(s: &str, max: usize) -> String {
 
 fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let head_h = (area.height * 2 / 5).max(6);
-    let spec_h = area.height.saturating_sub(head_h).saturating_sub(4).max(3);
+    // A short shelf (defect 6): the spectrum's floor rides close under
+    // the labels instead of stranding ten rows of air between them —
+    // the band caps and the wedge keeps whatever remains.
+    let spec_h = area
+        .height
+        .saturating_sub(head_h)
+        .saturating_sub(4)
+        .clamp(3, 12);
     let rows = Layout::vertical([
         Constraint::Length(head_h),
         Constraint::Length(spec_h),
-        Constraint::Length(4),
+        Constraint::Min(0),
     ])
     .split(area);
     draw_art_and_labels(f, app, rows[0]);
-    draw_big_spectrum(f, app, rows[1]);
+    // Bars keep a gap from the frame's edges (defect 3): two columns
+    // inside the content's own margin on both sides.
+    let band = Rect::new(
+        rows[1].x,
+        rows[1].y,
+        rows[1].width.saturating_sub(4),
+        rows[1].height,
+    );
+    draw_big_spectrum(f, app, band);
     draw_volume_wedge(f, app, rows[2]);
 }
 
@@ -182,7 +121,9 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let art_rows = 6u16;
     let labels_h = 3;
     let total_h = art_rows + 1 + labels_h;
-    let top = area.height.saturating_sub(total_h) / 2;
+    // The block hunkers at the BOTTOM of its band (defect 6): one air
+    // row between the labels and the bars, never a float above them.
+    let top = area.height.saturating_sub(total_h).max(0);
 
     let status = app.audio_status.borrow().clone();
     let lines = app.art_state.lines.read().clone();
@@ -573,47 +514,52 @@ fn draw_volume_wedge(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let wedge: String = (0..6)
         .map(|i| if (6 - 1 - i) < blocks { "▮" } else { "▯" })
         .collect();
-    let x = area.right().saturating_sub(14);
-    let lines = vec![
-        Line::from(Span::styled(
-            format!("  {wedge}"),
-            Style::new().fg(ACCENT()),
-        )),
-        Line::from(Span::styled(format!("  {pct}%"), Style::new().fg(DIM()))),
-    ];
+    // One line, two columns clear of the frame's right edge (defect 5):
+    // the percent rides beside its wedge, never wrapped under it.
+    let text = format!("{pct}% {wedge}");
+    let rect_w = text.chars().count() as u16 + 2;
+    let x = area.right().saturating_sub(rect_w).max(area.x);
     f.render_widget(
-        Paragraph::new(lines)
+        Paragraph::new(Line::from(Span::styled(text, Style::new().fg(ACCENT()))))
             .alignment(Alignment::Right)
             .style(Style::new().bg(BG())),
-        Rect::new(x, area.y, 14.min(area.width), 2),
+        Rect::new(
+            x,
+            area.y + area.height.saturating_sub(3),
+            rect_w.min(area.width),
+            1,
+        ),
     );
 }
 
 fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();
+    // The screen's one margin (defect 4): the seek row and the hint
+    // row both open at col 2 and stop two short of the edge.
     let progress_y = area.y + area.height.saturating_sub(2);
     crate::ui::player::paint_seekbar(
         f,
         &status,
-        Rect::new(area.x + 1, progress_y, area.width.saturating_sub(2), 1),
+        Rect::new(area.x + 2, progress_y, area.width.saturating_sub(4), 1),
         app.muted,
     );
     let hints = [
         ("space", "play"),
         ("n/b", "skip"),
         ("←→", "seek"),
+        ("V", "style"),
         ("/", "search"),
         ("?", "help"),
-        ("q", "quit"),
+        ("Esc", "back"),
         ("s", "shuffle"),
         ("+/-", "vol"),
-        ("tab", "view"),
     ];
     let mut spans = Vec::new();
     let mut used = 0usize;
+    let inner_w = area.width.saturating_sub(4) as usize;
     for (i, (k, l)) in hints.iter().enumerate() {
         let span_len = if i > 0 { 3 } else { 0 } + k.chars().count() + 1 + l.chars().count();
-        if used + span_len > area.width as usize {
+        if used + span_len > inner_w {
             break;
         }
         used += span_len;
@@ -629,9 +575,9 @@ fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
     f.render_widget(
         Paragraph::new(Line::from(spans)).style(Style::new().bg(BG())),
         Rect::new(
-            area.x,
+            area.x + 2,
             area.y + area.height.saturating_sub(1),
-            area.width,
+            area.width.saturating_sub(4),
             1,
         ),
     );

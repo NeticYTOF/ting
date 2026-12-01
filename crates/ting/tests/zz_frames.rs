@@ -356,6 +356,10 @@ async fn dump_frames() {
         dump(&format!("{}_stream", tag), w, h, &mut app);
 
         let mut app = rich_app();
+        app.view = ting::app::View::NowPlayingViz;
+        dump(&format!("{}_wviz", tag), w, h, &mut app);
+
+        let mut app = rich_app();
         app.pill_mode = true;
         app.settings.pill.corner = "top-left".to_string();
         app.toast = Some(("Pill parked top-left".into(), std::time::Instant::now()));

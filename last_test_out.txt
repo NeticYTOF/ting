@@ -1,21 +1,4 @@
-
-running 1 test
-test now_playing_polish_at_small_sizes ... FAILED
-
-failures:
-
-failures:
-    now_playing_polish_at_small_sizes
-
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.01s
-
-
-===STDERR===
    Compiling ting v0.2.0 (C:\Github Code etc v2\ting\crates\ting)
-    Finished `test` profile [optimized + debuginfo] target(s) in 20.72s
-     Running tests\brief_audit.rs (target\debug\deps\brief_audit-211d62fc9391e7ff.exe)
-
-thread 'now_playing_polish_at_small_sizes' (34256) panicked at crates\ting\tests\brief_audit.rs:423:9:
-complete volume meter at 60x20: "   ▛▀▖ ting  ·  PLAYE┌ ALBUM ART ───────────────────────┐   \n                     │                                  │   \n   recently play…─── │              · · ·               │   \n  ▶ Midnight …  Unkn │          drawing artwork         │   \n                     │                                  │   \n                     └──────────────────────────────────┘   \n                       [Now Playing]  [Lyrics]  [Queue]     \n                                                            \n                                                            \n                       Midnight Station — the longest ti…   \n                                                            \n                        0:45 ⣦⣦⠂⠂ -2:16 3:01   [▪▪▪▪⋅⋅] 6   \n                                                            \n                                                            \n                                                            \n                      SPECTRUM ──────────────────────────   \n                     ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂   \n                                                            \n  R · T · A          space play/pause · n/b skip · ←→ seek… \n                                                            "
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-error: test failed, to rerun pass `-p ting --test brief_audit`
+    Finished `test` profile [optimized + debuginfo] target(s) in 10.98s
+     Running tests\viznow_layout.rs (target\debug\deps\viznow_layout-372ab2b1fe3ee0f2.exe)
+error: test failed, to rerun pass `-p ting --test viznow_layout`

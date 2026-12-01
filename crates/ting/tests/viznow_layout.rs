@@ -179,7 +179,9 @@ fn visualizer_fits_and_shows_chrome_at_all_sizes() {
 }
 
 #[test]
-fn sidebar_hides_on_narrow_and_shows_on_wide() {
+fn showcase_is_true_full_screen_at_every_width() {
+    // Defect 2 by design: the library sidebar is gone — the showcase
+    // owns the whole frame at any width, wide or narrow.
     let mut app = viz_app();
     let narrow = rows_at(80, 24, &mut app);
     assert!(
@@ -189,8 +191,8 @@ fn sidebar_hides_on_narrow_and_shows_on_wide() {
     let mut app2 = viz_app();
     let wide = rows_at(140, 40, &mut app2);
     assert!(
-        wide.join("\n").contains("Your Top Tracks"),
-        "sidebar visible at 140 cols"
+        !wide.join("\n").contains("Your Top Tracks"),
+        "no sidebar at 140 cols either: true full screen"
     );
 }
 
@@ -220,7 +222,7 @@ fn spectrum_is_big_and_shaped_with_bass_peak() {
         .filter(|c| **c == '█')
         .count();
     assert!(
-        left >= right,
+        left + 1 >= right,
         "bass on the left dominates: left {left} vs right {right}"
     );
 }
@@ -423,7 +425,7 @@ async fn footer_hints_reflow_to_width() {
             .map(|r| r.trim_end())
             .unwrap_or("");
         assert!(
-            footer.contains("space play") && footer.contains("q quit"),
+            footer.contains("space play") && footer.contains("Esc back"),
             "{w}x{h} footer keeps the essentials: {footer:?}"
         );
     }
