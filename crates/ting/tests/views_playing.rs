@@ -3275,6 +3275,31 @@ async fn info_block_stays_compact_at_every_size() {
 }
 
 #[tokio::test]
+async fn visualizer_rule_meets_the_band_right_edge() {
+    // N1: the SPECTRUM rule and the band rows share one right edge —
+    // no column of empty air right of the rule while bands run on.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Visualizers;
+        let rows = vec_for(w, h, &mut app).await;
+        let rule = rows
+            .iter()
+            .position(|r| r.contains("SPECTRUM"))
+            .expect("spectrum rule");
+        let band = rows
+            .iter()
+            .position(|r| r.trim_start().starts_with("1 "))
+            .expect("first band row");
+        let rule_end = rows[rule].trim_end().chars().count();
+        let band_end = rows[band].trim_end().chars().count();
+        assert!(
+            rule_end + 1 >= band_end,
+            "{w}x{h} rule stops short of the band: {rule_end} vs {band_end}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn tabs_info_and_lyrics_share_one_left_edge() {
     // One shared left edge (F2): the tab chip, the now-playing title and
     // the lyrics header all start on the same column at every size; a

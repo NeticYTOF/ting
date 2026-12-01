@@ -559,8 +559,12 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     let x0 = area.x + (area.width.saturating_sub(cw)) / 2;
     let content = |row: Rect| Rect::new(x0, row.y, cw, row.height);
 
+    // N1: the band rows run the full column, so the rule above them
+    // does too — the dotted_rule contract insets four cells for panel
+    // edges, and the extend here cancels it so rule and bands share
+    // one right edge.
     f.render_widget(
-        motif::dotted_rule(cw as usize, "SPECTRUM"),
+        motif::dotted_rule(cw as usize + 2, "SPECTRUM"),
         content(rows[3]),
     );
 
