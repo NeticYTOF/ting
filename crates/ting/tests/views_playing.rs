@@ -1741,6 +1741,59 @@ async fn settings_screen_is_grouped_and_decluttered() {
 }
 
 #[tokio::test]
+async fn settings_never_orphans_a_group_header_or_crowds_the_footer() {
+    // H5 at 100x30: a window that ends on a group header used to show
+    // BEHAVIOUR with no rows under it. The window must now stop on a
+    // row, and the more-counter may share the hint band but the footer
+    // keeps its own row with air between.
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    let rows = vec_for(100, 30, &mut app).await;
+    let content: Vec<(usize, &String)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(i, r)| *i >= 3 && *i < 26 && !r.trim().is_empty())
+        .map(|(i, r)| (i, r))
+        .collect();
+    let last = content.last().expect("settings rows");
+    for group in ["LIBRARY", "SOUND", "LOOK", "BEHAVIOUR", "ADVANCED"] {
+        assert_ne!(
+            last.1.trim(),
+            format!("   {group}"),
+            "{group} header orphaned as the last settings line at 100x30"
+        );
+    }
+    // The header, wherever it sits, must have a settings row under it
+    // inside the visible band — never a blank or the band's end.
+    for (i, r) in rows.iter().enumerate() {
+        let txt = r.trim();
+        if matches!(txt, "LIBRARY" | "SOUND" | "LOOK" | "BEHAVIOUR" | "ADVANCED") {
+            let under = rows
+                .iter()
+                .skip(i + 1)
+                .take(2)
+                .find(|r2| !r2.trim().is_empty());
+            assert!(
+                under.is_some(),
+                "100x30: {txt} header has no visible row under it"
+            );
+        }
+    }
+    let hint_row = rows
+        .iter()
+        .position(|r| r.contains("more") || r.contains("above"))
+        .unwrap_or(26);
+    let footer_row = rows
+        .iter()
+        .position(|r| r.contains("Esc back"))
+        .expect("footer");
+    assert!(
+        footer_row > hint_row + 1,
+        "footer and the scroll counter crowd the same band: hint {hint_row} footer {footer_row}"
+    );
+}
+
+#[tokio::test]
 async fn settings_keeps_only_the_bottom_key_hint() {
     let mut app = test_app();
     app.view = ting::app::View::Settings;

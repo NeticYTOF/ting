@@ -301,7 +301,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .position(|(i, _)| *i == Some(app.settings_sel))
         .unwrap_or(0);
     let start = sel_pos.saturating_add(1).saturating_sub(visible);
-    let end = (start + visible).min(flat.len());
+    let mut end = (start + visible).min(flat.len());
+    // A group header must never be the window's last line: it would
+    // read as an orphaned BEHAVIOUR-style label with no rows under it.
+    // Drop trailing headers while the selected row stays visible.
+    while end - 1 > sel_pos
+        && end > start + 1
+        && flat.get(end - 1).is_some_and(|(i, _)| i.is_none())
+    {
+        end -= 1;
+    }
     let lines: Vec<Line> = flat
         .iter()
         .take(end)
