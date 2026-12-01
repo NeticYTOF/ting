@@ -106,7 +106,19 @@ fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let start_y = area.y + top_air;
     let head = Rect::new(area.x, start_y, area.width, block_h);
     let band = Rect::new(area.x, start_y + block_h + gap_h, area.width, band_h);
-    let wedge = Rect::new(area.x, band.bottom(), area.width, wedge_h);
+    // The wedge ends one row above the seek row (pass 45, fix 2): its
+    // last row is the seat for the volume line, so the readout rides
+    // directly above the seek bar — no floating air gap, at any size.
+    let wedge_bottom = area.bottom().saturating_sub(2).max(band.bottom());
+    let wedge_h_actual = wedge_h
+        .min(wedge_bottom.saturating_sub(band.bottom()))
+        .max(1);
+    let wedge = Rect::new(
+        area.x,
+        wedge_bottom.saturating_sub(wedge_h_actual),
+        area.width,
+        wedge_h_actual,
+    );
     // draw_art_and_labels seats the block to end one row above its
     // rect bottom (the gap row), so hand it the block plus the gap.
     draw_art_and_labels(f, app, head);
@@ -555,7 +567,10 @@ fn draw_volume_wedge(f: &mut ratatui::Frame, app: &App, area: Rect) {
             .style(Style::new().bg(BG())),
         Rect::new(
             x,
-            area.y + area.height.saturating_sub(3),
+            // Ride the wedge's bottom row (pass 45, fix 2): the volume
+            // line always hunkers directly above the seek row — no
+            // floating air gap in the sparse styles.
+            area.bottom().saturating_sub(1),
             rect_w.min(area.width),
             1,
         ),

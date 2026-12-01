@@ -598,6 +598,32 @@ async fn identity_block_rides_one_row_above_the_bars() {
 }
 
 #[tokio::test]
+async fn volume_readout_rides_directly_above_the_seek() {
+    // Pass 45, fix 2: the volume line hunkers on the row directly above
+    // the seek bar in every style — no air gap floats it alone.
+    for style in ["filled", "bars", "mirrored", "wave"] {
+        for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+            let mut app = viz_app();
+            app.settings.viz_style = style.to_string();
+            let rows = rows_at(w, h, &mut app);
+            let vol = rows
+                .iter()
+                .position(|r| r.contains('▮'))
+                .expect("volume readout row");
+            let seek = rows
+                .iter()
+                .rposition(|r| r.contains('⣿'))
+                .expect("seek row");
+            assert_eq!(
+                seek,
+                vol + 1,
+                "{w}x{h} {style}: volume at {vol} must ride directly above the seek at {seek}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn filled_field_ends_on_the_right_margin() {
     // Pass 45, fix 1 (pending from 43): the filled field spans exactly
     // col 2..w-3 — the last bar grows into any trailing stub, so the

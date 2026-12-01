@@ -313,12 +313,7 @@ async fn dump_frames() {
             ting::settings_row_count().saturating_sub(1),
         ] {
             app.settings_sel = sel;
-            dump(
-                &format!("{}_settings_{:02}", tag, sel),
-                w,
-                h,
-                &mut app,
-            );
+            dump(&format!("{}_settings_{:02}", tag, sel), w, h, &mut app);
         }
 
         let mut app = rich_app();
@@ -378,6 +373,11 @@ async fn dump_frames() {
         app.view = ting::app::View::NowPlayingViz;
         app.settings.viz_style = "bars".into();
         dump(&format!("{}_wvizbars", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.view = ting::app::View::NowPlayingViz;
+        app.settings.viz_style = "wave".into();
+        dump(&format!("{}_wvizwave", tag), w, h, &mut app);
 
         let mut app = rich_app();
         app.pill_mode = true;
