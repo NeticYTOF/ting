@@ -651,20 +651,20 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         Style::new().fg(if status.audible { Color::Gray } else { DIM() }),
                     ));
                 }
-                // One compact style at every size (F1): the info block
-                // stacks tight like the small panel, and the spare rows
-                // fall between the block and the progress cluster, which
-                // separates it from the SPECTRUM strip with real air.
+                // One compact style at every size (F1), and the seek
+                // bar rides one breath under the block (J1): tall
+                // screens keep the info cluster and the progress row
+                // together instead of a dead band between, and all the
+                // remaining rows fall after the seek bar, above the
+                // SPECTRUM strip.
                 let mut out = vec![Line::from("")];
                 out.extend(lines);
                 out.push(Line::from(""));
-                let mut seek_at = out.len();
+                let seek_at = out.len();
                 out.push(seekbar_line(&status, w, app.muted));
                 out.push(Line::from(""));
                 while out.len() < h {
-                    // Grow the gap above the seek bar first, then top air.
-                    out.insert(seek_at, Line::from(""));
-                    seek_at += 1;
+                    out.push(Line::from(""));
                 }
                 seek_idx = Some(seek_at);
                 out

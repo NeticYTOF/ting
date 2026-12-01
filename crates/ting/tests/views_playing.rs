@@ -3255,9 +3255,14 @@ async fn info_block_stays_compact_at_every_size() {
             artist - title <= 2,
             "{w}x{h} title block spread: artist {artist} title {title}"
         );
-        // The leftover rows feed the pre-progress gap, never a piggy
-        // strip: the seek bar keeps at least one air row above SPECTRUM.
+        // J1: the seek bar rides one breath under the info block —
+        // tall panels never open a dead band between the block and
+        // the progress cluster; leftover rows fall after the seek.
         let seek = rows.iter().position(|r| r.contains("0:45")).expect("seek");
+        assert!(
+            seek - sound <= 2,
+            "{w}x{h} seek drifts below the block: sound {sound} seek {seek}"
+        );
         let spectrum = rows
             .iter()
             .position(|r| r.contains("SPECTRUM"))
