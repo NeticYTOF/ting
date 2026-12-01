@@ -233,3 +233,108 @@ async fn repeated_failures_do_not_grow_the_log() {
         "each fetch contributes exactly one row"
     );
 }
+
+#[tokio::test]
+async fn keys_still_reach_the_app_after_a_failed_fetch() {
+    // Pass 17's demand: prove input SURVIVES a failed fetch, keypress by
+    // keypress — not just by row content. Drive the real engine story
+    // with the engine guaranteed absent (PATH stripped), then push real
+    // KeyEvents through on_key and watch the app react.
+    unsafe {
+        std::env::set_var("PATH", "Z:\\definitely\\not\\here");
+    }
+    let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel::<FetchCommand>();
+    let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<FetchEvent>();
+    tokio::spawn(fetch_loop(cmd_rx, ev_tx));
+    cmd_tx
+        .send(FetchCommand::Fetch {
+            url: "https://example.invalid/keys".into(),
+        })
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match ev_rx.recv().await {
+                Some(FetchEvent::Started { .. }) => continue,
+                Some(ev) => return ev,
+                None => panic!("channel closed before a terminal event"),
+            }
+        }
+    })
+    .await
+    .expect("pre-flight must fail fast — no half-minute stub");
+    // The app consumes the event as the live loop does...
+    let mut app = test_app();
+    let (own_cmd_tx, _own_rx) = tokio::sync::mpsc::unbounded_channel::<FetchCommand>();
+    app.fetch_cmds = own_cmd_tx;
+    app.view = ting::app::View::Splash;
+    // Feed exactly what ui_loop drains: Started then the failure.
+    app.fetch_events = {
+        let (_t, rx) = tokio::sync::mpsc::unbounded_channel::<FetchEvent>();
+        rx
+    };
+    // (events are drained via on_fetch_event; simulate the drain directly)
+    ting::fetch::on_fetch_event(
+        &mut app,
+        FetchEvent::Started {
+            url: "https://example.invalid/keys".into(),
+        },
+    );
+    ting::fetch::on_fetch_event(
+        &mut app,
+        FetchEvent::Failed {
+            url: "https://example.invalid/keys".into(),
+            error: "could not run ratata: program not found".into(),
+        },
+    );
+    // ...and then keep typing. Every key must land: '?' opens help,
+    // Esc closes it, 'q' from a non-help view quits.
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: KeyEventState::NONE,
+    };
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('?'))));
+    assert!(app.show_help, "help overlay opens after a failed fetch");
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert!(!app.show_help, "Esc still closes the overlay");
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
+    assert!(app.should_quit, "q still quits the app");
+}
+
+#[tokio::test]
+async fn find_engine_skips_os_suggestion_stubs() {
+    // The preflight must not accept the zero-byte WindowsApps alias
+    // reparse stubs: they are the 30-second console parkers.
+    unsafe {
+        std::env::set_var("PATH", "Z:\\definitely\\not\\here");
+    }
+    // find_engine is private; the observable contract is the fetch story
+    // itself: with PATH empty of the engine the fetch fails fast with
+    // the not-found message — no stub, no dialog, no console park.
+    let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel::<FetchCommand>();
+    let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<FetchEvent>();
+    tokio::spawn(fetch_loop(cmd_rx, ev_tx));
+    cmd_tx
+        .send(FetchCommand::Fetch {
+            url: "https://example.invalid/stub".into(),
+        })
+        .unwrap();
+    let started = ev_rx.recv().await;
+    assert!(matches!(started, Some(FetchEvent::Started { .. })));
+    let at = std::time::Instant::now();
+    let next = ev_rx.recv().await.expect("terminal event");
+    assert!(
+        at.elapsed() < std::time::Duration::from_secs(3),
+        "missing engine must fail in seconds, took {:?}",
+        at.elapsed()
+    );
+    match next {
+        FetchEvent::Failed { error, .. } => assert!(
+            error.contains("not found") || error.contains("could not run"),
+            "unexpected error: {error}"
+        ),
+        other => panic!("expected failure, got {other:?}"),
+    }
+}

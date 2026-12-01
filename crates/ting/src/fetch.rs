@@ -72,7 +72,38 @@ pub fn quality_for_url(settings: &ting_core::Settings, url: &str) -> String {
 }
 
 async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>) {
+    // H1: a fetch task must never be able to wound the UI. A panic in
+    // any task trips the terminal's panic hook, which restores cooked
+    // mode while the loop still lives — keys then echo as raw ^[[D and
+    // the app looks frozen. The guard below converts a panicking fetch
+    // into one Failed event instead. The preflight and the bounded
+    // wait keep a missing engine from ever handing the OS a "did you
+    // mean" stub that parks a console for half a minute.
+    // Run the guarded body on its own spawned task and await its handle:
+    // a panic inside becomes a JoinError we turn into one Failed event,
+    // instead of unwinding through the terminal's panic hook.
+    let handle = tokio::spawn(run_fetch_inner(url.clone(), tx.clone()));
+    if let Err(join_err) = handle.await {
+        let _ = tx.send(FetchEvent::Failed {
+            url,
+            error: format!("could not run ratata: the fetch task failed ({join_err})"),
+        });
+    }
+}
+
+async fn run_fetch_inner(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>) {
     let _ = tx.send(FetchEvent::Started { url: url.clone() });
+    // Preflight (H1): resolve the engine BEFORE spawning anything. On
+    // Windows a missing name can resolve to an OS "suggestion" stub
+    // that seizes the console for tens of seconds; a plain PATH lookup
+    // fails instantly with no stub, no dialog, no freeze.
+    let Some(engine) = find_engine() else {
+        let _ = tx.send(FetchEvent::Failed {
+            url,
+            error: "could not run ratata: program not found".into(),
+        });
+        return;
+    };
     let dir = ting_core::paths::ensure_ting_dir()
         .map(|d| d.join("downloads"))
         .unwrap_or_else(|_| std::path::PathBuf::from("ting-downloads"));
@@ -80,7 +111,10 @@ async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEven
 
     let settings = ting_core::Settings::load();
     let quality = quality_for_url(&settings, &url);
-    let mut cmd = tokio::process::Command::new("ratata");
+    // Spawn the RESOLVED path, never the bare name: a bare name goes
+    // through the OS's own search (and its interactive "did you mean"
+    // handling for absent apps), the resolved path cannot.
+    let mut cmd = tokio::process::Command::new(&engine);
     cmd.arg("--mp3").arg("--no-tui");
     match quality.as_str() {
         "hi" => {
@@ -92,10 +126,9 @@ async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEven
         _ => {}
     }
     cmd.arg("-o").arg(&dir).arg(&url).current_dir(&dir);
-    // Fully detach the child from the terminal (H1): a nulled stdin and
-    // captured pipes mean a missing binary — or the OS's interactive
-    // "suggestion" stub for one — can neither scribble over the raw-mode
-    // UI nor seize the console for tens of seconds.
+    // The child is fully detached from the terminal (H1): nulled stdin,
+    // captured pipes — it can neither scribble over the raw-mode UI nor
+    // eat keystrokes through the console.
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -103,39 +136,78 @@ async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEven
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 
-    match cmd.output().await {
-        Ok(out) if out.status.success() => {
-            // Find newest mp3 in dir
-            let found = newest_mp3(&dir);
-            match found {
-                Some(p) => {
-                    let _ = tx.send(FetchEvent::Done {
-                        title: p
-                            .file_stem()
-                            .map(|s| s.to_string_lossy().to_string())
-                            .unwrap_or_default(),
-                        path: p.to_string_lossy().to_string(),
-                    });
-                }
-                None => {
-                    let _ = tx.send(FetchEvent::Failed {
-                        url,
-                        error: "ratata finished but no file appeared".into(),
-                    });
-                }
-            }
+    // Bounded wait: even a wedged engine cannot park the row forever;
+    // the drop guard reaps what it started.
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output()).await;
+    let out = match outcome {
+        Ok(Ok(out)) => out,
+        Ok(Err(_e)) => {
+            let _ = tx.send(FetchEvent::Failed {
+                url,
+                error: "could not run ratata: program not found".into(),
+            });
+            return;
         }
-        Ok(out) => {
+        Err(_elapsed) => {
+            let _ = tx.send(FetchEvent::Failed {
+                url,
+                error: "the download tool stopped answering".into(),
+            });
+            return;
+        }
+    };
+    match out.status.success() {
+        true => match newest_mp3(&dir) {
+            Some(p) => {
+                let _ = tx.send(FetchEvent::Done {
+                    title: p
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                    path: p.to_string_lossy().to_string(),
+                });
+            }
+            None => {
+                let _ = tx.send(FetchEvent::Failed {
+                    url,
+                    error: "ratata finished but no file appeared".into(),
+                });
+            }
+        },
+        false => {
             let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
             let _ = tx.send(FetchEvent::Failed { url, error: msg });
         }
-        Err(e) => {
-            let _ = tx.send(FetchEvent::Failed {
-                url,
-                error: format!("could not run ratata: {e}"),
-            });
+    }
+}
+
+/// Locate the fetch engine on PATH (or beside this binary) without
+/// spawning it. None means absent: fail fast, never invoke the OS's
+/// interactive "did you mean" handling.
+fn find_engine() -> Option<std::path::PathBuf> {
+    let exe_ext = if cfg!(windows) { ".exe" } else { "" };
+    let name = format!("ratata{exe_ext}");
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let beside = dir.join(&name);
+            if beside.is_file() {
+                return Some(beside);
+            }
         }
     }
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(&name);
+        // The OS keeps zero-byte alias reparse stubs in WindowsApps:
+        // those are reparse points, not real executables — a metadata
+        // check (len > 0) filters them out cheaply.
+        if let Ok(meta) = std::fs::metadata(&candidate) {
+            if meta.is_file() && meta.len() > 0 {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
 fn newest_mp3(dir: &std::path::Path) -> Option<std::path::PathBuf> {
