@@ -2280,8 +2280,20 @@ async fn eq_line_keeps_its_right_margin_at_every_size() {
     for (w, h) in [(100u16, 30u16), (140, 40)] {
         let mut app = test_app();
         app.view = ting::app::View::Player;
-        app.settings.eq = "late night".into();
-        ting::ui::THEME.write().name = "magma".into();
+        app.settings.eq = if w < 120 {
+            "late night listening".into()
+        } else {
+            "late night".into()
+        };
+        ting::ui::THEME.write().name = if w < 120 {
+            "magma lagoon".into()
+        } else {
+            "magma".into()
+        };
+        let mut st = playing_status();
+        st.speed = 1.5;
+        let (_stx, srx) = tokio::sync::watch::channel(st);
+        app.audio_status = srx;
         app.sleep_deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
         let rows = vec_for(w, h, &mut app).await;
         let eq_row = rows
@@ -2294,6 +2306,18 @@ async fn eq_line_keeps_its_right_margin_at_every_size() {
             panel_w.saturating_sub(used) >= 4,
             "{w}x{h} eq line ends {used}/{panel_w}: {eq_row:?}"
         );
+        // Q8: at a narrow width the theme segment drops WHOLE — the
+        // line never ends in a dangling separator-plus-ellipsis.
+        if w < 120 {
+            assert!(
+                !eq_row.contains("…"),
+                "{w}x{h} eq line leaves a dangling clip: {eq_row:?}"
+            );
+            assert!(
+                !eq_row.contains("theme"),
+                "{w}x{h} narrow line should drop the theme whole: {eq_row:?}"
+            );
+        }
     }
 }
 

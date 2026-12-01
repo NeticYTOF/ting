@@ -623,20 +623,28 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                         String::new()
                     };
                     let tail_txt = format!("{sleep}{speed}");
+                    // Q8: a narrow column drops the theme segment
+                    // whole rather than clipping it to a dangling
+                    // separator-plus-ellipsis; wide columns keep it.
                     let eq_text = format!(
                         "{} · theme {}",
                         app.settings.eq,
                         crate::ui::THEME.read().name
                     );
+                    let budget = w.saturating_sub(7 + tail_txt.chars().count() + 4);
+                    let shown = if eq_text.chars().count() > budget {
+                        let bare = format!("eq {}", app.settings.eq);
+                        if bare.chars().count() <= budget {
+                            bare
+                        } else {
+                            clip_words(&eq_text, budget)
+                        }
+                    } else {
+                        eq_text
+                    };
                     lines.push(Line::from(vec![
                         Span::styled(format!("{:<7}", "eq"), Style::new().fg(DIM())),
-                        Span::styled(
-                            clip_words(
-                                &eq_text,
-                                w.saturating_sub(7 + tail_txt.chars().count() + 4),
-                            ),
-                            Style::new().fg(Color::Gray),
-                        ),
+                        Span::styled(shown, Style::new().fg(Color::Gray)),
                         Span::styled(tail_txt, Style::new().fg(ACCENT())),
                     ]));
                 }
