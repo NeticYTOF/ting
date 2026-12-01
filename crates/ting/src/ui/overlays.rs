@@ -101,7 +101,7 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
             Span::styled("▏", Style::new().fg(ACCENT())),
         ]),
         Line::from(Span::styled(
-            format!(" {} of {} commands", hits.len(), ACTIONS.len()),
+            format!("{} of {} commands", hits.len(), ACTIONS.len()),
             Style::new().fg(DIM()),
         )),
     ];
@@ -325,7 +325,7 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
         ]),
         Line::from(Span::styled(
             format!(
-                "  {} result{}",
+                " {} result{}",
                 rows.len(),
                 if rows.len() == 1 { "" } else { "s" }
             ),
