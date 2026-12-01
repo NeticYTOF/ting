@@ -729,6 +729,18 @@ async fn fetch_prompt_keeps_a_gap_to_the_cover_frame() {
             art_left - box_right >= 1,
             "{w}x{h}: the box needs a 1-col gap to the cover frame"
         );
+        // Pass 54: the instruction reads whole in the narrowest box and
+        // the border opens on the page's content column.
+        let box_left = top.chars().position(|c| c == '╭').unwrap();
+        assert_eq!(box_left, 2, "{w}x{h}: box must open on col 2");
+        let instr = rows
+            .iter()
+            .find(|r| r.contains("ENTER fetches"))
+            .expect("instruction row");
+        assert!(
+            instr.contains("cancels:"),
+            "{w}x{h}: instruction truncated mid-word: {instr:?}"
+        );
     }
 }
 

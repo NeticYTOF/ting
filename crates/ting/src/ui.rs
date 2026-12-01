@@ -716,11 +716,18 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
         View::Player | View::AlbumDetail | View::ArtistDetail | View::Stats | View::Discover
     );
     let area = if plays_right {
-        // Centre inside the left column, a clear column off the seam.
+        // Dock to the page's own left margin (pass 54): the box opens
+        // on the content column (col 2), same edge as the lists, and
+        // keeps a clear column to the cover frame's seam.
         let cols = crate::ui::player::player_columns(screen);
         let left = cols[0];
-        let w_box = left.width.saturating_sub(2).min(60);
-        let x = left.x + (left.width.saturating_sub(w_box)) / 2;
+        let seam_gap = 1u16;
+        let w_box = left
+            .width
+            .saturating_sub(2 + seam_gap)
+            .min(60)
+            .max(8);
+        let x = 2 + (left.width.saturating_sub(2).saturating_sub(w_box + seam_gap)) / 2;
         let y = screen.y + (screen.height.saturating_sub(4)) / 3;
         Rect::new(x, y, w_box, 4)
     } else {
@@ -734,7 +741,9 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
         .style(Style::new().bg(Color::Rgb(28, 30, 44)));
     let lines = vec![
         Line::from(Span::styled(
-            " Paste a music link and press ENTER (Esc cancels):",
+            // Fits the narrowest box whole — never clipped mid-word
+            // (pass 54).
+            "Paste link, ENTER fetches, Esc cancels:",
             Style::new().fg(DIM()),
         )),
         Line::from(vec![
