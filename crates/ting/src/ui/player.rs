@@ -1018,7 +1018,7 @@ pub(crate) fn seekbar_line(
     let wave = motif::wave(
         pct,
         status.playing,
-        wave_width + 5,
+        wave_width + 6,
         status.total_secs,
         status.elapsed_secs,
     );
@@ -1044,7 +1044,7 @@ pub(crate) fn seekbar_line(
     let transport = if compact {
         String::new()
     } else {
-        format!("   ⏮  {play_pause}  ⏭")
+        format!("   ⏮  {play_pause}  ⏭ ")
     };
     let wave_len = wave.chars().count();
     let meter_len = meter.chars().count() + vol_label.chars().count();
