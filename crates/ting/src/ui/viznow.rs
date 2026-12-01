@@ -88,31 +88,23 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    let head_h = (area.height * 2 / 5).max(6);
-    // A short shelf (defect 6): the spectrum's floor rides close under
-    // the labels instead of stranding ten rows of air between them —
-    // the band caps and the wedge keeps whatever remains.
-    let spec_h = area
-        .height
-        .saturating_sub(head_h)
-        .saturating_sub(4)
-        .clamp(3, 12);
+    // The identity block hunkers with the bar field directly under it
+    // (pass 39, fix 3): the head is exactly the block plus one air
+    // row, bars grow up through every remaining row — tall terminals
+    // get tall bars and labels that lean close to them, never afloat.
+    let art_rows = 6u16;
+    let labels_h = 3u16;
+    let head_h = (art_rows + 1 + labels_h + 1).max(6);
     let rows = Layout::vertical([
         Constraint::Length(head_h),
-        Constraint::Length(spec_h),
         Constraint::Min(0),
+        Constraint::Length(4),
     ])
     .split(area);
     draw_art_and_labels(f, app, rows[0]);
-    // Bars keep a gap from the frame's edges (defect 3): two columns
-    // inside the content's own margin on both sides.
-    let band = Rect::new(
-        rows[1].x,
-        rows[1].y,
-        rows[1].width.saturating_sub(4),
-        rows[1].height,
-    );
-    draw_big_spectrum(f, app, band);
+    // Bars fill the content width between its own margins (pass 39,
+    // fix 1): the content rect already insets two columns a side.
+    draw_big_spectrum(f, app, rows[1]);
     draw_volume_wedge(f, app, rows[2]);
 }
 
@@ -121,9 +113,9 @@ fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let art_rows = 6u16;
     let labels_h = 3;
     let total_h = art_rows + 1 + labels_h;
-    // The block hunkers at the BOTTOM of its band (defect 6): one air
-    // row between the labels and the bars, never a float above them.
-    let top = area.height.saturating_sub(total_h).max(0);
+    // The head band is the block plus one air row, so the block fills
+    // it exactly (pass 39, fix 3): no float above the bars.
+    let top = area.height.saturating_sub(total_h);
 
     let status = app.audio_status.borrow().clone();
     let lines = app.art_state.lines.read().clone();
@@ -368,10 +360,15 @@ fn draw_fret_bars(
     let rows = area.height as usize;
     let cols = area.width as usize;
     let stride = SHAFT + GUTTER;
-    let n_bars = cols / stride;
+    // Fill every column (pass 39, fix 1): the bar field spans the whole
+    // band, with the last bar clipped to whatever cells remain — no
+    // dead strip on the right between 2 and 9 columns wide.
+    let n_bars = (cols + stride - 1) / stride;
+    let spanned = n_bars * stride;
     if n_bars == 0 || rows < 2 {
         return;
     }
+    let _ = spanned;
     if app.viz_levels.len() != n_bars {
         app.viz_levels.clear();
         app.viz_levels.resize(n_bars, 0.0);
@@ -456,8 +453,13 @@ fn draw_fret_bars(
         let peak_color = ratatui::style::Color::Rgb(235, 248, 255);
         let mut spans: Vec<Span> = Vec::with_capacity(n_bars * 2);
         for b in 0..n_bars {
-            let lvl = app.viz_levels[b];
-            let peak = app.viz_peaks[b];
+            // AGC (pass 39, fix 3): heights normalise to the band's
+            // own tallest bar, so the field's top row always carries
+            // ink and the block never floats over a low field.
+            let max_lvl = app.viz_levels.iter().copied().fold(0.06f32, f32::max);
+            let norm = |v: f32| v / max_lvl;
+            let lvl = norm(app.viz_levels[b]);
+            let peak = norm(app.viz_peaks[b]);
             let scale = (rows - 1) as f32;
             let col_h = lvl * scale;
             let peak_h = peak * scale;
@@ -477,6 +479,21 @@ fn draw_fret_bars(
             };
             let shaft_fg = if peak_row { peak_color } else { shaft_color };
             let edge_fg = if peak_row { peak_color } else { edge_color };
+            // Clip to the band's true right edge (pass 39, fix 1): a
+            // final bar missing its gutter or its edge cell still
+            // touches the margin — no dead strip on the right.
+            let x = b * stride;
+            let left = cols.saturating_sub(x);
+            if left < SHAFT + 1 {
+                // Splitting a bar shorter than its shaft reads as one
+                // fused lump: fill fewer bars and let the margin own the
+                // stray cell.
+                spans.push(Span::styled(
+                    " ".repeat(left),
+                    Style::new().fg(DIM()).bg(BG()),
+                ));
+                break;
+            }
             spans.push(Span::styled(
                 glyph.to_string(),
                 Style::new().fg(shaft_fg).bg(BG()),
@@ -485,10 +502,12 @@ fn draw_fret_bars(
                 glyph.to_string(),
                 Style::new().fg(edge_fg).bg(BG()),
             ));
-            spans.push(Span::styled(
-                " ".to_string(),
-                Style::new().fg(edge_color).bg(BG()),
-            ));
+            if left > SHAFT + 1 {
+                spans.push(Span::styled(
+                    " ".to_string(),
+                    Style::new().fg(edge_color).bg(BG()),
+                ));
+            }
         }
         lines.push(Line::from(spans));
     }

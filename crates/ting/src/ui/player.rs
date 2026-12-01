@@ -1003,10 +1003,8 @@ pub(crate) fn seekbar_line(
     // Reserve room for the volume meter (and, when there is space, the
     // transport glyphs) before sizing the dotted wave.
     let compact = width < 58;
-    // Compact rows shrink the meter to its four-segment floor: the wider
-    // the row, the finer the bar; the player strip and the full-screen
-    // visualizer row both render the same eight-segment meter whenever
-    // the row is wide (>= 58).
+    // The wave keeps its proven wide/compact budget; the flex spacer
+    // below lands the right group on the edge regardless (pass 39).
     let wave_width = width.saturating_sub(if compact { 12 } else { 30 });
     let wave = motif::wave(
         pct,
@@ -1015,6 +1013,9 @@ pub(crate) fn seekbar_line(
         status.total_secs,
         status.elapsed_secs,
     );
+    // The wave carries its own lead space; the row opens at its pane's
+    // first column, so trim it (pass 39, fix 2).
+    let wave = wave.trim_start().to_string();
     let segs_total = if compact { 4 } else { 8 };
     let segs = ((status.volume * segs_total as f32).ceil() as usize).min(segs_total);
     let mut meter = String::from("[");
@@ -1037,9 +1038,18 @@ pub(crate) fn seekbar_line(
     } else {
         format!("   ⏮  {play_pause}  ⏭")
     };
+    let wave_len = wave.chars().count();
+    let meter_len = meter.chars().count() + vol_label.chars().count();
+    let used = wave_len + meter_len + transport.chars().count();
+    // Flex the dead middle (pass 39, fix 2): whatever the wave
+    // under-consumed becomes air between the wave and the volume
+    // cluster, so the right group lands exactly on the panel's right
+    // edge — the shared bar fills its row everywhere it paints.
+    let mid_air = width.saturating_sub(used);
     Line::from(vec![
         Span::styled(wave, Style::new().fg(ACCENT())),
-        Span::styled(format!("  {meter}{vol_label}"), Style::new().fg(DIM())),
+        Span::styled(" ".repeat(mid_air), Style::new().fg(DIM())),
+        Span::styled(format!("{meter}{vol_label}"), Style::new().fg(DIM())),
         Span::styled(
             transport.to_string(),
             Style::new().fg(if status.playing { ACCENT() } else { DIM() }),
