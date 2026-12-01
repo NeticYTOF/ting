@@ -1797,8 +1797,9 @@ async fn every_floating_box_docks_on_one_anchor() {
             .position(|r| r.contains('╭'))
             .expect("playlist top"),
     );
-    // P2: the palette rides the same band — its top sits within one row
-    // of the compact boxes, however tall its list grows.
+    // Q1: the palette docks by its CENTRE line — its middle sits on
+    // the same row-band the compact family boxes centre on, however
+    // tall its list grows, and never rides into the floor.
     let mut app = test_app();
     app.view = ting::app::View::Player;
     app.palette_open = true;
@@ -1812,10 +1813,11 @@ async fn every_floating_box_docks_on_one_anchor() {
         .rposition(|r| r.contains('╰'))
         .expect("palette bottom");
     let family_min = tops.iter().min().unwrap();
-    let palette_spread = palette_top.abs_diff(*family_min);
+    let family_centre = family_min + 3; // compact box's centre line
+    let palette_centre = (palette_top + palette_bottom) / 2;
     assert!(
-        palette_spread <= 2,
-        "palette docks {palette_spread} rows off the family band: {palette_top} vs {tops:?}"
+        palette_centre.abs_diff(family_centre) <= 2,
+        "palette centre {palette_centre} drifts off the family centre {family_centre}"
     );
     // Tall lists stop short of the floor: a breath of screen stays free.
     assert!(

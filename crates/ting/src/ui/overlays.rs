@@ -95,11 +95,14 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
     let h = (shown.len() as u16 + 5 + u16::from(start + visible < hits.len()))
         .min(frame.height.saturating_sub(2));
     let w64 = w;
-    // The band where a compact family box floats: same math as the
-    // search box anchor, so every overlay's top row reads on one line.
-    let band_top = overlay_rect(frame, w64, h.min(8)).y;
+    // Centre-line dock (Q1): the palette's middle rides the same line
+    // up and down, never sinking alone toward the floor.
+    let compact = 8u16.min(h);
+    let centre = overlay_rect(frame, w64, compact).y + compact / 2;
     let x = frame.x + frame.width.saturating_sub(w64) / 2;
-    let y = band_top.min(frame.bottom().saturating_sub(h));
+    let y = centre
+        .saturating_sub(h / 2)
+        .min(frame.bottom().saturating_sub(h));
     let area = Rect::new(x, y, w64, h);
     let mut lines = vec![
         Line::from(vec![
