@@ -125,6 +125,9 @@ struct Shared {
     /// Sleep at the end of the current track rather than at a wall-clock time.
     sleep_at_end: AtomicBool,
     device_name: Mutex<Option<String>>,
+    /// The output device's real sample rate (Hz) — decode target and
+    /// EQ/spectrum math all share it so playback tempo is exact.
+    device_rate: AtomicU32,
     rebuild: AtomicBool,
     /// EQ band gains (bass, mid, treble), linear.
     eq_bands: Mutex<(f32, f32, f32)>,
@@ -134,6 +137,15 @@ struct Shared {
 }
 
 impl Shared {
+    /// The live device rate; a sane 48 kHz before any stream opens.
+    fn rate_hz(&self) -> u32 {
+        let r = self.device_rate.load(Ordering::Relaxed);
+        if r > 0 {
+            r
+        } else {
+            48_000
+        }
+    }
     fn volume_f32(&self) -> f32 {
         f32::from_bits(self.volume.load(Ordering::Relaxed))
     }
@@ -176,6 +188,7 @@ pub async fn engine_loop(
         speed: AtomicU32::new(1.0f32.to_bits()),
         sleep_at_end: AtomicBool::new(false),
         device_name: Mutex::new(None),
+        device_rate: AtomicU32::new(48_000),
         rebuild: AtomicBool::new(false),
         eq_bands: Mutex::new((1.0, 1.0, 1.0)),
         audible: AtomicBool::new(false),
@@ -230,7 +243,7 @@ fn snapshot(shared: &Shared) -> AudioStatus {
         muted: shared.muted.load(Ordering::Relaxed),
         queue: shared.queue.lock().clone(),
         history: shared.history.lock().clone(),
-        spectrum: spectrum_from_ring(&shared.ring.lock()),
+        spectrum: spectrum_from_ring(&shared.ring.lock(), rate),
         shuffle: shared.shuffle.load(Ordering::Relaxed),
         repeat: *shared.repeat.lock(),
         sleep_ms: shared.sleep_at_ms.load(Ordering::Relaxed),
@@ -243,10 +256,10 @@ fn snapshot(shared: &Shared) -> AudioStatus {
 /// 32 log-spaced bands from the tail of the ring buffer (mono mix).
 /// Exposed for tests that need to verify band placement directly.
 pub fn test_spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
-    spectrum_from_ring(ring)
+    spectrum_from_ring(ring, 48_000)
 }
 
-fn spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
+fn spectrum_from_ring(ring: &[f32], rate_u32: u32) -> [f32; 32] {
     let mut out = [0f32; 32];
     let n = ring.len() / 2;
     if n < 256 {
@@ -257,7 +270,8 @@ fn spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
         .map(|i| (ring[i * 2] + ring[i * 2 + 1]) * 0.5)
         .collect();
     let m = window.len();
-    let sample_rate = 48_000.0f32;
+    // The analyser runs at the live rate (tempo fix) — never assume 48 kHz.
+    let sample_rate = rate_u32.max(1) as f32;
     let f_min = 40.0f32;
     let f_max = (sample_rate / 2.0).min(16_000.0);
     // Bin resolution of the analysis window: bins per Hz. The old code used
@@ -367,7 +381,7 @@ fn tick_silent_clock(shared: &Arc<Shared>, delta: std::time::Duration) {
 fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
     match cmd {
         AudioCommand::Play(track) => {
-            if let Some(loaded) = decode::load_for(&track) {
+            if let Some(loaded) = decode::load_for_at(&track, shared.rate_hz()) {
                 push_history(shared, &loaded.track);
                 *shared.cur.lock() = Some(loaded);
                 shared.pos.store(0, Ordering::Relaxed);
@@ -387,7 +401,7 @@ fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
                 if let Some(prev) = hist.pop() {
                     drop(hist);
                     push_history(shared, &prev.clone());
-                    if let Some(loaded) = decode::load_for(&prev) {
+                    if let Some(loaded) = decode::load_for_at(&prev, shared.rate_hz()) {
                         *shared.cur.lock() = Some(loaded);
                         shared.pos.store(0, Ordering::Relaxed);
                         shared.playing.store(true, Ordering::Relaxed);
@@ -550,7 +564,10 @@ fn advance(shared: &Arc<Shared>, manual: bool) {
     } else {
         None
     };
-    let loaded = next_loaded.or_else(|| pick.as_ref().and_then(decode::load_for));
+    let loaded = next_loaded.or_else(|| {
+        pick.as_ref()
+            .and_then(|t| decode::load_for_at(t, shared.rate_hz()))
+    });
     if let Some(loaded) = loaded {
         let _ = manual;
         push_history(shared, &loaded.track);
@@ -594,7 +611,7 @@ fn preload_next(shared: &Arc<Shared>) {
         }
     };
     if let Some(t) = first {
-        if let Some(loaded) = decode::load_for(&t) {
+        if let Some(loaded) = decode::load_for_at(&t, shared.rate_hz()) {
             *shared.next.lock() = Some(loaded);
         }
     }
@@ -617,8 +634,14 @@ fn open_stream(shared: &Arc<Shared>) -> Result<cpal::Stream, String> {
     let cfg = device
         .default_output_config()
         .map_err(|e| format!("audio config: {e}"))?;
-    let _rate = cfg.sample_rate().0;
+    let rate = cfg.sample_rate().0;
     let channels = cfg.channels() as usize;
+    // Rate-consistent playback (tempo fix): the device's real rate is
+    // the decode target and the rate all math shares — never assume
+    // 48 kHz.
+    if rate > 0 {
+        shared.device_rate.store(rate, Ordering::Relaxed);
+    }
     let stream_cfg: cpal::StreamConfig = cfg.into();
     let shared_cb = shared.clone();
     let stream = device

@@ -1,16 +1,17 @@
-//! Decoding: file -> interleaved stereo f32 at 48 kHz.
+//! Decoding: file -> interleaved stereo f32 at the output rate.
 //! Symphonia decodes any supported format; a small linear resampler
-//! brings everything to 48 kHz stereo so the output stage stays simple.
+//! brings everything to the device's real rate so playback runs at the
+//! recorded tempo — the silent clock and tests use 48 kHz.
 
 use super::LoadedTrack;
 use symphonia::core::audio::SampleBuffer;
 use ting_core::Track;
 
-const TARGET_RATE: f32 = 48_000.0;
-
-pub fn load_for(track: &Track) -> Option<LoadedTrack> {
+/// Load with the OUTPUT DEVICE's real rate (tempo fix): the resampler
+/// targets the device rate so playback runs at the recorded tempo.
+pub fn load_for_at(track: &Track, rate: u32) -> Option<LoadedTrack> {
     let path = track.path.clone()?;
-    decode_file(&path).map(|(samples, rate)| LoadedTrack {
+    decode_file_at(&path, rate).map(|(samples, rate)| LoadedTrack {
         track: track.clone(),
         samples: std::sync::Arc::new(samples),
         rate,
@@ -217,7 +218,9 @@ fn parse_sylt_binary(data: &[u8]) -> Option<String> {
         let text = if utf16 {
             String::from_utf16(
                 &text_bytes
-                    .as_chunks::<2>().0.iter()
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|b| u16::from_le_bytes([b[0], b[1]]))
                     .collect::<Vec<u16>>(),
             )
@@ -262,7 +265,9 @@ fn lrc_sidecar(track: &Track) -> Option<String> {
     None
 }
 
-pub(crate) fn decode_file(path: &std::path::Path) -> Option<(Vec<f32>, u32)> {
+/// Decode to the given output rate — the device rate in live playback
+/// (48 kHz on the silent clock and in tests).
+pub(crate) fn decode_file_at(path: &std::path::Path, target: u32) -> Option<(Vec<f32>, u32)> {
     let file = std::fs::File::open(path).ok()?;
     let mss = symphonia::core::io::MediaSourceStream::new(Box::new(file), Default::default());
     let probed = symphonia::default::get_probe()
@@ -316,26 +321,27 @@ pub(crate) fn decode_file(path: &std::path::Path) -> Option<(Vec<f32>, u32)> {
         }
         let mut buf = sample_buf.take().unwrap();
         buf.copy_interleaved_ref(decoded);
-        resample_into(buf.samples(), src_ch, src_rate, &mut out);
+        resample_into(buf.samples(), src_ch, src_rate, target, &mut out);
         sample_buf = Some(buf);
     }
-    Some((out, TARGET_RATE as u32))
+    Some((out, target))
 }
 
 /// Linear-resample interleaved `src_ch` input to interleaved stereo at 48 kHz.
-fn resample_into(src: &[f32], src_ch: usize, src_rate: f32, out: &mut Vec<f32>) {
+fn resample_into(src: &[f32], src_ch: usize, src_rate: f32, target: u32, out: &mut Vec<f32>) {
     let ch = src_ch.max(1);
     let frames = src.len() / ch;
     if frames == 0 {
         return;
     }
-    if (src_rate - TARGET_RATE).abs() < 1.0 {
+    let target = target.max(1) as f32;
+    if (src_rate - target).abs() < 1.0 {
         for f in 0..frames {
             push_frame(out, src, ch, f as f32);
         }
         return;
     }
-    let step = src_rate / TARGET_RATE;
+    let step = src_rate / target;
     let out_frames = ((frames as f32 - 1.0) / step).max(0.0) as usize;
     for i in 0..out_frames {
         let pos = i as f32 * step;
@@ -398,7 +404,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("sine-44k.wav");
         write_test_wav(&path, 44_100, 1.0);
-        let (samples, rate) = decode_file(&path).expect("decode failed");
+        let (samples, rate) = decode_file_at(&path, 48_000).expect("decode failed");
         assert_eq!(rate, 48_000);
         assert_eq!(samples.len() % 2, 0, "must be interleaved stereo");
         let seconds = samples.len() / 2 / rate as usize;
@@ -418,7 +424,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("sine-48k.wav");
         write_test_wav(&path, 48_000, 0.5);
-        let (samples, rate) = decode_file(&path).expect("decode failed");
+        let (samples, rate) = decode_file_at(&path, 48_000).expect("decode failed");
         assert_eq!(rate, 48_000);
         let expected = (48_000.0 * 0.5) as usize;
         let frames = samples.len() / 2;
@@ -427,5 +433,21 @@ mod tests {
             "passthrough resampler changed length: {frames} vs {expected}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decoding_at_the_device_rate_keeps_the_recorded_tempo() {
+        // Tempo fix: a 44.1 kHz source decoded AT a 44.1 kHz device
+        // must keep its exact length - no 48 kHz resample drag (the
+        // 0.913x playback bug). Slope == 1.00.
+        let dir = std::env::temp_dir().join("ting-decode-tempo");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tone-44k1.wav");
+        write_test_wav(&path, 44_100, 1.0);
+        let (samples, rate) = decode_file_at(&path, 44_100).expect("decode failed");
+        assert_eq!(rate, 44_100, "decoded rate must equal the device rate");
+        let frames = samples.len() / 2;
+        let slope = frames as f64 / (44_100.0 * 1.0);
+        assert!((slope - 1.0).abs() < 0.01, "tempo slope {slope} at the device rate - playback speed is off");
     }
 }

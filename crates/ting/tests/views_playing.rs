@@ -2983,15 +2983,24 @@ async fn queue_shows_both_tracks_after_two_real_key_presses() {
     for _ in 0..2 {
         ting::ui::on_key(&mut app, key(crossterm::event::KeyCode::Tab)).await;
     }
-    // Give the real engine time to consume commands and publish a status.
-    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-    let status = app.audio_status.borrow().clone();
-    assert_eq!(
-        status.queue.len(),
-        2,
-        "engine status should hold both queued tracks, got {:?}",
-        status.queue.iter().map(|t| &t.title).collect::<Vec<_>>()
-    );
+    // Give the real engine time to consume commands and publish a status
+    // (poll to a deadline: a loaded machine can take longer than a
+    // fixed sleep to decode and publish).
+    {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let status = app.audio_status.borrow().clone();
+            if status.queue.len() == 2 {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "engine status should hold both queued tracks, got {:?}",
+                status.queue.iter().map(|t| &t.title).collect::<Vec<_>>()
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        }
+    }
 
     let rows = vec_for(140, 40, &mut app).await;
     let joined = rows.join("\n");
