@@ -382,7 +382,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .iter()
         .filter(|(i, _)| i.is_some())
         .count();
-    let rows_above = flat[..start.min(flat.len())]
+    // Count hidden rows above the first VISIBLE row (pass 46): when a
+    // pinned header replaces the window's first flat row, that row is
+    // itself hidden and must count too.
+    let first_shown = start + usize::from(pin_header.is_some());
+    let rows_above = flat[..first_shown.min(flat.len())]
         .iter()
         .filter(|(i, _)| i.is_some())
         .count();

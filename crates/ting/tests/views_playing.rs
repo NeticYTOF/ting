@@ -612,7 +612,7 @@ async fn settings_counter_counts_hidden_rows_only() {
     let more = counter
         .split("↓")
         .nth(1)
-        .and_then(|s| s.trim().split_whitespace().next())
+        .and_then(|s| s.split_whitespace().next())
         .and_then(|n| n.parse::<usize>().ok())
         .unwrap_or(99);
     assert!(more <= 3, "counter exaggerates hidden rows: {counter:?}");
@@ -679,9 +679,11 @@ async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
             let rows = vec_for(w, h, &mut app).await;
             // The panel's first content row sits right under the rule
             // (row 3): never blank, never orphaned.
-            let first = (rows[3].trim_start().chars().count() > 0)
-                .then(|| rows[3].trim())
-                .unwrap_or_default();
+            let first = if rows[3].trim().is_empty() {
+                ""
+            } else {
+                rows[3].trim()
+            };
             assert!(
                 sections.iter().any(|s| first.starts_with(s))
                     || first.chars().all(|c| c.is_ascii_lowercase() || c == ' ')
@@ -699,6 +701,44 @@ async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
     }
 }
 
+#[tokio::test]
+async fn settings_pinned_counter_counts_the_replaced_row() {
+    // Pass 46: 'above' counts every hidden setting row above the
+    // first VISIBLE row — a pinned header hides that row too, so the
+    // count includes it (dn15 read 1 instead of 2).
+    let labels: Vec<&str> = ting::settings_row_labels();
+    for (w, h) in [(100u16, 22u16), (100, 26), (100, 30), (140, 34), (180, 38)] {
+        for sel in 0..labels.len() {
+            let mut app = test_app();
+            app.view = ting::app::View::Settings;
+            app.settings_sel = sel;
+            let rows = vec_for(w, h, &mut app).await;
+            let counter = rows.iter().find(|r| r.contains("above")).cloned();
+            let Some(counter) = counter else {
+                continue;
+            };
+            let shown: Vec<bool> = labels
+                .iter()
+                .map(|l| rows.iter().any(|r| r.contains(l)))
+                .collect();
+            let first_shown = shown
+                .iter()
+                .position(|s| *s)
+                .expect("a row must show when the counter reads above");
+            let expected: usize = shown[..first_shown].iter().filter(|s| !**s).count();
+            let got: usize = counter
+                .split("↑")
+                .nth(1)
+                .and_then(|s| s.trim().split_whitespace().next())
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(99);
+            assert_eq!(
+                got, expected,
+                "{w}x{h} sel {sel}: counter says {got}, hidden-above is {expected}"
+            );
+        }
+    }
+}
 #[tokio::test]
 async fn showcase_toast_parks_in_top_air_above_the_visual() {
     // Pass 43, fix 1: the w screen's visuals paint down into the bottom

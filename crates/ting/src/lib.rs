@@ -16,3 +16,11 @@ pub use app::*;
 pub fn settings_row_count() -> usize {
     crate::ui::settings_ui::ROWS.len()
 }
+
+/// Setting row labels in order: tests score the scroll counter.
+pub fn settings_row_labels() -> Vec<&'static str> {
+    crate::ui::settings_ui::ROWS
+        .iter()
+        .map(|r| r.label())
+        .collect()
+}
