@@ -125,7 +125,10 @@ fn draw_center_column(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     // Bars fill the content width between its own margins (pass 39,
     // fix 1): the content rect already insets two columns a side.
     draw_big_spectrum(f, app, band);
-    draw_volume_wedge(f, app, wedge);
+    // One volume readout (pass 49): the seek row's right group already
+    // carries it; the wedge band above stays quiet air instead of
+    // painting a second copy.
+    let _ = wedge;
 }
 
 fn draw_art_and_labels(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
@@ -548,34 +551,6 @@ fn mix_rgb(a: ratatui::style::Color, b: ratatui::style::Color, t: f32) -> ratatu
     }
 }
 
-fn draw_volume_wedge(f: &mut ratatui::Frame, app: &App, area: Rect) {
-    let status = app.audio_status.borrow().clone();
-    let v = status.volume;
-    let pct = (v * 100.0).round() as u16;
-    let blocks = (v * 6.0).round() as usize;
-    let wedge: String = (0..6)
-        .map(|i| if (6 - 1 - i) < blocks { "▮" } else { "▯" })
-        .collect();
-    // One line, two columns clear of the frame's right edge (defect 5):
-    // the percent rides beside its wedge, never wrapped under it.
-    let text = format!("{pct}% {wedge}");
-    let rect_w = text.chars().count() as u16 + 2;
-    let x = area.right().saturating_sub(rect_w).max(area.x);
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(text, Style::new().fg(ACCENT()))))
-            .alignment(Alignment::Right)
-            .style(Style::new().bg(BG())),
-        Rect::new(
-            x,
-            // Ride the wedge's bottom row (pass 45, fix 2): the volume
-            // line always hunkers directly above the seek row — no
-            // floating air gap in the sparse styles.
-            area.bottom().saturating_sub(1),
-            rect_w.min(area.width),
-            1,
-        ),
-    );
-}
 
 fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let status = app.audio_status.borrow().clone();

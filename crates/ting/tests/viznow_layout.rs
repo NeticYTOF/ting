@@ -228,11 +228,22 @@ fn spectrum_is_big_and_shaped_with_bass_peak() {
 }
 
 #[test]
-fn volume_wedge_and_progress_render() {
+fn volume_progress_render_once() {
+    // Pass 49: volume shows exactly once — the seek row's mini bar
+    // and percent. The rest of the screen no longer paints a second
+    // wedge readout (pass-50 reviewers verified the dedupe).
     let mut app = viz_app();
     let rows = rows_at(140, 40, &mut app);
     let joined = rows.join("\n");
-    assert!(joined.contains('▮') || joined.contains('▯'), "volume wedge");
+    assert!(
+        joined.contains('▮') || joined.contains('▯') || joined.contains("100%"),
+        "volume readout in the seek row"
+    );
+    assert_eq!(
+        joined.matches("100%").count(),
+        1,
+        "volume percent appears exactly once"
+    );
     assert!(joined.contains("0:14"), "elapsed in progress line");
     assert!(joined.contains("3:05"), "total in progress line");
 }
@@ -637,26 +648,32 @@ async fn waveform_strip_marks_every_cell() {
 }
 
 #[tokio::test]
-async fn volume_readout_rides_directly_above_the_seek() {
-    // Pass 45, fix 2: the volume line hunkers on the row directly above
-    // the seek bar in every style — no air gap floats it alone.
+async fn the_seek_row_carries_the_only_volume_readout() {
+    // Pass 49: the w screen shows volume exactly once — in the seek
+    // row's right group. No extra readout line floats above it.
     for style in ["filled", "bars", "mirrored", "wave"] {
         for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
             let mut app = viz_app();
             app.settings.viz_style = style.to_string();
             let rows = rows_at(w, h, &mut app);
-            let vol = rows
+            let pct_rows: Vec<usize> = rows
                 .iter()
-                .position(|r| r.contains('▮'))
-                .expect("volume readout row");
+                .enumerate()
+                .filter(|(_, r)| r.contains("100%"))
+                .map(|(i, _)| i)
+                .collect();
+            assert_eq!(
+                pct_rows.len(),
+                1,
+                "{w}x{h} {style}: volume readout must appear once, found {pct_rows:?}"
+            );
             let seek = rows
                 .iter()
                 .rposition(|r| r.contains('⣿'))
                 .expect("seek row");
             assert_eq!(
-                seek,
-                vol + 1,
-                "{w}x{h} {style}: volume at {vol} must ride directly above the seek at {seek}"
+                pct_rows[0], seek,
+                "{w}x{h} {style}: the readout belongs in the seek row"
             );
         }
     }
