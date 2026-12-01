@@ -596,3 +596,43 @@ async fn identity_block_rides_one_row_above_the_bars() {
         );
     }
 }
+
+#[tokio::test]
+async fn filled_field_ends_on_the_right_margin() {
+    // Pass 45, fix 1 (pending from 43): the filled field spans exactly
+    // col 2..w-3 — the last bar grows into any trailing stub, so the
+    // right margin equals the left at every width.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = viz_app();
+        let rows = rows_at(w, h, &mut app);
+        // Collect the extents of every wide fret row under the block.
+        let label = rows
+            .iter()
+            .position(|r| r.contains("Unknown artist"))
+            .or_else(|| rows.iter().position(|r| r.contains("Local files")))
+            .expect("label rows");
+        let mut last = 0usize;
+        let mut first = usize::MAX;
+        for r in rows.iter().skip(label + 1) {
+            let t = r.trim_end();
+            let ink: Vec<usize> = t
+                .chars()
+                .enumerate()
+                .filter(|(_, c)| "█▔▂▄▆▇▁▃▅".contains(*c))
+                .map(|(i, _)| i)
+                .collect();
+            if ink.len() > 8 {
+                first = first.min(ink[0]);
+                last = last.max(*ink.last().unwrap());
+            }
+        }
+        assert_eq!(first, 2, "{w}x{h} filled field starts left of col 2");
+        assert_eq!(
+            last,
+            (w - 3) as usize,
+            "{w}x{h} filled field ends at {} not the right margin {}",
+            last,
+            w - 3
+        );
+    }
+}

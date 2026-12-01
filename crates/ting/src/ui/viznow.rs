@@ -6,7 +6,7 @@
 use crate::app::App;
 use crate::ui::art;
 use crate::ui::{ACCENT, BG, DIM};
-use ratatui::layout::{Alignment, Constraint, Layout, Rect};
+use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -376,7 +376,7 @@ fn draw_fret_bars(
     // Fill every column (pass 39, fix 1): the bar field spans the whole
     // band, with the last bar clipped to whatever cells remain — no
     // dead strip on the right between 2 and 9 columns wide.
-    let n_bars = (cols + stride - 1) / stride;
+    let n_bars = cols.div_ceil(stride);
     let spanned = n_bars * stride;
     if n_bars == 0 || rows < 2 {
         return;
@@ -492,33 +492,31 @@ fn draw_fret_bars(
             };
             let shaft_fg = if peak_row { peak_color } else { shaft_color };
             let edge_fg = if peak_row { peak_color } else { edge_color };
-            // Clip to the band's true right edge (pass 39, fix 1): a
-            // final bar missing its gutter or its edge cell still
-            // touches the margin — no dead strip on the right.
             let x = b * stride;
             let left = cols.saturating_sub(x);
-            if left < SHAFT + 1 {
-                // Splitting a bar shorter than its shaft reads as one
-                // fused lump: fill fewer bars and let the margin own the
-                // stray cell.
-                spans.push(Span::styled(
-                    " ".repeat(left),
-                    Style::new().fg(DIM()).bg(BG()),
-                ));
+            // The final bar swallows its gutter and any trailing
+            // stub so the field ends flush at the right margin.
+            let shaft_w = if b + 1 == n_bars && left >= 1 {
+                left
+            } else {
+                SHAFT
+            };
+            if left < 1 {
                 break;
             }
-            spans.push(Span::styled(
-                glyph.to_string(),
-                Style::new().fg(shaft_fg).bg(BG()),
-            ));
-            spans.push(Span::styled(
-                glyph.to_string(),
-                Style::new().fg(edge_fg).bg(BG()),
-            ));
-            if left > SHAFT + 1 {
+            // Cells alternate the two tint tones so every bar keeps
+            // its gradient pair, wherever the shaft widens.
+            for c in 0..shaft_w {
+                let fg = if c % 2 == 0 { shaft_fg } else { edge_fg };
+                spans.push(Span::styled(
+                    glyph.to_string(),
+                    Style::new().fg(fg).bg(BG()),
+                ));
+            }
+            if b + 1 < n_bars {
                 spans.push(Span::styled(
                     " ".to_string(),
-                    Style::new().fg(edge_color).bg(BG()),
+                    Style::new().fg(shaft_color).bg(BG()),
                 ));
             }
         }
