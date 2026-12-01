@@ -1131,29 +1131,27 @@ fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
         }
         crate::ui::VisualizerKind::Waveform => {
             let dots = ['⠄', '⠆', '⠶', '⠾', '⠿', '⡿', '⣿'];
-            let band_pairs = (cells / 2).min(status.spectrum.len());
-            let band_pairs = band_pairs.max(1);
-            for (i, b) in status.spectrum.iter().enumerate().take(band_pairs) {
-                let (amp, even) = if live {
-                    (*b, i % 2 == 0)
+            // One mark per cell (I3): the strip reads as a wave, not a
+            // dotted row of colons — every column carries a bristle.
+            let band_cols = cells.min(status.spectrum.len() * 2).max(1);
+            for i in 0..band_cols {
+                let b = status.spectrum[i / 2];
+                let (amp, glyph_i) = if live {
+                    (b, i as f32 * 2.0 / band_cols as f32)
                 } else {
-                    let sway = ((i as f32 * 0.5) + t * 2.0).sin();
-                    (((sway * 0.5 + 0.5) * (0.4 + breath * 0.6)), true)
+                    let sway = ((i as f32 * 0.35) + t * 2.0).sin();
+                    (((sway * 0.5 + 0.5) * (0.4 + breath * 0.6)), i as f32)
                 };
                 let level = if live {
                     (amp * 6.0).round() as usize
                 } else {
                     (amp * 2.5).round() as usize
                 };
-                let frac = i as f32 / band_pairs.max(1) as f32;
+                let frac = glyph_i / band_cols.max(1) as f32;
                 let color =
                     gradient_between(crate::ui::ACCENT_BRIGHT(), crate::ui::ACCENT_DEEP(), frac);
                 spans.push(Span::styled(
-                    if even {
-                        dots[level.min(6)].to_string()
-                    } else {
-                        " ".to_string()
-                    },
+                    dots[level.min(6)].to_string(),
                     Style::new().fg(color),
                 ));
             }

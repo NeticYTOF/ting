@@ -598,6 +598,45 @@ async fn identity_block_rides_one_row_above_the_bars() {
 }
 
 #[tokio::test]
+async fn waveform_strip_marks_every_cell() {
+    // I3: the waveform paints one bristle per column — a continuous
+    // wave, not a dotted row of colons with empty partner cells.
+    use ratatui::backend::TestBackend;
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = viz_app();
+        app.view = ting::app::View::Player;
+        app.visualizer = ting::ui::VisualizerKind::Waveform;
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ting::ui::draw(f, &mut app)).unwrap();
+        let buffer = term.backend().buffer().clone();
+        let rows: Vec<String> = (0..h)
+            .map(|y| {
+                (0..w)
+                    .map(|x| buffer[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect();
+        let title_row = rows
+            .iter()
+            .position(|r| r.contains("WAVEFORM"))
+            .unwrap_or_else(|| panic!("{w}x{h} waveform title missing"));
+        let body = rows[title_row + 1].trim_end();
+        let ink: Vec<usize> = body
+            .chars()
+            .enumerate()
+            .filter(|(_, c)| "⠄⠆⠶⠾⠿⡿⣿".contains(*c))
+            .map(|(i, _)| i)
+            .collect();
+        assert!(ink.len() > 10, "{w}x{h} waveform lost its bristles");
+        let gaps = ink.windows(2).filter(|p| p[1] - p[0] > 1).count();
+        assert_eq!(
+            gaps, 0,
+            "{w}x{h} waveform leaves {gaps} gap groups between bristles"
+        );
+    }
+}
+
+#[tokio::test]
 async fn volume_readout_rides_directly_above_the_seek() {
     // Pass 45, fix 2: the volume line hunkers on the row directly above
     // the seek bar in every style — no air gap floats it alone.

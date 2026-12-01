@@ -366,6 +366,10 @@ async fn dump_frames() {
         dump(&format!("{}_stream", tag), w, h, &mut app);
 
         let mut app = rich_app();
+        app.visualizer = ting::ui::VisualizerKind::Waveform;
+        dump(&format!("{}_playerwave", tag), w, h, &mut app);
+
+        let mut app = rich_app();
         app.view = ting::app::View::NowPlayingViz;
         dump(&format!("{}_wviz", tag), w, h, &mut app);
 
