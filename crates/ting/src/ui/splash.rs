@@ -29,8 +29,13 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     .split(area);
 
     draw_info(f, app, rows[0]);
-    draw_branding(f, app, rows[1]);
-    draw_menu_and_progress(f, app, rows[2]);
+    let block_bottom = draw_branding(f, app, rows[1]);
+    // The nav pills ride one air row under the block itself (G1): no
+    // dead band between the tagline and the chips at any size, and the
+    // air row keeps the tagline off the tab strip at small sizes.
+    let menu_y = (block_bottom + 2).min(area.bottom().saturating_sub(6));
+    let menu_area = Rect::new(rows[2].x, menu_y, rows[2].width, 6);
+    draw_menu_and_progress(f, app, menu_area);
 }
 
 fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
@@ -279,10 +284,10 @@ pub fn wordmark_gradient() -> [ratatui::style::Color; 5] {
     ]
 }
 
-fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
+fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) -> u16 {
     let right = branding_rect(area);
     if right.height < 4 || right.width < 8 {
-        return;
+        return area.y;
     }
     let (frame_w, frame_h) = (f.area().width, f.area().height);
     let disc: &[&str] = if frame_w >= 160 && frame_h >= 44 {
@@ -307,7 +312,7 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
                 .alignment(ratatui::layout::Alignment::Center),
             plain,
         );
-        return;
+        return plain.y + 1;
     }
 
     // Small terminals drop the disc; roomy ones show a centred, sampled
@@ -459,6 +464,9 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) {
             catch_area,
         );
     }
+    // The block's bottom (tagline row) so the caller can glue the nav
+    // pills right under the block at every size.
+    catch_y.min(right.bottom())
 }
 
 fn draw_menu_and_progress(f: &mut ratatui::Frame, app: &mut App, area: Rect) {

@@ -1192,10 +1192,9 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
 }
 
 #[tokio::test]
-async fn splash_tagline_keeps_air_above_the_nav_row() {
-    // The tagline never sits directly under the wordmark nor directly
-    // over the nav pills: at least one blank row on each side at every
-    // reference size.
+async fn splash_nav_rides_under_the_block() {
+    // The nav pills ride one air row under the tagline at every size
+    // (G1): never floating mid-frame, never glued onto the tagline.
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         let mut app = test_app();
         app.view = ting::app::View::Splash;
@@ -1208,9 +1207,10 @@ async fn splash_tagline_keeps_air_above_the_nav_row() {
             .iter()
             .position(|r| r.contains("[PLAYER]"))
             .expect("nav pills");
-        assert!(
-            nav > tagline + 1,
-            "{w}x{h} tagline sits on the nav row: tagline {tagline} nav {nav}"
+        assert_eq!(
+            nav,
+            tagline + 2,
+            "{w}x{h} nav detached from the splash block: tagline {tagline} nav {nav}"
         );
     }
 }
@@ -1257,13 +1257,19 @@ async fn splash_page_centres_vertically_at_tall_sizes() {
             "{w}x{h} splash block off-centre: middle {middle} of {}",
             h / 2
         );
+        // With G1, the nav is glued to the block, not pinned to the
+        // frame bottom; check the RIDE at these sizes via the block tag.
         let nav = rows
             .iter()
             .position(|r| r.contains("[PLAYER]"))
             .expect("nav");
+        let tagline = rows
+            .iter()
+            .position(|r| r.contains("Some \"ting\""))
+            .expect("tagline");
         assert!(
-            nav as i32 >= h as i32 - 8,
-            "{w}x{h} nav floats mid-frame: {nav} of {h}"
+            (nav as i32 - tagline as i32).abs() <= 2,
+            "{w}x{h} nav floats away from the block: nav {nav} tagline {tagline}"
         );
     }
 }
