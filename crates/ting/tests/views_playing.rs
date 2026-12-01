@@ -3079,7 +3079,7 @@ async fn stats_screen_reads_from_play_counts() {
     app.play_counts.insert(id, 5);
     app.view = ting::app::View::Stats;
     let joined = vec_for(140, 40, &mut app).await.join("\n");
-    assert!(joined.contains("tracks played  5"), "counted plays shown");
+    assert!(joined.contains("plays: 5"), "counted plays shown");
     assert!(joined.contains("5 plays"), "plays per track shown");
     assert!(joined.contains("top artists"), "artist section shown");
 }
@@ -3094,8 +3094,8 @@ async fn one_play_reads_singular_everywhere() {
     app.view = ting::app::View::Stats;
     let joined = vec_for(140, 40, &mut app).await.join("\n");
     assert!(
-        joined.contains("tracks played  1 play"),
-        "stats header singular: {joined:?}"
+        joined.contains("plays: 1"),
+        "stats header reads clean: {joined:?}"
     );
     assert!(!joined.contains("1 plays"), "stats leak '1 plays'");
 

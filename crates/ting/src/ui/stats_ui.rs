@@ -62,16 +62,16 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         lines.push(Line::from(""));
     }
     lines.push(Line::from(vec![
-        Span::styled(" tracks played  ", Style::new().fg(DIM())),
+        Span::styled(" plays: ", Style::new().fg(DIM())),
         Span::styled(
             if total_plays == 1 {
-                "1 play".to_string()
+                "1".to_string()
             } else {
-                format!("{total_plays} plays")
+                total_plays.to_string()
             },
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         ),
-        Span::styled("   listening time  ", Style::new().fg(DIM())),
+        Span::styled("   listening time: ", Style::new().fg(DIM())),
         Span::styled(
             ting_core::format_mmss(known_secs),
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
