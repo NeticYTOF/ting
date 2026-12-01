@@ -3445,7 +3445,7 @@ async fn visualizer_rule_meets_the_band_right_edge() {
             .expect("spectrum rule");
         let band = rows
             .iter()
-            .position(|r| r.trim_start().starts_with("1 "))
+            .position(|r| r.contains("low"))
             .expect("first band row");
         let rule_end = rows[rule].trim_end().chars().count();
         let band_end = rows[band].trim_end().chars().count();
@@ -3453,6 +3453,22 @@ async fn visualizer_rule_meets_the_band_right_edge() {
             rule_end + 1 >= band_end,
             "{w}x{h} rule stops short of the band: {rule_end} vs {band_end}"
         );
+    }
+}
+
+#[tokio::test]
+async fn visualizer_bands_say_where_they_sit() {
+    // N3: the band rows no longer carry bare numbers — the lowest
+    // strips say "low", the middle "mid", the highest "high", so the
+    // chart explains itself.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Visualizers;
+        let rows = vec_for(w, h, &mut app).await;
+        let joined = rows.join("\n");
+        assert!(joined.contains("low"), "{w}x{h} no low bands");
+        assert!(joined.contains("mid"), "{w}x{h} no mid bands");
+        assert!(joined.contains("high"), "{w}x{h} no high bands");
     }
 }
 
