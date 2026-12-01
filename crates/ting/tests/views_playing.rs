@@ -3489,6 +3489,42 @@ async fn visualizer_rule_meets_the_band_right_edge() {
 }
 
 #[tokio::test]
+async fn visualizer_bands_label_once_and_fill_their_gutter() {
+    // Q6: each group names itself once, on its first row; every other
+    // band row carries a continuation dot so no gutter reads blank.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Visualizers;
+        let rows = vec_for(w, h, &mut app).await;
+        for name in ["low", "mid", "high"] {
+            let count = rows
+                .iter()
+                .filter(|r| r.trim_start().starts_with(name))
+                .count();
+            assert_eq!(
+                count, 1,
+                "{w}x{h} {name} labels {count} times — once per group"
+            );
+        }
+        // Every band row's gutter carries ink: a name or a dot.
+        let band_rows: Vec<&String> = rows
+            .iter()
+            .filter(|r| {
+                let t = r.trim_start();
+                t.starts_with("low")
+                    || t.starts_with("mid")
+                    || t.starts_with("high")
+                    || t.starts_with('·')
+            })
+            .collect();
+        assert!(
+            band_rows.len() >= 8,
+            "{w}x{h} too few band rows carry ink: {band_rows:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn visualizer_bands_say_where_they_sit() {
     // N3: the band rows no longer carry bare numbers — the lowest
     // strips say "low", the middle "mid", the highest "high", so the

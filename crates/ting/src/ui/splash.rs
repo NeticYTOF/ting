@@ -571,26 +571,43 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
     let mut lines = Vec::with_capacity(band_rows as usize);
     let glyphs_w = cw.saturating_sub(8) as usize;
     let band_n = band_rows as usize;
-    // N3: bare row numbers explained nothing — the left edge now says
-    // where in the spectrum each strip lives (low at the bass floor,
-    // high at the treble top), and the middle rows stay unnamed air.
-    let band_label = |band: usize| -> &'static str {
+    // Q6: each band group names itself once — on its first row — and
+    // every other row carries a dim continuation dot in the gutter so
+    // the left edge never reads blank mid-chart.
+    let group_of = |band: usize| -> char {
         let frac = if band_n <= 1 {
             0.0
         } else {
             band as f32 / (band_n - 1) as f32
         };
         if frac < 0.25 {
-            "low "
+            'l'
         } else if (0.45..0.80).contains(&frac) {
-            "mid "
+            'm'
         } else if frac >= 0.8 {
-            "high"
+            'h'
         } else {
-            "    "
+            '.'
         }
     };
+    let mut last_group: Option<char> = None;
     for band in 0..band_n {
+        let group = group_of(band);
+        let first_of_group = last_group.is_none() || last_group != Some(group);
+        last_group = Some(group);
+        // The unnamed reach between groups carries its dot on every
+        // row — first or not — so no gutter slot reads blank.
+        let label: &str = if group == '.' {
+            " ·  "
+        } else if first_of_group {
+            match group {
+                'l' => "low ",
+                'm' => "mid ",
+                _ => "high",
+            }
+        } else {
+            " ·  "
+        };
         let glyphs: String = (0..glyphs_w)
             .map(|i| {
                 let idx = (band * 32 / band_n.max(1) + i * 32 / glyphs_w.max(1)) % 32;
@@ -599,7 +616,7 @@ pub fn draw_visualizers(f: &mut ratatui::Frame, app: &mut App) {
             })
             .collect();
         lines.push(Line::from(vec![
-            Span::styled(format!(" {} ", band_label(band)), Style::new().fg(DIM())),
+            Span::styled(format!(" {} ", label), Style::new().fg(DIM())),
             Span::styled(glyphs, Style::new().fg(ACCENT())),
         ]));
     }
