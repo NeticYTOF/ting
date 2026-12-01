@@ -305,56 +305,64 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .iter()
         .position(|(i, _)| *i == Some(app.settings_sel))
         .unwrap_or(0);
-    // The selection centres in the window (pass 42): the free rows work
-    // above and below it, so a middle row never strands half the screen
-    // as blanks, and the window only scrolls when it must.
-    let half = (visible / 2).max(1);
-    let mut start = sel_pos.saturating_sub(half.saturating_sub(1));
-    let mut end = (start + visible).min(flat.len());
-    // Keep every row where it belongs: never window past the last line.
-    if end < sel_pos + 2 {
-        start = flat.len().saturating_sub(visible).min(start);
-        end = (start + visible).min(flat.len());
+    // Group headers live at these flat indices; blanks separate groups
+    // and every non-header, non-row entry between them is separator air.
+    let is_header = |k: usize| k < flat.len() && flat[k].0.is_none() && !flat[k].1.spans.is_empty();
+    let group_header_of = |mut k: usize| -> Option<usize> {
+        while k > 0 {
+            if is_header(k) {
+                return Some(k);
+            }
+            k -= 1;
+        }
+        if is_header(0) {
+            Some(0)
+        } else {
+            None
+        }
+    };
+    // Slide only as much as the selection demands (pass 44, fix 2):
+    // when the whole list fits the window it never scrolls, and mid
+    // lists keep their head until the selection would leave it.
+    let mut start = if flat.len() <= visible {
+        0
+    } else {
+        sel_pos
+            .saturating_sub(visible.saturating_sub(2))
+            .min(flat.len().saturating_sub(visible))
+    };
+    // A blank separator never opens the window (pass 44, fix 3): the
+    // rule meets a header or a row, one consistent top edge.
+    while start > 0
+        && start < flat.len()
+        && flat[start].0.is_none()
+        && flat[start].1.spans.is_empty()
+    {
+        start += 1;
     }
-    // A group header must never be the window's last line: it would
-    // read as an orphaned BEHAVIOUR-style label with no rows under it.
+    let mut end = (start + visible).min(flat.len());
+    // A group header must never be the window's last line.
     while end - 1 > sel_pos
         && end > start + 1
         && flat.get(end - 1).is_some_and(|(i, _)| i.is_none())
     {
         end -= 1;
     }
-    // Section header pinned (pass 42): when the window begins mid-group,
-    // the group's own header rides the first row so the section never
-    // loses its name.
-    let (pinned, start) = if start > 0 {
-        let mut header: Option<usize> = None;
-        for idx in (0..=start).rev() {
-            if flat[idx].0.is_none() {
-                // The nearest header at or before start, provided some
-                // of its rows still show below.
-                let group_continues = flat[start + 1..].iter().take(1).any(|(i, _)| i.is_some())
-                    || matches!(flat.get(start), Some((i, _)) if i.is_some());
-                if group_continues {
-                    header = Some(idx);
-                }
-                break;
-            }
-        }
-        match header {
-            Some(h) if h < start => (true, start - 1),
-            _ => (false, start),
-        }
-    } else {
-        (false, start)
-    };
-    let end = end.max(start);
-    let lines: Vec<Line> = if pinned {
-        let mut v = vec![flat[start].1.clone()];
+    // Pin the LIVE section's header (pass 44, fix 1): whenever the
+    // window's first row is not its section's first row, that section's
+    // header rides the top row instead.
+    let first = start;
+    let pin_header = (first > 0 && flat[first].0.is_some())
+        .then(|| group_header_of(first))
+        .flatten()
+        .filter(|&h| h < first);
+    let lines: Vec<Line> = if let Some(h) = pin_header {
+        let mut v = vec![flat[h].1.clone()];
+        let take = end.saturating_sub(start + 1);
         v.extend(
             flat.iter()
                 .skip(start + 1)
-                .take(end.saturating_sub(start + 1))
+                .take(take)
                 .map(|(_, line)| line.clone()),
         );
         v

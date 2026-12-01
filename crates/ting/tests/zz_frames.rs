@@ -305,6 +305,21 @@ async fn dump_frames() {
         let mut app = rich_app();
         app.view = ting::app::View::Settings;
         dump(&format!("{}_settings", tag), w, h, &mut app);
+        for sel in [
+            8,
+            12,
+            15,
+            ting::settings_row_count().saturating_sub(2),
+            ting::settings_row_count().saturating_sub(1),
+        ] {
+            app.settings_sel = sel;
+            dump(
+                &format!("{}_settings_{:02}", tag, sel),
+                w,
+                h,
+                &mut app,
+            );
+        }
 
         let mut app = rich_app();
         app.view = ting::app::View::Discover;

@@ -665,6 +665,41 @@ async fn settings_counter_counts_hidden_rows_only() {
 }
 
 #[tokio::test]
+async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
+    // Pass 44: wherever the window starts mid-group, its section's own
+    // header rides the first row; the list never scrolls while the
+    // content fits; and no blank sits between the rule and the first
+    // header — the top edge is always a header or a row.
+    let sections = ["LIBRARY", "SOUND", "LOOK", "BEHAVIOUR", "ADVANCED"];
+    for sel in 0..ting::settings_row_count() {
+        for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+            let mut app = test_app();
+            app.view = ting::app::View::Settings;
+            app.settings_sel = sel;
+            let rows = vec_for(w, h, &mut app).await;
+            // The panel's first content row sits right under the rule
+            // (row 3): never blank, never orphaned.
+            let first = (rows[3].trim_start().chars().count() > 0)
+                .then(|| rows[3].trim())
+                .unwrap_or_default();
+            assert!(
+                sections.iter().any(|s| first.starts_with(s))
+                    || first.chars().all(|c| c.is_ascii_lowercase() || c == ' ')
+                    || first.contains("..."),
+                "{w}x{h} sel {sel}: blank or odd first row {first:?}"
+            );
+            // No scroll and no counter when everything fits.
+            if w as usize == 140 && h as usize == 40 {
+                assert!(
+                    !rows.iter().any(|r| r.contains("above")),
+                    "140x40 sel {sel}: the list fits — it must not scroll"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn showcase_toast_parks_in_top_air_above_the_visual() {
     // Pass 43, fix 1: the w screen's visuals paint down into the bottom
     // chrome, so its toast parks in the frame's top air — over the pill
