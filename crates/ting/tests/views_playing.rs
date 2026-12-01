@@ -596,6 +596,74 @@ async fn q_and_esc_back_never_quit_off_the_splash() {
 }
 
 #[tokio::test]
+async fn settings_counter_counts_hidden_rows_only() {
+    // Pass 42: the scroll counter counts hidden ROWS — never headers
+    // or blanks — uses the window's free rows, and goes quiet when
+    // nothing hides; the section header stays pinned when scrolled.
+    // Mid-list selection at the small size: the counter reports only
+    // the truly hidden rows.
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    let rows = vec_for(100, 30, &mut app).await;
+    let counter = rows
+        .iter()
+        .find(|r| r.contains("more") || r.contains("above"))
+        .expect("counter present mid-list");
+    let more = counter
+        .split("↓")
+        .nth(1)
+        .and_then(|s| s.trim().split_whitespace().next())
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(99);
+    assert!(more <= 3, "counter exaggerates hidden rows: {counter:?}");
+
+    // Whole-list fits at 140: no counter at all.
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    let rows = vec_for(140, 40, &mut app).await;
+    assert!(
+        !rows
+            .iter()
+            .any(|r| r.contains("more") || r.contains("above")),
+        "140x40 shows every row: no counter should appear"
+    );
+
+    // Last row: the counter falls silent and nothing hides below.
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    while app.settings_sel + 1 < ting::settings_row_count() {
+        app.settings_sel += 1;
+    }
+    let rows = vec_for(100, 30, &mut app).await;
+    assert!(
+        !rows.iter().any(|r| r.contains("more")),
+        "last row visible: the counter must hide"
+    );
+    assert!(
+        rows.iter().any(|r| r.contains("Presence URL")),
+        "the last row shows at 100x30"
+    );
+
+    // Scrolled mid-list: the window opens with a section header pinned.
+    let mut app = test_app();
+    app.view = ting::app::View::Settings;
+    app.settings_sel = 6;
+    let rows = vec_for(100, 30, &mut app).await;
+    let window_top = rows.iter().skip(3).take(3).find(|r| !r.trim().is_empty());
+    assert!(
+        window_top.is_some_and(|r| {
+            let t = r.trim_start();
+            t.starts_with("LIBRARY")
+                || t.starts_with("SOUND")
+                || t.starts_with("LOOK")
+                || t.starts_with("BEHAVIOUR")
+                || t.starts_with("ADVANCED")
+        }),
+        "a pinned section header opens the window: {:?}",
+        window_top
+    );
+}
+#[tokio::test]
 async fn back_is_promised_with_one_wording_everywhere() {
     // N2: "Esc back" is the app's single back phrase — no surface says
     // "q back", and the splash alone says "q quit".

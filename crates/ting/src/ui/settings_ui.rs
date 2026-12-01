@@ -305,34 +305,85 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         .iter()
         .position(|(i, _)| *i == Some(app.settings_sel))
         .unwrap_or(0);
-    let start = sel_pos.saturating_add(1).saturating_sub(visible);
+    // The selection centres in the window (pass 42): the free rows work
+    // above and below it, so a middle row never strands half the screen
+    // as blanks, and the window only scrolls when it must.
+    let half = (visible / 2).max(1);
+    let mut start = sel_pos.saturating_sub(half.saturating_sub(1));
     let mut end = (start + visible).min(flat.len());
+    // Keep every row where it belongs: never window past the last line.
+    if end < sel_pos + 2 {
+        start = flat.len().saturating_sub(visible).min(start);
+        end = (start + visible).min(flat.len());
+    }
     // A group header must never be the window's last line: it would
     // read as an orphaned BEHAVIOUR-style label with no rows under it.
-    // Drop trailing headers while the selected row stays visible.
     while end - 1 > sel_pos
         && end > start + 1
         && flat.get(end - 1).is_some_and(|(i, _)| i.is_none())
     {
         end -= 1;
     }
-    let lines: Vec<Line> = flat
-        .iter()
-        .take(end)
-        .skip(start)
-        .map(|(_, line)| line.clone())
-        .collect();
+    // Section header pinned (pass 42): when the window begins mid-group,
+    // the group's own header rides the first row so the section never
+    // loses its name.
+    let (pinned, start) = if start > 0 {
+        let mut header: Option<usize> = None;
+        for idx in (0..=start).rev() {
+            if flat[idx].0.is_none() {
+                // The nearest header at or before start, provided some
+                // of its rows still show below.
+                let group_continues = flat[start + 1..].iter().take(1).any(|(i, _)| i.is_some())
+                    || matches!(flat.get(start), Some((i, _)) if i.is_some());
+                if group_continues {
+                    header = Some(idx);
+                }
+                break;
+            }
+        }
+        match header {
+            Some(h) if h < start => (true, start - 1),
+            _ => (false, start),
+        }
+    } else {
+        (false, start)
+    };
+    let end = end.max(start);
+    let lines: Vec<Line> = if pinned {
+        let mut v = vec![flat[start].1.clone()];
+        v.extend(
+            flat.iter()
+                .skip(start + 1)
+                .take(end.saturating_sub(start + 1))
+                .map(|(_, line)| line.clone()),
+        );
+        v
+    } else {
+        flat.iter()
+            .skip(start)
+            .take(end.saturating_sub(start))
+            .map(|(_, line)| line.clone())
+            .collect()
+    };
     let block = Block::new().style(Style::new().bg(crate::ui::BG()));
     f.render_widget(Paragraph::new(lines).block(block), rows[3]);
 
-    // The hint for the selected row sits directly under the list, next to
-    // the scroll position, instead of stranded under the header.
+    // The hint counts HIDDEN ROWS only — never section headers or
+    // blanks — and stays quiet when nothing hides (pass 42).
+    let rows_below = flat[end.min(flat.len())..]
+        .iter()
+        .filter(|(i, _)| i.is_some())
+        .count();
+    let rows_above = flat[..start.min(flat.len())]
+        .iter()
+        .filter(|(i, _)| i.is_some())
+        .count();
     let mut hint_text = format!("   {}", selected.hint());
-    if start > 0 {
-        hint_text.push_str(&format!("   ↑ {start} above"));
+    if rows_above > 0 {
+        hint_text.push_str(&format!("   ↑ {rows_above} above"));
     }
-    if end < flat.len() {
-        hint_text.push_str(&format!("   ↓ {} more", flat.len() - end));
+    if rows_below > 0 {
+        hint_text.push_str(&format!("   ↓ {rows_below} more"));
     }
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(hint_text, Style::new().fg(DIM()))))

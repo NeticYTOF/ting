@@ -11,3 +11,8 @@ pub mod tag_edit;
 pub mod ui;
 
 pub use app::*;
+
+/// Row count of the settings table: tests walk to the last row.
+pub fn settings_row_count() -> usize {
+    crate::ui::settings_ui::ROWS.len()
+}
