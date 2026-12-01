@@ -197,13 +197,21 @@ fn dump(name: &str, w: u16, h: u16, app: &mut ting::app::App) {
         rows.push(format!(
             "{{\"t\":{:?},\"f\":[{}],\"b\":[{}]}}",
             text,
-            fg.iter().map(|c| format!("\"{}\"", c)).collect::<Vec<_>>().join(","),
-            bg.iter().map(|c| format!("\"{}\"", c)).collect::<Vec<_>>().join(",")
+            fg.iter()
+                .map(|c| format!("\"{}\"", c))
+                .collect::<Vec<_>>()
+                .join(","),
+            bg.iter()
+                .map(|c| format!("\"{}\"", c))
+                .collect::<Vec<_>>()
+                .join(",")
         ));
     }
     let json = format!(
         "{{\"name\":\"{}\",\"w\":{},\"h\":{},\"rows\":[{}]}}",
-        name, w, h,
+        name,
+        w,
+        h,
         rows.join(",")
     );
     let dir = "C:\\Github Code etc v2\\frames";
@@ -222,7 +230,11 @@ fn rich_app() -> ting::app::App {
         ("Paper Boats", "Magic Scout", "Embers"),
         ("Second Demo", "Solo Artist", "Singles"),
         ("Slow Orchard", "Magic Scout", "Embers"),
-        ("The Very Long Title Of A Song That Goes On", "The Extraordinarily Long Named Artist", "Long"),
+        (
+            "The Very Long Title Of A Song That Goes On",
+            "The Extraordinarily Long Named Artist",
+            "Long",
+        ),
         ("Eclair (Unicode)", "Melodie Nuit", "Cafe"),
     ];
     let now = std::time::SystemTime::now()
@@ -238,20 +250,24 @@ fn rich_app() -> ting::app::App {
         let id = track.id.clone();
         app.library.write().tracks.push(track);
         if i == 0 {
-            app.scrobbles.entries.push(ting_core::scrobbles::ScrobbleEntry {
-                at: now,
-                title: t.to_string(),
-                artist: a.to_string(),
-                track_id: id.clone(),
-            });
+            app.scrobbles
+                .entries
+                .push(ting_core::scrobbles::ScrobbleEntry {
+                    at: now,
+                    title: t.to_string(),
+                    artist: a.to_string(),
+                    track_id: id.clone(),
+                });
         }
         if i == 3 {
-            app.scrobbles.entries.push(ting_core::scrobbles::ScrobbleEntry {
-                at: now - 60,
-                title: t.to_string(),
-                artist: a.to_string(),
-                track_id: id.clone(),
-            });
+            app.scrobbles
+                .entries
+                .push(ting_core::scrobbles::ScrobbleEntry {
+                    at: now - 60,
+                    title: t.to_string(),
+                    artist: a.to_string(),
+                    track_id: id.clone(),
+                });
         }
     }
     app
@@ -276,7 +292,10 @@ async fn dump_frames() {
         dump(&format!("{}_palette", tag), w, h, &mut app);
 
         let mut app = rich_app();
-        app.playlist_prompt = Some(ting::app::PlaylistPrompt::Name("create".into(), String::new()));
+        app.playlist_prompt = Some(ting::app::PlaylistPrompt::Name(
+            "create".into(),
+            String::new(),
+        ));
         dump(&format!("{}_playlist", tag), w, h, &mut app);
 
         let mut app = rich_app();
@@ -323,18 +342,23 @@ async fn dump_frames() {
         let mut app = rich_app();
         app.view = ting::app::View::Visualizers;
         let mut st = playing_status();
-        st.spectrum = [0.15, 0.4, 0.7, 0.95, 0.8, 0.55, 0.3, 0.6, 0.85, 0.5, 0.25, 0.45, 0.75, 0.9, 0.65, 0.35, 0.2, 0.5, 0.7, 0.88, 0.6, 0.42, 0.28, 0.52, 0.78, 0.92, 0.66, 0.38, 0.22, 0.48, 0.72, 0.58];
+        st.spectrum = [
+            0.15, 0.4, 0.7, 0.95, 0.8, 0.55, 0.3, 0.6, 0.85, 0.5, 0.25, 0.45, 0.75, 0.9, 0.65,
+            0.35, 0.2, 0.5, 0.7, 0.88, 0.6, 0.42, 0.28, 0.52, 0.78, 0.92, 0.66, 0.38, 0.22, 0.48,
+            0.72, 0.58,
+        ];
         let (_tx, rx) = tokio::sync::watch::channel(st);
         app.audio_status = rx;
         dump(&format!("{}_viz", tag), w, h, &mut app);
 
         let mut app = rich_app();
+        app.view = ting::app::View::Streaming;
+        dump(&format!("{}_stream", tag), w, h, &mut app);
+
+        let mut app = rich_app();
         app.pill_mode = true;
         app.settings.pill.corner = "top-left".to_string();
-        app.toast = Some((
-            "Pill parked top-left".into(),
-            std::time::Instant::now(),
-        ));
+        app.toast = Some(("Pill parked top-left".into(), std::time::Instant::now()));
         dump(&format!("{}_pill_top", tag), w, h, &mut app);
 
         let mut app = rich_app();
@@ -362,19 +386,13 @@ async fn dump_frames() {
         let mut app = rich_app();
         app.pill_mode = true;
         app.settings.pill.corner = "bottom-left".to_string();
-        app.toast = Some((
-            "Pill parked bottom-left".into(),
-            std::time::Instant::now(),
-        ));
+        app.toast = Some(("Pill parked bottom-left".into(), std::time::Instant::now()));
         dump(&format!("{}_pill_left", tag), w, h, &mut app);
 
         let mut app = rich_app();
         app.pill_mode = true;
         app.settings.pill.corner = "top-right".to_string();
-        app.toast = Some((
-            "Pill parked top-right".into(),
-            std::time::Instant::now(),
-        ));
+        app.toast = Some(("Pill parked top-right".into(), std::time::Instant::now()));
         dump(&format!("{}_pill_right", tag), w, h, &mut app);
     }
 }

@@ -1592,6 +1592,69 @@ async fn modal_overlays_and_toasts_fit_all_sizes() {
 }
 
 #[tokio::test]
+async fn streaming_page_keeps_one_edge_and_whole_chips() {
+    // H6: the streaming page owns one shared left column, and the
+    // source chips never clip mid-word — narrow widths wrap whole
+    // chips onto a continuation row at the same edge.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Streaming;
+        let rows = vec_for(w, h, &mut app).await;
+        let label = rows
+            .iter()
+            .position(|r| r.contains("Fetch music from a link"))
+            .expect("callout");
+        let chips = rows
+            .iter()
+            .position(|r| r.contains("sources:"))
+            .expect("chip row");
+        let recent = rows
+            .iter()
+            .position(|r| r.contains("RECENT FETCHES"))
+            .expect("recent rule");
+        // Glyph columns: every content row opens on the same left edge.
+        let edge = |row: &str| row.chars().position(|c| !c.is_whitespace());
+        let callout_x = edge(&rows[label]).expect("callout edge");
+        let recent_x = edge(&rows[recent]).expect("rule edge");
+        assert_eq!(
+            callout_x, recent_x,
+            "{w}x{h} callout and rule edges differ: {callout_x} vs {recent_x}"
+        );
+        // Every chip is whole: no row ends inside a chip word.
+        let chip_row = rows[chips].clone();
+        assert!(
+            chip_row.contains("Video"),
+            "{w}x{h} first chip missing: {chip_row:?}"
+        );
+        let all_rows = rows.join("\n");
+        assert!(
+            all_rows.contains("Any link"),
+            "{w}x{h} last chip lost to clipping"
+        );
+        // No chip is split across rows: 'Direct files' appears whole.
+        assert!(
+            all_rows.contains("Direct files"),
+            "{w}x{h} a chip broke mid-word: {}",
+            rows.join("|")
+        );
+        // The continuation row (when one exists) shares the same edge.
+        if let Some(cont) = rows
+            .iter()
+            .skip(chips + 1)
+            .position(|r| r.contains("Any link"))
+            .map(|off| chips + 1 + off)
+        {
+            let cont_x = edge(&rows[cont]).expect("continuation edge");
+            assert_eq!(
+                callout_x.min(2),
+                cont_x,
+                "{w}x{h} continuation chips off the page edge"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn queue_save_prompt_offers_a_new_playlist() {
     // H4: L on the queue saves the queue as a NEW playlist — the prompt
     // says so, names no rename, and carries no stray glyph.

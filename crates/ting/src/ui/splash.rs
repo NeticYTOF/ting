@@ -615,7 +615,7 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
     let rows = Layout::vertical([
         Constraint::Length(2), // header
         Constraint::Length(2), // pill row
-        Constraint::Length(2), // source chips
+        Constraint::Length(2), // source chips (wraps when narrow)
         Constraint::Length(4), // fetch callout
         Constraint::Min(8),    // log
         Constraint::Length(4), // wave
@@ -625,20 +625,44 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
 
     motif::header(f, rows[0], 2, "STREAMING");
     motif::header_right(f, rows[0], "←→ source · F new link · ENTER fetch · q back ");
+    // One left edge for the whole page (H6): the pills, chips, callout
+    // and log all open on the header's own text column.
     let tabs = Rect {
-        x: rows[1].x + 1,
-        width: rows[1].width.saturating_sub(2),
+        x: rows[1].x + 2,
+        width: rows[1].width.saturating_sub(4),
         ..rows[1]
     };
     f.render_widget(motif::pills(app.pill_index), tabs);
 
-    // Source chips: generic descriptions of what the fetch engine accepts.
+    // Source chips: generic descriptions of what the fetch engine
+    // accepts. The row never clips a chip in half: when the width runs
+    // out, the next chip opens a new line indented to the page's own
+    // left edge (H6), so every source stays whole and readable.
     let sources = crate::ui::splash::STREAM_SOURCES;
-    let mut chips = vec![Span::styled(" sources: ", Style::new().fg(DIM()))];
     app.stream_source = app.stream_source.min(sources.len() - 1);
+    let mut chip_lines: Vec<Vec<Span>> = vec![vec![Span::styled("  ", Style::new().fg(DIM()))]];
+    let mut width_used = 2usize;
     for (i, s) in sources.iter().enumerate() {
-        if i > 0 {
-            chips.push(Span::styled(" · ", Style::new().fg(DIM())));
+        let want = if width_used > 2 {
+            3 + s.len()
+        } else {
+            9 + s.len()
+        };
+        if width_used + want >= rows[2].width as usize {
+            chip_lines.push(vec![Span::styled("  ", Style::new().fg(DIM()))]);
+            width_used = 2;
+        }
+        let first_line = chip_lines.len() == 1;
+        let line = chip_lines.last_mut().unwrap();
+        if width_used > 2 {
+            line.push(Span::styled(" · ", Style::new().fg(DIM())));
+            width_used += 3;
+        } else if first_line {
+            line.push(Span::styled("sources: ", Style::new().fg(DIM())));
+            width_used += 9;
+        } else {
+            // Continuation rows carry chips alone at the page's left
+            // edge — 'sources:' is announced once, never reprised.
         }
         let style = if i == app.stream_source {
             Style::new()
@@ -648,17 +672,19 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
         } else {
             Style::new().fg(DIM())
         };
-        chips.push(Span::styled(*s, style));
+        line.push(Span::styled(*s, style));
+        width_used += s.len();
     }
-    f.render_widget(Paragraph::new(Line::from(chips)), rows[2]);
+    let chip_text: Vec<Line> = chip_lines.into_iter().map(Line::from).collect();
+    f.render_widget(Paragraph::new(chip_text), rows[2]);
 
     let lines = vec![
         Line::from(Span::styled(
-            " Fetch music from a link",
+            "  Fetch music from a link",
             Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
         )),
         Line::from(Span::styled(
-            " Press F, paste a URL, then press ENTER. Music arrives in your library and plays.",
+            "  Press F, paste a URL, then press ENTER. Music arrives in your library and plays.",
             Style::new().fg(DIM()),
         )),
     ];
