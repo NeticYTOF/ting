@@ -120,10 +120,16 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         );
     }
     drop(lib);
-    // Centre the block in its band, both axes (P6 + I1): vertical air
-    // splits evenly top and bottom, and the wide column centres its
-    // row pair so the content reads as one card, not a left-third
-    // strip.
+    // Centre the block in its band, both axes (P6 + I1 + Q9): the
+    // air splits on the block's VISUAL height — phantom blank rows
+    // don't weigh the top down — so the card rides the middle at
+    // every size, exactly like the stats page.
+    while lines.first().is_some_and(|l| l.spans.is_empty()) {
+        lines.remove(0);
+    }
+    while lines.last().is_some_and(|l| l.spans.is_empty()) {
+        lines.pop();
+    }
     let free_rows = rows[3].height.saturating_sub(lines.len() as u16);
     let widest = lines
         .iter()
