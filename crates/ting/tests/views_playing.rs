@@ -702,6 +702,37 @@ async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
 }
 
 #[tokio::test]
+async fn fetch_prompt_keeps_a_gap_to_the_cover_frame() {
+    // Pass 51: the fetch prompt box never touches the cover-art
+    // frame — it centres inside the left column with at least one
+    // clear column to the seam, at every size.
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = test_app();
+        app.show_fetch_prompt = true;
+        let rows = vec_for(w, h, &mut app).await;
+        let top = rows
+            .iter()
+            .find(|r| r.contains('╭'))
+            .expect("prompt box top border");
+        let col_of = |row: &str, g: char| row.chars().position(|c| c == g);
+        let box_right = col_of(top, '╮').expect("box top-right corner");
+        let art_left = rows
+            .iter()
+            .find(|r| r.contains('┌'))
+            .map(|r| col_of(r, '┌').unwrap())
+            .expect("cover frame edge");
+        assert!(
+            art_left > box_right,
+            "{w}x{h}: box ends {box_right}, art starts {art_left} — no gap"
+        );
+        assert!(
+            art_left - box_right >= 1,
+            "{w}x{h}: the box needs a 1-col gap to the cover frame"
+        );
+    }
+}
+
+#[tokio::test]
 async fn streaming_marks_an_in_flight_fetch_with_a_spinner() {
     // I4: a fetch in progress wears a spinner (not a static ellipsis)
     // in RECENT FETCHES, so the row visibly breathes.

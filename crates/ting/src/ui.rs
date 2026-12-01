@@ -706,7 +706,26 @@ fn draw_toast(f: &mut ratatui::Frame, app: &App, msg: &str) {
 }
 
 fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
-    let area = center_rect(f.area(), 60.min(f.area().width.saturating_sub(4)), 4);
+    // Keep clear of the right column (pass 51): a surface with a
+    // cover frame gets the prompt centred wholly inside its left
+    // column with a 1-col gap to the seam — the box never touches the
+    // art frame, at any size.
+    let screen = f.area();
+    let plays_right = matches!(
+        app.view,
+        View::Player | View::AlbumDetail | View::ArtistDetail | View::Stats | View::Discover
+    );
+    let area = if plays_right {
+        // Centre inside the left column, a clear column off the seam.
+        let cols = crate::ui::player::player_columns(screen);
+        let left = cols[0];
+        let w_box = left.width.saturating_sub(2).min(60);
+        let x = left.x + (left.width.saturating_sub(w_box)) / 2;
+        let y = screen.y + (screen.height.saturating_sub(4)) / 3;
+        Rect::new(x, y, w_box, 4)
+    } else {
+        center_rect(screen, 60.min(screen.width.saturating_sub(4)), 4)
+    };
     let block = Block::new()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)

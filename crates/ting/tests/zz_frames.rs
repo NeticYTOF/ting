@@ -303,6 +303,15 @@ async fn dump_frames() {
         dump(&format!("{}_devices", tag), w, h, &mut app);
 
         let mut app = rich_app();
+        app.show_fetch_prompt = true;
+        dump(&format!("{}_fetchprompt", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.view = ting::app::View::Streaming;
+        app.show_fetch_prompt = true;
+        dump(&format!("{}_fetchpromptstream", tag), w, h, &mut app);
+
+        let mut app = rich_app();
         app.view = ting::app::View::Settings;
         dump(&format!("{}_settings", tag), w, h, &mut app);
         for sel in [
