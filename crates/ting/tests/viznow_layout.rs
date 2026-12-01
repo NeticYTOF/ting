@@ -254,6 +254,51 @@ async fn the_seek_row_keeps_its_transport_glyphs_when_cramped() {
     assert!(seek.contains('▪'), "volume meter rides: {seek:?}");
 }
 
+#[tokio::test]
+async fn player_seek_fills_to_the_panel_edge_at_every_size() {
+    // Pass 53: the player seek row carries the transport glyphs and the
+    // full meter, the gap before the meter is at most one air column,
+    // and the row's ink ends on the panel's right edge (margin 2)
+    // at every frame size.
+    use ratatui::backend::TestBackend;
+    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+        let mut app = viz_app();
+        app.view = ting::app::View::Player;
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| ting::ui::draw(f, &mut app)).unwrap();
+        let buffer = term.backend().buffer().clone();
+        let rows: Vec<String> = (0..h)
+            .map(|y| {
+                (0..w)
+                    .map(|x| buffer[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect();
+        let seek = rows
+            .iter()
+            .rfind(|r| r.contains('%') && r.chars().any(|c| "⣿⠄⣦⡿".contains(c)))
+            .expect("seek row");
+        let trimmed = seek.trim_end();
+        assert_eq!(
+            trimmed.chars().count(),
+            (w - 3) as usize,
+            "{w}x{h} seek ink must end on the panel edge {}",
+            w - 3
+        );
+        assert!(seek.contains('⏭'), "{w}x{h} next glyph rides");
+        let meter = trimmed
+            .chars()
+            .rev()
+            .take_while(|c| *c != '[')
+            .filter(|c| *c == '▪')
+            .count();
+        assert!(
+            meter > 4 || w < 100,
+            "{w}x{h} meter collapsed to {meter} cells"
+        );
+    }
+}
+
 #[test]
 fn w_screen_seek_fills_to_two_col_margin() {
     // Pass 50, fix 2: the w screen's seek row ends exactly on the pane

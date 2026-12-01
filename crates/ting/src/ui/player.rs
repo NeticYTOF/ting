@@ -122,10 +122,13 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         left_rows[2].height,
     );
     draw_library_switcher(f, app, switch_area);
+    // The art frame dock opens on the panel's own right edge (pass 53,
+    // fix 1): one outer margin plus one col of frame inset — the same
+    // two-col margin the w screen keeps, at every width.
     let art_area = Rect::new(
         right_rows[0].x,
         right_rows[0].y,
-        right_rows[0].width.saturating_sub(2),
+        right_rows[0].width.saturating_sub(1),
         right_rows[0].height,
     );
     art::draw_art(f, app, art_area);
@@ -1003,14 +1006,19 @@ pub(crate) fn seekbar_line(
     // The transport glyphs outrank strip air (pass 50, fix 1): they
     // ride along from 44 columns wide, and only truly cramped bars
     // drop them — the volume meter comes with them.
-    let compact = width < 44;
+    let compact = width < 40;
     // The flex spacer below lands the right group on the edge
-    // regardless (pass 39).
-    let wave_width = width.saturating_sub(if compact { 12 } else { 22 });
+    // regardless (pass 39). The wave eats what the right group leaves
+    // after itself — no dead gap between the times and the meter
+    // (pass 53, fix 2).
+    let wave_width = width.saturating_sub(if compact { 12 } else { 25 });
+    // motif::wave nets 22 for its own time labels and guard — feed it
+    // the budget plus that cut so the rendered brick run really spans
+    // wave_width cells (pass 53, fix 2: no dead air before the meter).
     let wave = motif::wave(
         pct,
         status.playing,
-        wave_width,
+        wave_width + 5,
         status.total_secs,
         status.elapsed_secs,
     );
@@ -1018,7 +1026,7 @@ pub(crate) fn seekbar_line(
     // first column, so trim it and bank the freed column into the mid
     // air so the row still fills the pane's last cell (pass 50, fix 2).
     let wave = wave.trim_start().to_string();
-    let segs_total = if width >= 58 { 8 } else { 4 };
+    let segs_total = if width >= 50 { 8 } else { 4 };
     let segs = ((status.volume * segs_total as f32).ceil() as usize).min(segs_total);
     let mut meter = String::from("[");
     for i in 0..segs_total {
@@ -1027,12 +1035,10 @@ pub(crate) fn seekbar_line(
     meter.push(']');
     let vol_label = if muted {
         " MUTE".to_string()
-    } else if width < 58 {
-        // The wave string carries its own padding; a leading space here
-        // would push the % past the panel edge on narrow terminals.
-        format!("{:>3}%", (status.volume * 100.0) as u32)
     } else {
-        format!(" {:>3}%", (status.volume * 100.0) as u32)
+        // Tight everywhere (pass 53): the freed cell banks into the
+        // row's tail so the transport kisses the panel edge.
+        format!("{:>3}%", (status.volume * 100.0) as u32)
     };
     let play_pause = if status.playing { "▶" } else { "⏸" };
     let transport = if compact {
