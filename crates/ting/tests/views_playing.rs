@@ -3489,6 +3489,32 @@ async fn visualizer_rule_meets_the_band_right_edge() {
 }
 
 #[tokio::test]
+async fn visualizers_style_toast_covers_nothing_at_100x30() {
+    // Q7: on a small visualizer frame the band stack owns the bottom,
+    // so the style toast parks in the top air — never on the seek row.
+    let frame = ratatui::layout::Rect::new(0, 0, 100, 30);
+    let mut app = test_app();
+    app.view = ting::app::View::Visualizers;
+    let rect = ting::ui::toast_rect(frame, &app, 1, "Visuals: bars".len());
+    let rows = vec_for(100, 30, &mut app).await;
+    let seek = rows
+        .iter()
+        .position(|r| r.contains("0:45"))
+        .expect("seek row");
+    assert!(
+        !(rect.y..rect.bottom()).contains(&(seek as u16)),
+        "toast at {rect:?} covers the seek row {seek}"
+    );
+    // The top park sits under the pills, over deliberate air only.
+    assert_eq!(rect.y, 3, "toast parks lower than the top air");
+
+    // At 140x40 it still floats below the hint line over the bottom air.
+    let frame = ratatui::layout::Rect::new(0, 0, 140, 40);
+    let rect = ting::ui::toast_rect(frame, &app, 1, "Visuals: bars".len());
+    assert!(rect.y >= 35, "140x40 toast floats too high: {rect:?}");
+}
+
+#[tokio::test]
 async fn visualizer_bands_label_once_and_fill_their_gutter() {
     // Q6: each group names itself once, on its first row; every other
     // band row carries a continuation dot so no gutter reads blank.

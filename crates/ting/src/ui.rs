@@ -555,10 +555,30 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
     };
     let x = frame.x + (frame.width.saturating_sub(w)) / 2;
     let above_chrome = Rect::new(x, frame.bottom().saturating_sub(h + lift), w, h);
-    // Player parking: one fixed spot at every size — the lane reserved
-    // directly above the SPECTRUM strip. Every tab's content clamps
-    // itself out of that lane, so the parked toast never covers
-    // lyrics, the progress cluster, the seek bar or the spectrum.
+    // Visualizers (Q7): on a small frame the band stack owns the bottom
+    // — the lift lands the toast straight on the seek row. When there
+    // isn't a free strip under the hint, park the toast in the frame's
+    // top air instead, where it covers nothing.
+    if app.view == View::Visualizers {
+        // Mirror the screen's band math to find its hint row: when the
+        // air under the hint can host the toast, float there (the big
+        // screens' read); otherwise park in the top air over the pill
+        // gap — covering nothing either way (Q7).
+        let body_h = frame.height.saturating_sub(4);
+        let free = body_h.saturating_sub(6);
+        let mut bands = free.saturating_sub(free / 4).max(8);
+        if (body_h.saturating_sub(bands + 6)) % 2 != 0 {
+            bands += 1;
+        }
+        let bands = bands.min(20);
+        let gap = body_h.saturating_sub(bands + 6);
+        let hint_row = 4 + gap / 2 + 1 + 1 + bands + 3;
+        let free_below = frame.height.saturating_sub(hint_row + 1);
+        if free_below >= h {
+            return Rect::new(x, hint_row + 1, w, h);
+        }
+        return Rect::new(x, frame.y + 3, w, h);
+    }
     if app.view != View::Player {
         return above_chrome;
     }
