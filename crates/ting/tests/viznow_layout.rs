@@ -254,6 +254,7 @@ async fn the_seek_row_keeps_its_transport_glyphs_when_cramped() {
     assert!(seek.contains('▪'), "volume meter rides: {seek:?}");
 }
 
+
 #[tokio::test]
 async fn player_seek_fills_to_the_panel_edge_at_every_size() {
     // Pass 53: the player seek row carries the transport glyphs and the
@@ -279,10 +280,14 @@ async fn player_seek_fills_to_the_panel_edge_at_every_size() {
             .rfind(|r| r.contains('%') && r.chars().any(|c| "⣿⠄⣦⡿".contains(c)))
             .expect("seek row");
         let trimmed = seek.trim_end();
+        // The row's last ink cell equals the full-screen visualizer's
+        // seek edge (pass-58 recheck): both surfaces keep the same
+        // two-column screen margin, at every width.
+        let last_col = trimmed.chars().count() - 1;
         assert_eq!(
-            trimmed.chars().count(),
+            last_col,
             (w - 3) as usize,
-            "{w}x{h} seek ink must end on the panel edge {}",
+            "{w}x{h} seek ink ends {last_col}, not the panel edge {}",
             w - 3
         );
         assert!(seek.contains('⏭'), "{w}x{h} next glyph rides");

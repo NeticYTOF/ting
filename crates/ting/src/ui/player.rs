@@ -554,10 +554,13 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         .collect();
     // The body column is inset from the panel edges; every tab shares it,
     // so titles, lists, rules and the seek bar start and end together.
+    // The right inset is one column (pass-58 recheck): the seek row's
+    // meter-and-transport tail rides flush with the panel's edge, the
+    // same two-col screen margin the full-screen visualizer keeps.
     let body_area = Rect::new(
         rows[1].x + 2,
         rows[1].y,
-        rows[1].width.saturating_sub(4),
+        rows[1].width.saturating_sub(3),
         rows[1].height,
     );
     app.list_rect = Some(body_area);
