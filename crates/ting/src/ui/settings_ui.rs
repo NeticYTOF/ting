@@ -254,11 +254,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 value
             };
             let dot_n = value_col.saturating_sub(3 + label_w).max(2);
-            let used = 3 + label_w + dot_n + 1 + value.chars().count();
-            // The band is inset from both panel edges: three cells of air
-            // on the left so it starts on the header's text column, four
-            // on the right so it never runs to the screen margin.
-            let pad = row_w.saturating_sub(used + 8);
+            // The band hugs its content (I2): it closes two cells
+            // after the value instead of stretching to the panel edge,
+            // so the highlight reads as sized to the row, not the
+            // window.
+            let pad = 2;
             let style = if sel {
                 Style::new()
                     .fg(Color::Black)
