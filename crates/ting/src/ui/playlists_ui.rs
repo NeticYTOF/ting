@@ -26,16 +26,17 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
                 " Rename playlist "
             };
             let label = if is_queue {
-                "Name a playlist to save this queue into (ENTER saves, Esc cancels): "
+                "Name a playlist to save the queue"
             } else if action == "create" {
-                "Name your new playlist (ENTER saves, Esc cancels): "
+                "Name your new playlist"
             } else {
-                "Rename this playlist (ENTER saves, Esc cancels): "
+                "Rename this playlist"
             };
-            // The enter glyph rides the label's last word — a corner
-            // hint, never a stray mark floating in dead space.
+            // The keys stay in the footer hint — the body says what to
+            // do, the enter glyph rides it, and nothing clips the
+            // border at any size (P1).
             lines.push(Line::from(Span::styled(
-                format!(" {} ↵", label.trim_end_matches(':')),
+                format!(" {label} ↵",),
                 Style::new().fg(DIM()),
             )));
             lines.push(Line::from(vec![

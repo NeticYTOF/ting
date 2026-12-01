@@ -1771,7 +1771,7 @@ async fn queue_save_prompt_offers_a_new_playlist() {
         "title offers saving the queue: {joined:?}"
     );
     assert!(
-        joined.contains("Name a playlist to save this queue into"),
+        joined.contains("Name a playlist to save the queue"),
         "label describes the save: {joined:?}"
     );
     assert!(
@@ -1803,6 +1803,55 @@ async fn queue_save_prompt_offers_a_new_playlist() {
         names.iter().any(|n| n == "m"),
         "queue saved as a playlist, got {names:?}"
     );
+}
+
+#[tokio::test]
+async fn queue_save_label_fits_its_box_at_both_sizes() {
+    // P1: the short label renders whole inside its own border — at the
+    // wide reference AND the small terminal.
+    for (w, h) in [(100u16, 30u16), (140, 40)] {
+        let mut app = test_app();
+        app.view = ting::app::View::Player;
+        app.tab = ting::app::Tab::Queue;
+        let mut st = ting::audio::AudioStatus::default();
+        st.queue = vec![app.library.read().tracks[0].clone()];
+        let (_stx, srx) = tokio::sync::watch::channel(st);
+        app.audio_status = srx;
+        use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+        futures::executor::block_on(ting::ui::on_key(
+            &mut app,
+            KeyEvent {
+                code: KeyCode::Char('L'),
+                modifiers: KeyModifiers::NONE,
+                kind: KeyEventKind::Press,
+                state: KeyEventState::NONE,
+            },
+        ));
+        let rows = vec_for(w, h, &mut app).await;
+        let label_row = rows
+            .iter()
+            .position(|r| r.contains("save the queue"))
+            .expect("label row");
+        // Glyph columns only: the row carries multibyte borders, so
+        // slice by chars, never byte offsets.
+        let between: String = {
+            let chars: Vec<char> = rows[label_row].chars().collect();
+            let start = chars
+                .iter()
+                .position(|c| *c == '│')
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let end = (start..chars.len())
+                .find(|&i| chars[i] == '│')
+                .unwrap_or(chars.len());
+            chars[start..end].iter().collect()
+        };
+        let line = between.trim_end();
+        assert!(
+            line.ends_with('↵') && !between.contains("cancels"),
+            "{w}x{h} label clips inside the box: {line:?}"
+        );
+    }
 }
 
 #[tokio::test]
