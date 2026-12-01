@@ -979,8 +979,10 @@ pub(crate) fn seekbar_line(
     // Reserve room for the volume meter (and, when there is space, the
     // transport glyphs) before sizing the dotted wave.
     let compact = width < 58;
-    // Compact rows shrink the meter to four segments; the wave's time
-    // labels take 16 cells plus its four-dot floor, so reserve honestly.
+    // Compact rows shrink the meter to its four-segment floor: the wider
+    // the row, the finer the bar; the player strip and the full-screen
+    // visualizer row both render the same eight-segment meter whenever
+    // the row is wide (>= 58).
     let wave_width = width.saturating_sub(if compact { 12 } else { 30 });
     let wave = motif::wave(
         pct,
