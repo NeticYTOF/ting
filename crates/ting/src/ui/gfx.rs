@@ -610,6 +610,7 @@ struct State {
     logo: Rect,
     art: Option<Rect>,
     art_key: String,
+    cell: (u16, u16),
 }
 
 /// After each frame: place the artwork once per size, and clear it when
@@ -620,17 +621,67 @@ pub fn post_frame(
     theme_bg: (u8, u8, u8),
     out: &mut impl Write,
 ) -> std::io::Result<()> {
-    let proto = active_proto();
+    let Some(proto) = active_proto() else {
+        // No protocol: nothing can be drawn, and any bookkeeping about a
+        // previous drawing is retired so a later frame starts clean.
+        let mut state = STATE.lock();
+        state.placed = false;
+        state.art = None;
+        state.art_key.clear();
+        return Ok(());
+    };
     let mut state = STATE.lock();
     let mut wrote = false;
 
     // ---- splash group -------------------------------------------------
+    // Sixel has no delete: the only way a drawing goes away is painting
+    // over it. Any layout change therefore scrubs the old rects before
+    // the new image goes down, so a resize or a late row can never leave
+    // a ghost of the previous draw behind.
+    let (cw, ch) = caps().cell();
+    let scrub = |out: &mut dyn Write, rects: &[(Rect, u16, u16)]| -> std::io::Result<()> {
+        match proto {
+            Proto::Sixel => {
+                for (r, px_w, px_h) in rects {
+                    write!(
+                        out,
+                        "\x1b[{};{}H{}",
+                        r.y + 1,
+                        r.x + 1,
+                        bg_sixel(*px_w as usize, *px_h as usize, theme_bg)
+                    )?;
+                }
+                Ok(())
+            }
+            Proto::Kitty => {
+                write!(out, "{}{}", delete_escape(DISC_ID), delete_escape(LOGO_ID))
+            }
+        }
+    };
     let splash_want = visible && placed.disc.is_some() && placed.logo.is_some();
     if splash_want {
         let (disc, logo) = (placed.disc.unwrap(), placed.logo.unwrap());
-        let same_size = state.placed && state.disc == disc && state.logo == logo;
-        if !same_size {
-            match proto.unwrap() {
+        let same = state.placed
+            && state.disc == disc
+            && state.logo == logo
+            && state.cell == (cw, ch);
+        if !same {
+            if state.placed {
+                let old = [
+                    (
+                        state.disc,
+                        state.disc.width * state.cell.0,
+                        state.disc.height * state.cell.1,
+                    ),
+                    (
+                        state.logo,
+                        state.logo.width * state.cell.0,
+                        state.logo.height * state.cell.1,
+                    ),
+                ];
+                scrub(out, &old)?;
+            }
+            match proto {
                 Proto::Kitty => {
                     let (dw, dh) = (
                         disc.width as usize * DENSITY_X as usize,
@@ -643,13 +694,7 @@ pub fn post_frame(
                     write!(
                         out,
                         "{}{}",
-                        image_escape(
-                            DISC_ID,
-                            dw,
-                            dh,
-                            &crate::ui::brand::disc_rgb(dw, dh),
-                            disc
-                        ),
+                        image_escape(DISC_ID, dw, dh, &crate::ui::brand::disc_rgb(dw, dh), disc),
                         image_escape(
                             LOGO_ID,
                             lw,
@@ -662,7 +707,6 @@ pub fn post_frame(
                 Proto::Sixel => {
                     // Exact device pixels, not an assumed cell size: the
                     // image fills its cell rect one-for-one.
-                    let (cw, ch) = caps().cell();
                     let dims = |r: Rect| -> (usize, usize) {
                         let mut w = r.width as usize * cw as usize;
                         let mut h = r.height as usize * ch as usize;
@@ -696,29 +740,22 @@ pub fn post_frame(
             state.placed = true;
             state.disc = disc;
             state.logo = logo;
+            state.cell = (cw, ch);
         }
     } else if state.placed {
-        match proto {
-            Some(Proto::Kitty) => {
-                write!(out, "{}{}", delete_escape(DISC_ID), delete_escape(LOGO_ID))?;
-            }
-            Some(Proto::Sixel) => {
-                for r in [state.disc, state.logo] {
-                    write!(
-                        out,
-                        "\x1b[{};{}H{}",
-                        r.y + 1,
-                        r.x + 1,
-                        bg_sixel(
-                            r.width as usize * DENSITY_X as usize,
-                            r.height as usize * DENSITY_Y as usize,
-                            theme_bg
-                        )
-                    )?;
-                }
-            }
-            None => {}
-        }
+        let old = [
+            (
+                state.disc,
+                state.disc.width * state.cell.0,
+                state.disc.height * state.cell.1,
+            ),
+            (
+                state.logo,
+                state.logo.width * state.cell.0,
+                state.logo.height * state.cell.1,
+            ),
+        ];
+        scrub(out, &old)?;
         state.placed = false;
         wrote = true;
     }
@@ -736,7 +773,7 @@ pub fn post_frame(
                 if let Some(old) = state.art {
                     if old != rect {
                         match proto {
-                            Some(Proto::Sixel) => {
+                            Proto::Sixel => {
                                 let (cw, ch) = caps().cell();
                                 write!(
                                     out,
@@ -750,23 +787,22 @@ pub fn post_frame(
                                     )
                                 )?;
                             }
-                            Some(Proto::Kitty) => {
+                            Proto::Kitty => {
                                 write!(out, "{}", delete_escape(ART_ID))?;
                             }
-                            None => {}
                         }
                     }
                 }
                 if let Some((_, sixel, rgb, dims)) = crate::ui::artimg::ready(rect) {
                     match proto {
-                        Some(Proto::Kitty) => {
+                        Proto::Kitty => {
                             write!(
                                 out,
                                 "{}",
                                 image_escape(ART_ID, dims.0, dims.1, &rgb, rect)
                             )?;
                         }
-                        Some(Proto::Sixel) => {
+                        Proto::Sixel => {
                             write!(
                                 out,
                                 "\x1b[{};{}H{}",
@@ -775,7 +811,6 @@ pub fn post_frame(
                                 sixel
                             )?;
                         }
-                        None => {}
                     }
                     state.art = Some(rect);
                     state.art_key = key;
@@ -787,10 +822,10 @@ pub fn post_frame(
         None => {
             if state.art.is_some() {
                 match proto {
-                    Some(Proto::Kitty) => {
+                    Proto::Kitty => {
                         write!(out, "{}", delete_escape(ART_ID))?;
                     }
-                    Some(Proto::Sixel) => {
+                    Proto::Sixel => {
                         if let Some(old) = state.art {
                             let (cw, ch) = caps().cell();
                             write!(
@@ -806,7 +841,6 @@ pub fn post_frame(
                             )?;
                         }
                     }
-                    None => {}
                 }
                 state.art = None;
                 state.art_key.clear();

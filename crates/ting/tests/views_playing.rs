@@ -1794,6 +1794,44 @@ async fn splash_and_tour_fit_three_reference_sizes() {
 }
 
 #[tokio::test]
+async fn splash_art_is_text_sized() {
+    // In scale with the type: a disc about 14 cells wide and a wordmark
+    // about 24, with a single air row before the tagline.
+    let mut app = test_app();
+    app.view = ting::app::View::Splash;
+    let rows = vec_for(160, 50, &mut app).await;
+    let caption = rows
+        .iter()
+        .position(|r| r.contains("Some \"ting\""))
+        .expect("caption row");
+    let band = &rows[..caption];
+    let widest = band
+        .iter()
+        .map(|r| {
+            let first = r.chars().position(ting::ui::brand::is_ink_char);
+            let last = r
+                .chars()
+                .rev()
+                .position(ting::ui::brand::is_ink_char)
+                .map(|d| r.chars().count() - 1 - d);
+            match (first, last) {
+                (Some(a), Some(b)) => b - a + 1,
+                _ => 0,
+            }
+        })
+        .max()
+        .unwrap_or(0);
+    assert!(widest <= 26, "art stays in cell scale, widest row {widest}");
+    assert!(widest >= 20, "the wordmark keeps its presence: {widest}");
+    // A single blank row separates the mark from the tagline.
+    let last_ink = band
+        .iter()
+        .rposition(|r| r.chars().any(ting::ui::brand::is_ink_char))
+        .expect("art rows");
+    assert_eq!(last_ink + 2, caption, "one air row above the tagline");
+}
+
+#[tokio::test]
 async fn splash_art_rows_do_not_repeat_more_than_reference() {
     // The pixel disc stays a proportional circle: its rows never exceed
     // half the branding width, however tall the frame grows.

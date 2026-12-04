@@ -174,8 +174,8 @@ pub fn branding_rect(area: Rect) -> Rect {
 pub fn wordmark_cell_rows(width: u16, height: u16) -> u16 {
     // The mark is set by width — about 34 cells — and its height follows
     // the letterforms (a 2×4 dot cell makes the wordmark 4.25:1).
-    let cols = width.clamp(8, 34);
-    let rows = ((cols as f32 / 4.25).round() as u16).clamp(4, 10);
+    let cols = width.clamp(8, 24);
+    let rows = ((cols as f32 / 4.25).round() as u16).clamp(4, 8);
     let by_height = if height < 28 { height / 4 } else { height / 3 };
     rows.clamp(4, by_height.max(4))
 }
@@ -221,15 +221,12 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
     // strip. Reserve one row on each side when vertical space is tight.
     // The wordmark keeps one blank row below it at every size: the
     // tagline is air-separated, never glued or double-spaced.
-    let short_small = f.area().width >= 100 && f.area().width < 110 && f.area().height < 32;
     // Two air rows below the wordmark on tall frames balance the two
     // above it (the disc's own gap plus centring); tight small screens
     // keep their reserved pair.
-    let caption_gap: u16 = if short_small || f.area().height >= 40 {
-        2
-    } else {
-        1
-    };
+    // One air row above the tagline: close enough to read as one block,
+    // never glued to the wordmark.
+    let caption_gap: u16 = 1;
     let caption_h = 1 + caption_gap;
     let bottom_gap = 1u16;
     let ready_gap = 1u16;
@@ -245,10 +242,13 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
     // The disc takes whatever air the block leaves, capped so the disc
     // keeps its proportions rather than stretching into a balloon.
     // Both images hang on the frame's centre axis — the same one the
-    // tagline and menu use — and the wordmark is a fixed 34 cells wide.
+    // tagline and menu use. Sized to sit in scale with the text: a disc
+    // about 14 cells across (7 rows of a 1:2 cell) and a wordmark about
+    // 24 cells wide.
     let frame_cx = f.area().width / 2;
-    let logo_cols = right.width.clamp(8, 34);
-    let disc_cap = (right.width / 2).max(6);
+    let logo_cols = right.width.clamp(8, 24);
+    let disc_cols = 14u16.min(right.width);
+    let disc_cap = (disc_cols / 2).max(4);
     let disc_rows = if roomy {
         art_h
             .saturating_sub(title_rows + gap + caption_h + ready_h + bottom_gap)
@@ -260,9 +260,9 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
     let start_y = art_top + art_h.saturating_sub(total_h) / 2;
     if disc_rows > 0 {
         let disc_block = Rect {
-            x: frame_cx.saturating_sub(right.width / 2),
+            x: frame_cx.saturating_sub(disc_cols / 2),
             y: start_y,
-            width: right.width,
+            width: disc_cols,
             height: disc_rows,
         };
         // The page colour is painted under the art in every case, so a
@@ -275,7 +275,7 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
         } else {
             f.render_widget(
                 Paragraph::new(crate::ui::brand::disc_lines(
-                    right.width as usize * 2,
+                    disc_cols as usize * 2,
                     disc_rows as usize * 4,
                 ))
                 .style(Style::new().bg(BG())),
