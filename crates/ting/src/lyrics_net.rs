@@ -63,7 +63,8 @@ pub fn fetch_from_network(title: &str, artist: &str) -> Option<(Option<String>, 
 /// Ask the fetch tool for lyrics. It may not be installed or may not offer
 /// this feature; both cases simply fall through to the direct lookup.
 fn fetch_via_ratata(title: &str, artist: &str) -> Option<(Option<String>, Option<String>)> {
-    let out = std::process::Command::new("ratata")
+    let engine = crate::engine::find_engine()?;
+    let out = std::process::Command::new(engine)
         .arg("--lyrics")
         .arg("--title")
         .arg(title)

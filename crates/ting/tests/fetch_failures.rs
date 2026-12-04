@@ -181,6 +181,10 @@ async fn fetch_failure_returns_control_promptly() {
     // Drive the real loop end to end with a URL that cannot succeed:
     // whatever the engine situation on this host, the story must reach a
     // terminal event quickly — not hang in an R-state child wait.
+    // Tests never trigger the first-run engine download, and the
+    // missing-engine story holds even on hosts that have one.
+    std::env::set_var("TING_SKIP_ENGINE_INSTALL", "1");
+    std::env::set_var("TING_FORCE_NO_ENGINE", "1");
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel::<FetchCommand>();
     let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<FetchEvent>();
     tokio::spawn(fetch_loop(cmd_rx, ev_tx));
@@ -191,10 +195,19 @@ async fn fetch_failure_returns_control_promptly() {
         .unwrap();
     let started = tokio::time::timeout(std::time::Duration::from_secs(5), ev_rx.recv()).await;
     assert!(started.is_ok(), "no Started within 5s");
-    let done = tokio::time::timeout(std::time::Duration::from_secs(30), ev_rx.recv()).await;
-    let terminal = match done {
-        Ok(Some(ev @ FetchEvent::Done { .. })) | Ok(Some(ev @ FetchEvent::Failed { .. })) => ev,
-        other => panic!("engine never finished: {other:?}"),
+    let terminal = loop {
+        let done = tokio::time::timeout(std::time::Duration::from_secs(30), ev_rx.recv()).await;
+        match done {
+            Ok(Some(ev @ FetchEvent::Done { .. })) | Ok(Some(ev @ FetchEvent::Failed { .. })) => {
+                break ev
+            }
+            // A first-run engine setup would land here before the
+            // verdict; it never runs under the test opt-out, but the
+            // loop stays honest if it ever does.
+            Ok(Some(FetchEvent::Installing { .. })) => continue,
+            Ok(Some(FetchEvent::Installed)) => continue,
+            other => panic!("engine never finished: {other:?}"),
+        }
     };
     // When it failed, the toast stays the friendly line, not raw stderr.
     if let FetchEvent::Failed { error, .. } = &terminal {
@@ -243,6 +256,9 @@ async fn keys_still_reach_the_app_after_a_failed_fetch() {
     unsafe {
         std::env::set_var("PATH", "Z:\\definitely\\not\\here");
     }
+    // Tests never trigger the first-run engine download: the story under
+    // test is what happens when the engine cannot do the job.
+    std::env::set_var("TING_SKIP_ENGINE_INSTALL", "1");
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel::<FetchCommand>();
     let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<FetchEvent>();
     tokio::spawn(fetch_loop(cmd_rx, ev_tx));
@@ -313,6 +329,9 @@ async fn find_engine_skips_os_suggestion_stubs() {
     // find_engine is private; the observable contract is the fetch story
     // itself: with PATH empty of the engine the fetch fails fast with
     // the not-found message — no stub, no dialog, no console park.
+    // Tests never trigger the first-run engine download: the story under
+    // test is what happens when the engine cannot do the job.
+    std::env::set_var("TING_SKIP_ENGINE_INSTALL", "1");
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel::<FetchCommand>();
     let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<FetchEvent>();
     tokio::spawn(fetch_loop(cmd_rx, ev_tx));

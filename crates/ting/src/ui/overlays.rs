@@ -424,6 +424,12 @@ pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
     }
     if let Some(last) = app.fetch_log.last() {
         let note = match last {
+            crate::fetch::FetchEvent::Installing { pct } => format!(
+                "setting up the download tool — {pct:.0}% (first run only)"
+            ),
+            crate::fetch::FetchEvent::Installed => {
+                "the download tool is ready — fetching now".to_string()
+            }
             crate::fetch::FetchEvent::Started { .. } => {
                 "fetching now — your new track will appear in the library".to_string()
             }

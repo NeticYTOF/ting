@@ -97,6 +97,7 @@ async fn offline_lyrics_miss_cached_as_nothing_found() {
 #[tokio::test]
 async fn missing_fetch_binary_reports_kindly() {
     use ting::fetch::{fetch_loop, FetchCommand, FetchEvent};
+    std::env::set_var("TING_SKIP_ENGINE_INSTALL", "1");
     let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel::<FetchCommand>();
     let (ev_tx, mut ev_rx) = tokio::sync::mpsc::unbounded_channel::<FetchEvent>();
     tokio::spawn(fetch_loop(cmd_rx, ev_tx));
@@ -120,6 +121,12 @@ async fn missing_fetch_binary_reports_kindly() {
         }
         FetchEvent::Started { .. } | FetchEvent::Progress { .. } => {
             panic!("engine stalled mid-flight without a verdict");
+        }
+        FetchEvent::Installing { .. } => {
+            panic!("engine setup must not run under the test opt-out");
+        }
+        FetchEvent::Installed => {
+            panic!("engine setup must not run under the test opt-out");
         }
     }
 }

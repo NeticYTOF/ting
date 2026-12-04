@@ -1,6 +1,7 @@
 //! Library target so integration tests can drive the engine directly.
 pub mod app;
 pub mod audio;
+pub mod engine;
 pub mod fetch;
 pub mod fuzzy;
 pub mod library;

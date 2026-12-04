@@ -2585,7 +2585,10 @@ async fn error_states_name_the_recovery_key() {
         std::time::Instant::now(),
     ));
     let joined = vec_for(140, 40, &mut app).await.join("\n");
-    assert!(joined.contains("install it"), "fetch error names the fix");
+    assert!(
+        joined.contains("try again"),
+        "fetch error names the fix: {joined}"
+    );
 
     // No lyrics, with a refetch key.
     let mut app = test_app();

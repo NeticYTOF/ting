@@ -11,10 +11,27 @@ pub enum FetchCommand {
 
 #[derive(Clone, Debug)]
 pub enum FetchEvent {
-    Started { url: String },
-    Progress { pct: f32 },
-    Done { title: String, path: String },
-    Failed { url: String, error: String },
+    /// First-run engine setup: a visible progress line while the
+    /// download tool installs itself (happens once per machine).
+    Installing {
+        pct: f32,
+    },
+    /// The engine is ready: the transient setup row retires.
+    Installed,
+    Started {
+        url: String,
+    },
+    Progress {
+        pct: f32,
+    },
+    Done {
+        title: String,
+        path: String,
+    },
+    Failed {
+        url: String,
+        error: String,
+    },
 }
 
 pub async fn fetch_loop(
@@ -97,13 +114,16 @@ async fn run_fetch_inner(url: String, tx: tokio::sync::mpsc::UnboundedSender<Fet
     // Windows a missing name can resolve to an OS "suggestion" stub
     // that seizes the console for tens of seconds; a plain PATH lookup
     // fails instantly with no stub, no dialog, no freeze.
-    let Some(engine) = find_engine() else {
-        let _ = tx.send(FetchEvent::Failed {
-            url,
-            error: "could not run ratata: program not found".into(),
-        });
-        return;
+    // First run: install the engine once, with a visible progress row,
+    // instead of failing the very first download (engine auto-install).
+    let engine = match ensure_engine(&tx).await {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = tx.send(FetchEvent::Failed { url, error: e });
+            return;
+        }
     };
+    let _ = tx.send(FetchEvent::Installed);
     let dir = ting_core::paths::ensure_ting_dir()
         .map(|d| d.join("downloads"))
         .unwrap_or_else(|_| std::path::PathBuf::from("ting-downloads"));
@@ -181,33 +201,43 @@ async fn run_fetch_inner(url: String, tx: tokio::sync::mpsc::UnboundedSender<Fet
     }
 }
 
-/// Locate the fetch engine on PATH (or beside this binary) without
-/// spawning it. None means absent: fail fast, never invoke the OS's
-/// interactive "did you mean" handling.
-fn find_engine() -> Option<std::path::PathBuf> {
-    let exe_ext = if cfg!(windows) { ".exe" } else { "" };
-    let name = format!("ratata{exe_ext}");
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let beside = dir.join(&name);
-            if beside.is_file() {
-                return Some(beside);
-            }
-        }
+/// Resolve the engine, installing it on first use. The download and
+/// unpack run on a blocking task with progress flowing as Installing
+/// events, so the UI never waits on the network.
+async fn ensure_engine(
+    tx: &tokio::sync::mpsc::UnboundedSender<FetchEvent>,
+) -> Result<std::path::PathBuf, String> {
+    // Test seams first: they pin the missing-engine story even on hosts
+    // where a real engine is installed.
+    let forced_missing = |name: &str| {
+        std::env::var_os(name)
+            .map(|v| v != "0")
+            .unwrap_or(false)
+    };
+    if forced_missing("TING_SKIP_ENGINE_INSTALL") || forced_missing("TING_FORCE_NO_ENGINE") {
+        return Err("could not run ratata: program not found".into());
     }
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
-        let candidate = dir.join(&name);
-        // The OS keeps zero-byte alias reparse stubs in WindowsApps:
-        // those are reparse points, not real executables — a metadata
-        // check (len > 0) filters them out cheaply.
-        if let Ok(meta) = std::fs::metadata(&candidate) {
-            if meta.is_file() && meta.len() > 0 {
-                return Some(candidate);
-            }
-        }
+    if let Some(found) = crate::engine::find_engine() {
+        return Ok(found);
     }
-    None
+    let sender = tx.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let mut last_whole = -1.0f64;
+        crate::engine::install(|pct| {
+            // One event per whole percent: the row repaints smoothly
+            // without flooding the channel.
+            if pct >= last_whole + 1.0 || pct >= 99.9 {
+                last_whole = pct;
+                let _ = sender.send(FetchEvent::Installing { pct: pct as f32 });
+            }
+        })
+    })
+    .await;
+    match res {
+        Ok(Ok(p)) => Ok(p),
+        Ok(Err(e)) => Err(format!("could not run ratata: {e}")),
+        Err(_) => Err("could not run ratata: the engine installer stopped answering".into()),
+    }
 }
 
 fn newest_mp3(dir: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -239,7 +269,7 @@ fn newest_mp3(dir: &std::path::Path) -> Option<std::path::PathBuf> {
 pub fn friendly_fetch_error(error: &str) -> String {
     let lower = error.to_lowercase();
     if lower.contains("could not run ratata") || lower.contains("not found") {
-        "The download tool isn't available — install it, then press F to try again".to_string()
+        "Couldn't set up the download tool — check your connection, then try again".to_string()
     } else if lower.contains("no file appeared") || error.trim().is_empty() {
         "That link didn't return any music — check the link, then press F to try again".to_string()
     } else {
@@ -250,6 +280,37 @@ pub fn friendly_fetch_error(error: &str) -> String {
 
 pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
     match ev {
+        FetchEvent::Installing { pct } => {
+            // One setup row that breathes: it takes over the trailing
+            // Started row (this fetch, still in preflight) instead of
+            // stacking lines.
+            if let Some(last) = app.fetch_log.last_mut() {
+                if matches!(
+                    last,
+                    FetchEvent::Started { .. } | FetchEvent::Installing { .. }
+                ) {
+                    *last = FetchEvent::Installing { pct };
+                    return;
+                }
+            }
+            app.fetch_log.push(FetchEvent::Installing { pct });
+            if app.fetch_log.len() > 50 {
+                app.fetch_log.remove(0);
+            }
+            if pct < 1.0 {
+                app.toast = Some((
+                    "setting up the download tool — one moment, first run only".into(),
+                    std::time::Instant::now(),
+                ));
+            }
+        }
+        FetchEvent::Installed => {
+            // Setup is transient, not history: retire its row so this
+            // fetch owns its own story again.
+            while matches!(app.fetch_log.last(), Some(FetchEvent::Installing { .. })) {
+                app.fetch_log.pop();
+            }
+        }
         FetchEvent::Started { .. } => {
             app.fetch_log.push(ev);
             if app.fetch_log.len() > 50 {

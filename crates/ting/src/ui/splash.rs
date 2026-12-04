@@ -761,6 +761,12 @@ pub fn draw_streaming(f: &mut ratatui::Frame, app: &mut App) {
                 .map(|d| d.as_millis() / 500).unwrap_or(0) as usize;
         let spinner = "⠁⠃⠇⠦⠴⠸".chars().nth(spinner_tick % 6).unwrap_or('…');
         let label = match ev {
+            crate::fetch::FetchEvent::Installing { pct } => {
+                format!(" {spinner} setting up the download tool · {pct:.0}%")
+            }
+            crate::fetch::FetchEvent::Installed => {
+                " ✓ download tool ready".to_string()
+            }
             crate::fetch::FetchEvent::Started { url } => format!(" {spinner} {url}"),
             crate::fetch::FetchEvent::Progress { pct } => format!(" ↓ {pct:.0}%"),
             crate::fetch::FetchEvent::Done { title, .. } => format!(" ✓ {title}"),
