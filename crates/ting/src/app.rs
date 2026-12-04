@@ -664,6 +664,21 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
                 state.tick();
             }
         }
+        // Leaving the splash: clear its pixels at the text layer BEFORE
+        // this frame's cells are drawn, so the player repaints over clean
+        // ground (an erase after the draw would hide the tab labels).
+        {
+            let theme_bg = crate::ui::THEME.read().bg;
+            let mut out = std::io::stdout();
+            let art_expected = app.view == View::Player
+                && app.audio_status.borrow().now_playing.is_some();
+            let _ = crate::ui::gfx::pre_frame(
+                app.view == View::Splash,
+                art_expected,
+                theme_bg,
+                &mut out,
+            );
+        }
         terminal
             .draw(|f| crate::ui::draw(f, &mut app))
             .map_err(|e| e.to_string())?;

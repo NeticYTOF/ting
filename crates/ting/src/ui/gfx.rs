@@ -272,7 +272,14 @@ enum Proto {
     Sixel,
 }
 
+#[cfg(test)]
+static TEST_PROTO: parking_lot::Mutex<Option<Proto>> = parking_lot::Mutex::new(None);
+
 fn active_proto() -> Option<Proto> {
+    #[cfg(test)]
+    if let Some(p) = *TEST_PROTO.lock() {
+        return Some(p);
+    }
     static ONCE: std::sync::LazyLock<Option<Proto>> = std::sync::LazyLock::new(|| {
         use std::io::IsTerminal;
         if !std::io::stdout().is_terminal() {
@@ -615,6 +622,68 @@ struct State {
 
 /// After each frame: place the artwork once per size, and clear it when
 /// the splash is no longer on screen. Cheap enough to call every frame.
+/// Paint a rect's cells with one background colour. Writing spaces from
+/// the host's text layer is what actually removes sixel pixels: the image
+/// lives in the cell area, and a text write replaces it.
+fn erase_rect(out: &mut impl Write, r: Rect, bg: (u8, u8, u8)) -> std::io::Result<()> {
+    if r.width == 0 || r.height == 0 {
+        return Ok(());
+    }
+    write!(out, "\x1b[48;2;{};{};{}m", bg.0, bg.1, bg.2)?;
+    for y in 0..r.height {
+        write!(out, "\x1b[{};{}H", r.y + y + 1, r.x + 1)?;
+        for _ in 0..r.width {
+            out.write_all(b" ")?;
+        }
+    }
+    out.write_all(b"\x1b[0m")
+}
+
+/// Before the frame is drawn: retire the splash pixels while the screen
+/// about to be painted is still unknown, so the draw that follows owns
+/// those cells instead of being clobbered by an erase.
+pub fn pre_frame(
+    splash_visible: bool,
+    art_visible: bool,
+    theme_bg: (u8, u8, u8),
+    out: &mut impl Write,
+) -> std::io::Result<()> {
+    let Some(proto) = active_proto() else { return Ok(()) };
+    let mut state = STATE.lock();
+    let mut wrote = false;
+    if !splash_visible && state.placed {
+        match proto {
+            Proto::Kitty => {
+                write!(out, "{}{}", delete_escape(DISC_ID), delete_escape(LOGO_ID))?;
+            }
+            Proto::Sixel => {
+                for r in [state.disc, state.logo] {
+                    erase_rect(out, r, theme_bg)?;
+                }
+            }
+        }
+        state.placed = false;
+        wrote = true;
+    }
+    if !art_visible {
+        if let Some(rect) = state.art {
+            match proto {
+                Proto::Kitty => {
+                    write!(out, "{}", delete_escape(ART_ID))?;
+                }
+                Proto::Sixel => erase_rect(out, rect, theme_bg)?,
+            }
+            state.art = None;
+            state.art_key.clear();
+            wrote = true;
+        }
+    }
+    if wrote {
+        out.flush()?;
+    }
+    Ok(())
+}
+
 pub fn post_frame(
     visible: bool,
     placed: &Placed,
@@ -743,19 +812,16 @@ pub fn post_frame(
             state.cell = (cw, ch);
         }
     } else if state.placed {
-        let old = [
-            (
-                state.disc,
-                state.disc.width * state.cell.0,
-                state.disc.height * state.cell.1,
-            ),
-            (
-                state.logo,
-                state.logo.width * state.cell.0,
-                state.logo.height * state.cell.1,
-            ),
-        ];
-        scrub(out, &old)?;
+        match proto {
+            Proto::Kitty => {
+                write!(out, "{}{}", delete_escape(DISC_ID), delete_escape(LOGO_ID))?;
+            }
+            Proto::Sixel => {
+                for r in [state.disc, state.logo] {
+                    erase_rect(out, r, theme_bg)?;
+                }
+            }
+        }
         state.placed = false;
         wrote = true;
     }
@@ -858,6 +924,51 @@ pub fn post_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaving_the_splash_erases_cells_before_the_next_draw() {
+        // Sixel has no delete: the pixels go away only when their cells
+        // are rewritten. The erase must be a text write (spaces with the
+        // theme background) issued before the next frame's cells are
+        // drawn, or it hides what the draw just put there.
+        *TEST_PROTO.lock() = Some(Proto::Sixel);
+        *STATE.lock() = State::default();
+        let disc = Rect::new(10, 4, 14, 7);
+        let logo = Rect::new(8, 12, 24, 6);
+        let placed = Placed {
+            disc: Some(disc),
+            logo: Some(logo),
+            size: (160, 50),
+            art: None,
+        };
+        let mut out = Vec::new();
+        post_frame(true, &placed, (18, 20, 28), &mut out).unwrap();
+        assert!(
+            String::from_utf8_lossy(&out).contains("\x1bP0;1;0q"),
+            "art was placed"
+        );
+
+        // Same layout again: nothing is redrawn (no doubling).
+        let mut again = Vec::new();
+        post_frame(true, &placed, (18, 20, 28), &mut again).unwrap();
+        assert!(again.is_empty(), "an unchanged layout writes nothing");
+
+        // Leaving: spaces in the theme colour over both rects.
+        let mut clear = Vec::new();
+        pre_frame(false, false, (18, 20, 28), &mut clear).unwrap();
+        let text = String::from_utf8_lossy(&clear);
+        assert!(text.contains("\x1b[48;2;18;20;28m"), "theme bg used");
+        assert!(text.contains("              "), "14 spaces over the disc");
+        assert!(text.contains("\x1b[5;11H"), "positions the disc top-left");
+        assert!(!text.contains("\x1bP"), "no sixel block over fresh cells");
+        assert!(!STATE.lock().placed);
+
+        // A second pre_frame is silent.
+        let mut twice = Vec::new();
+        pre_frame(false, false, (18, 20, 28), &mut twice).unwrap();
+        assert!(twice.is_empty());
+        *TEST_PROTO.lock() = None;
+    }
 
     #[test]
     fn da1_attribute_four_advertises_sixel() {
