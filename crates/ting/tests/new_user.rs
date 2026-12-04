@@ -19,6 +19,7 @@ fn test_app() -> ting::app::App {
     let app = App {
         should_quit: false,
         view_before_settings: None,
+        view_stack: Vec::new(),
         view: View::Player,
         tab: Tab::NowPlaying,
         settings,

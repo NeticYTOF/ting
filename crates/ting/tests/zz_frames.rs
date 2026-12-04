@@ -19,6 +19,7 @@ fn test_app_with_cmd() -> (
     let app = App {
         should_quit: false,
         view_before_settings: None,
+        view_stack: Vec::new(),
         view: View::Player,
         tab: Tab::NowPlaying,
         settings,

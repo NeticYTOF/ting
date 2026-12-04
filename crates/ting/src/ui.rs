@@ -1146,7 +1146,9 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     if matches!(app.view, View::ArtistDetail | View::AlbumDetail) {
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => {
-                app.view = View::Player;
+                if !app.go_back() {
+                    app.view = View::Splash;
+                }
                 app.detail_tracks.clear();
                 app.detail_sel = 0;
             }
@@ -1286,7 +1288,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                         0 => {
                             if let Some(t) = app.search_results.get(app.search_sel).cloned() {
                                 crate::audio::play(app, t).await;
-                                app.view = View::Player;
+                                app.goto(View::Player);
                             }
                         }
                         3 | 4 => {
@@ -1306,11 +1308,11 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                             drop(lib);
                             app.detail_tracks = tracks;
                             app.detail_sel = 0;
-                            app.view = if kind == 3 {
+                            app.goto(if kind == 3 {
                                 View::AlbumDetail
                             } else {
                                 View::ArtistDetail
-                            };
+                            });
                         }
                         _ => {
                             app.toast = Some((
@@ -1451,11 +1453,13 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             open_palette(app);
         }
         KeyCode::Char('S') => {
-            app.view = if app.view == View::Stats {
-                View::Player
+            if app.view == View::Stats {
+                if !app.go_back() {
+                    app.view = View::Player;
+                }
             } else {
-                View::Stats
-            };
+                app.goto(View::Stats);
+            }
         }
         KeyCode::Enter if app.view == View::Discover => {
             if let Some(track) = crate::ui::discover::first_track(app) {
@@ -1463,11 +1467,13 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char('D') => {
-            app.view = if app.view == View::Discover {
-                View::Player
+            if app.view == View::Discover {
+                if !app.go_back() {
+                    app.view = View::Player;
+                }
             } else {
-                View::Discover
-            };
+                app.goto(View::Discover);
+            }
         }
         KeyCode::Char('N') => {
             app.playlist_prompt = Some(crate::app::PlaylistPrompt::Name(
@@ -1506,36 +1512,16 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Char('o') => {
-            if app.view != View::Settings {
-                app.view_before_settings = Some(app.view);
-            }
-            app.view = View::Settings;
+            app.goto(View::Settings);
         }
         KeyCode::Char('q') if key.modifiers.is_empty() => {
-            // M1: only the home screen owns quit. Everywhere else a
-            // plain q is "back" — the footers promise it, so the keys
-            // must keep that promise.
-            if app.view == View::Splash {
-                app.should_quit = true;
-            } else if app.view == View::NowPlayingViz {
-                // The showcase visualizer returns to the player it
-                // grew out of — w and Esc mean the same trip back.
-                app.view = View::Player;
-            } else {
-                app.view = View::Splash;
-            }
+            // q is "back", one screen at a time; only the root quits.
+            app.back_or_quit();
         }
-        KeyCode::Esc
-            if app.view == View::NowPlayingViz =>
-        {
-            // The footer owns navigation and says "Esc back": leave the
-            // full-screen pages for the splash, their home base — and
-            // the showcase player returns to the player view.
-            app.view = if app.view == View::NowPlayingViz {
-                View::Player
-            } else {
-                View::Splash
-            };
+        KeyCode::Esc => {
+            // Overlays closed earlier in this handler; now Esc walks the
+            // same stack q does.
+            app.back_or_quit();
         }
         KeyCode::Char('?') => app.show_help = true,
         KeyCode::Char(' ') => crate::audio::toggle(app).await,
@@ -1708,7 +1694,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     app.lyrics_shared.write().remove(&track.id);
                     app.lyrics_pending.remove(&track.id);
                     app.tab = Tab::Lyrics;
-                    app.view = View::Player;
+                    app.goto(View::Player);
                     crate::ui::player::spawn_lyrics_fetch(
                         app,
                         &track.title,
@@ -1763,9 +1749,11 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         // back out of it — one showcase key, no modifier, no clash.
         KeyCode::Char('w') => {
             if app.view == View::NowPlayingViz {
-                app.view = View::Player;
+                if !app.go_back() {
+                    app.view = View::Player;
+                }
             } else {
-                app.view = View::NowPlayingViz;
+                app.goto(View::NowPlayingViz);
             }
         }
         KeyCode::Char('m') if key.modifiers.is_empty() => app.pill_mode = !app.pill_mode,
@@ -2027,16 +2015,16 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Enter => {
             if app.view == View::Splash {
-                app.view = match app.pill_index {
-                    1 => {
-                        // Search lives in the player's first tab: land
-                        // there with the box focused.
-                        app.focused_list = FocusList::Live;
-                        View::Player
-                    }
+                let pill = app.pill_index;
+                if pill == 1 {
+                    // Search lives in the player's first tab: land
+                    // there with the box focused.
+                    app.focused_list = FocusList::Live;
+                }
+                app.goto(match pill {
                     2 => View::Settings,
                     _ => View::Player,
-                };
+                });
             } else if app.selected_sidebar == crate::app::SidebarSection::TopArtists
                 && app.view == View::Player
             {
@@ -2045,7 +2033,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                         app.detail_focus = Some(t.artist.clone());
                         app.detail_tracks.clear();
                         app.detail_sel = 0;
-                        app.view = View::ArtistDetail;
+                        app.goto(View::ArtistDetail);
                     }
                     Some(_) => {
                         app.toast = Some((
@@ -2066,7 +2054,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 match track {
                     Some(t) => {
                         crate::audio::play(app, t).await;
-                        app.view = View::Player;
+                        app.goto(View::Player);
                     }
                     None => {
                         app.toast = Some((
@@ -2096,7 +2084,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     app.detail_focus = Some(album);
                     app.detail_tracks.clear();
                     app.detail_sel = 0;
-                    app.view = View::AlbumDetail;
+                    app.goto(View::AlbumDetail);
                 } else {
                     app.toast = Some((
                         "That track has no album name yet".into(),
@@ -2190,14 +2178,14 @@ async fn run_action(app: &mut App, action: &str) {
         }
         "Volume up" => adjust_volume(app, 0.1).await,
         "Volume down" => adjust_volume(app, -0.1).await,
-        "Open player" => app.view = View::Player,
-        "Open visualizers" => app.view = View::NowPlayingViz,
+        "Open player" => app.goto(View::Player),
+        "Open visualizers" => app.goto(View::NowPlayingViz),
         "Open streaming" => {
-            app.view = View::Player;
+            app.goto(View::Player);
             app.focused_list = FocusList::Live;
         }
-        "Open settings" => app.view = View::Settings,
-        "Open discover" => app.view = View::Discover,
+        "Open settings" => app.goto(View::Settings),
+        "Open discover" => app.goto(View::Discover),
         "Toggle spectrum strip" => app.show_visualizer = !app.show_visualizer,
         "Cycle visualizer" => app.visualizer = app.visualizer.next(),
         "Mini pill mode" => app.pill_mode = true,
@@ -2213,15 +2201,15 @@ async fn run_action(app: &mut App, action: &str) {
         }
         "Rescan library" => rescan_library(app),
         "Queue panel" => {
-            app.view = View::Player;
+            app.goto(View::Player);
             app.tab = Tab::Queue;
         }
         "Lyrics view" => {
-            app.view = View::Player;
+            app.goto(View::Player);
             app.tab = Tab::Lyrics;
         }
         "Now playing" => {
-            app.view = View::Player;
+            app.goto(View::Player);
             app.tab = Tab::NowPlaying;
         }
         "Crossfade: off" | "Crossfade: 2s" | "Crossfade: 4s" | "Crossfade: 8s" => {
@@ -2314,7 +2302,7 @@ async fn run_action(app: &mut App, action: &str) {
                 app.lyrics_shared.write().remove(&t.id);
                 app.lyrics_pending.remove(&t.id);
                 player::spawn_lyrics_fetch(app, &t.title, &t.artist, &t.id);
-                app.view = View::Player;
+                app.goto(View::Player);
                 app.tab = Tab::Lyrics;
                 app.toast = Some(("Looking for lyrics again".into(), std::time::Instant::now()));
             }
@@ -2326,7 +2314,10 @@ async fn run_action(app: &mut App, action: &str) {
             ));
         }
         "Help" => app.show_help = true,
-        "Back to home" => app.view = View::Splash,
+        "Back to home" => {
+            app.view_stack.clear();
+            app.view = View::Splash;
+        }
         "Quit" => app.should_quit = true,
         _ => {}
     }
@@ -2551,11 +2542,11 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
         .unwrap_or(Row::Volume);
     match key.code {
         KeyCode::Esc => {
-            if let Some(previous) = app.view_before_settings.take() {
-                app.view = previous;
+            if !app.go_back() {
+                app.view = View::Splash;
             }
         }
-        KeyCode::Char('q') => app.view = View::Splash,
+        KeyCode::Char('q') => app.back_or_quit(),
         KeyCode::Up => app.settings_sel = app.settings_sel.saturating_sub(1),
         KeyCode::Down => {
             if app.settings_sel + 1 < crate::ui::settings_ui::ROWS.len() {

@@ -28,6 +28,7 @@ fn viz_app() -> ting::app::App {
     let app = App {
         should_quit: false,
         view_before_settings: None,
+        view_stack: Vec::new(),
         view: View::Splash,
         tab: Tab::NowPlaying,
         settings,

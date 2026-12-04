@@ -23,6 +23,7 @@ fn test_app_with_cmd() -> (
     let app = App {
         should_quit: false,
         view_before_settings: None,
+        view_stack: Vec::new(),
         view: View::Player,
         tab: Tab::NowPlaying,
         settings,
@@ -893,6 +894,73 @@ async fn live_enter_plays_local_rows_and_fetches_links() {
         app.toast.as_ref().is_some_and(|(m, _)| m.contains("fetching that link")),
         "a link paste announces the fetch"
     );
+}
+
+#[tokio::test]
+async fn esc_and_q_walk_the_screen_stack_back() {
+    // Item 4: every screen remembers where it came from. Esc and q
+    // step back one screen at a time; only the root quits.
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    // Player -> Discover -> Stats: Esc returns to Discover, Esc again to
+    // the Player, then to Splash; only a further Esc quits.
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('D'))));
+    assert_eq!(app.view, ting::app::View::Discover);
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('S'))));
+    assert_eq!(app.view, ting::app::View::Stats);
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert_eq!(app.view, ting::app::View::Discover, "Esc walks back one step");
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
+    assert_eq!(app.view, ting::app::View::Player, "q walks back too");
+    assert!(!app.should_quit);
+
+    // The showcase screen comes back to the player it grew out of.
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('w'))));
+    assert_eq!(app.view, ting::app::View::NowPlayingViz);
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert_eq!(app.view, ting::app::View::Player);
+
+    // Settings returns to wherever it was opened from, not always splash.
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('D'))));
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('o'))));
+    assert_eq!(app.view, ting::app::View::Settings);
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert_eq!(app.view, ting::app::View::Discover, "settings pops to Discover");
+
+    // Root behaviour: Esc at the splash (nothing open) quits.
+    let mut app = test_app();
+    app.view = ting::app::View::Splash;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert!(app.should_quit, "Esc at the root quits");
+
+    // An open overlay closes first — no accidental quit or back-step.
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.show_fetch_prompt = true;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert!(!app.should_quit);
+    assert!(!app.show_fetch_prompt, "the prompt closes first");
+    assert_eq!(app.view, ting::app::View::Player, "no back-step while closing");
+
+    // Help closes on q without quitting or navigating.
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.show_help = true;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
+    assert!(!app.should_quit);
+    assert!(!app.show_help, "help closes on q");
+    assert_eq!(app.view, ting::app::View::Player);
 }
 
 #[tokio::test]
@@ -2823,9 +2891,13 @@ async fn missing_folder_from_settings_is_named_on_splash() {
 }
 
 #[tokio::test]
-async fn esc_keeps_the_player_root_visible_while_music_plays() {
+async fn esc_keeps_the_music_playing_while_it_walks_back() {
+    // Item 4: Esc is the back key everywhere — from the player it
+    // returns to the splash that opened it, and the music never stops
+    // for navigation.
     let mut app = test_app();
     app.view = ting::app::View::Player;
+    let playing = app.audio_status.borrow().now_playing.clone();
     futures::executor::block_on(ting::ui::on_key(
         &mut app,
         crossterm::event::KeyEvent::new(
@@ -2835,8 +2907,14 @@ async fn esc_keeps_the_player_root_visible_while_music_plays() {
     ));
     assert_eq!(
         app.view,
-        ting::app::View::Player,
-        "Esc never hides the player"
+        ting::app::View::Splash,
+        "Esc walks back to the screen that opened the player"
+    );
+    assert!(!app.should_quit, "one Esc never quits");
+    assert_eq!(
+        app.audio_status.borrow().now_playing.as_ref().map(|t| t.id.clone()),
+        playing.as_ref().map(|t| t.id.clone()),
+        "the music keeps playing"
     );
 }
 

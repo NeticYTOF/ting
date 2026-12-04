@@ -74,6 +74,41 @@ pub enum LiveSelection {
 }
 
 impl App {
+    /// Navigate forward, remembering the screen we came from.
+    pub fn goto(&mut self, view: View) {
+        if view != self.view {
+            self.view_stack.push(self.view);
+            self.view = view;
+        }
+    }
+
+    /// Step back one screen; false when there is nothing behind us.
+    pub fn go_back(&mut self) -> bool {
+        while let Some(prev) = self.view_stack.pop() {
+            if prev != self.view {
+                self.view = prev;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Esc/q: walk back the stack; only the root screen quits. With an
+    /// empty stack (a view opened without a recorded parent), the
+    /// showcase returns to the player and anything else to the splash.
+    pub fn back_or_quit(&mut self) {
+        if self.go_back() {
+            return;
+        }
+        match self.view {
+            View::Splash => self.should_quit = true,
+            View::NowPlayingViz => self.view = View::Player,
+            _ => self.view = View::Splash,
+        }
+    }
+}
+
+impl App {
     /// How many rows the live list shows right now.
     pub fn live_count(&self) -> usize {
         let source: &[crate::search::Song] = if self.live.query.trim().is_empty() {
@@ -118,6 +153,8 @@ impl App {
 pub struct App {
     pub should_quit: bool,
     pub view_before_settings: Option<View>,
+    /// The screens we came from, newest last: Esc/q walk back down.
+    pub view_stack: Vec<View>,
     pub view: View,
     pub tab: Tab,
     pub settings: Settings,
@@ -359,6 +396,7 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
         App {
             should_quit: false,
             view_before_settings: None,
+            view_stack: Vec::new(),
             view: View::Splash,
             tab: Tab::NowPlaying,
             settings: settings.clone(),
