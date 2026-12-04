@@ -41,7 +41,6 @@ pub fn footer_hint(app: &App) -> &'static str {
             View::Settings => "↑↓ move · ←→ change · ? help · Esc back",
             View::Discover => "ENTER play · ? help · Esc back",
             View::Stats => "S switch view · ? help · Esc back",
-            View::Visualizers => "V style · c family · ? help · Esc back",
             View::NowPlayingViz => "V style · c family · SPACE pause · ? help · Esc back",
             View::Splash => "←→ choose · ENTER open · ? help · q quit",
             View::AlbumDetail | View::ArtistDetail => "↑↓ choose · ENTER play · a queue · Esc back",
@@ -283,7 +282,6 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     match app.view {
         View::Splash => splash::draw(f, app),
         View::Player => player::draw(f, app),
-        View::Visualizers => splash::draw_visualizers(f, app),
         View::NowPlayingViz => viznow::draw(f, app),
         View::Settings => settings_ui::draw(f, app),
         View::ArtistDetail => detail::draw(f, app),
@@ -545,7 +543,6 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
         // (air, seek bar, air): lift past all of it so the toast never sits
         // on the seek bar or the visualizer.
         View::Player => 6 + crate::ui::player::player_art_heights(frame.height).1,
-        View::Visualizers => 3,
         // The showcase visualizer's mirrored style paints its lowest
         // rows right up to the chrome: one extra row of air keeps the
         // toast box clear of them (pass 41, fix 3).
@@ -557,30 +554,6 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
     };
     let x = frame.x + (frame.width.saturating_sub(w)) / 2;
     let above_chrome = Rect::new(x, frame.bottom().saturating_sub(h + lift), w, h);
-    // Visualizers (Q7): on a small frame the band stack owns the bottom
-    // — the lift lands the toast straight on the seek row. When there
-    // isn't a free strip under the hint, park the toast in the frame's
-    // top air instead, where it covers nothing.
-    if app.view == View::Visualizers {
-        // Mirror the screen's band math to find its hint row: when the
-        // air under the hint can host the toast, float there (the big
-        // screens' read); otherwise park in the top air over the pill
-        // gap — covering nothing either way (Q7).
-        let body_h = frame.height.saturating_sub(4);
-        let free = body_h.saturating_sub(6);
-        let mut bands = free.saturating_sub(free / 4).max(8);
-        if (body_h.saturating_sub(bands + 6)) % 2 != 0 {
-            bands += 1;
-        }
-        let bands = bands.min(20);
-        let gap = body_h.saturating_sub(bands + 6);
-        let hint_row = 4 + gap / 2 + 1 + 1 + bands + 3;
-        let free_below = frame.height.saturating_sub(hint_row + 1);
-        if free_below >= h {
-            return Rect::new(x, hint_row + 1, w, h);
-        }
-        return Rect::new(x, frame.y + 3, w, h);
-    }
     // The showcase visualizer (pass 43, fix 1): its visuals paint the
     // whole width down to the bottom chrome, so the toast parks in the
     // frame's top air — over the pill gap, covering nothing, never
@@ -850,17 +823,6 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                 ],
             };
             lines.extend(rows.iter().map(|(k, w)| hint(k, w)));
-        }
-        View::Visualizers => {
-            lines.push(section(" visualizers "));
-            lines.extend(
-                [
-                    ("c", "spectrum / waveform / oscilloscope"),
-                    ("v", "show or hide the strip"),
-                ]
-                .iter()
-                .map(|(k, w)| hint(k, w)),
-            );
         }
         View::ArtistDetail | View::AlbumDetail => {
             lines.push(section(" detail "));
@@ -1555,10 +1517,6 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             // must keep that promise.
             if app.view == View::Splash {
                 app.should_quit = true;
-            } else if app.view == View::Visualizers {
-                // Back from the full-screen pages is the splash nav,
-                // their home base.
-                app.view = View::Splash;
             } else if app.view == View::NowPlayingViz {
                 // The showcase visualizer returns to the player it
                 // grew out of — w and Esc mean the same trip back.
@@ -1568,7 +1526,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Esc
-            if app.view == View::Visualizers || app.view == View::NowPlayingViz =>
+            if app.view == View::NowPlayingViz =>
         {
             // The footer owns navigation and says "Esc back": leave the
             // full-screen pages for the splash, their home base — and
@@ -1789,12 +1747,17 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             ));
         }
         KeyCode::Char('v') => {
-            if app.view == View::Visualizers {
-                app.view = View::Player;
-            } else {
-                app.view = View::Visualizers;
-                app.pill_index = 1;
-            }
+            // The full-screen tab is gone: v toggles the strip, and w
+            // still opens the full-screen showcase from the player.
+            app.show_visualizer = !app.show_visualizer;
+            app.toast = Some((
+                if app.show_visualizer {
+                    "spectrum strip on".to_string()
+                } else {
+                    "spectrum strip off".to_string()
+                },
+                std::time::Instant::now(),
+            ));
         }
         // w opens the full-screen Now Playing visualizer and toggles
         // back out of it — one showcase key, no modifier, no clash.
@@ -2044,20 +2007,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.pill_index = app.pill_index.saturating_sub(1);
         }
         KeyCode::Right if app.view == View::Splash => {
-            app.pill_index = (app.pill_index + 1).min(3);
-        }
-        KeyCode::Right | KeyCode::Left
-            if matches!(app.view, View::Visualizers) =>
-        {
-            crate::audio::seek_relative(
-                app,
-                if key.code == KeyCode::Right {
-                    5.0
-                } else {
-                    -5.0
-                },
-            )
-            .await;
+            app.pill_index = (app.pill_index + 1).min(2);
         }
         KeyCode::Up if app.tab == Tab::Queue && app.view == View::Player => {
             app.queue_sel = app.queue_sel.saturating_sub(1);
@@ -2078,14 +2028,13 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Enter => {
             if app.view == View::Splash {
                 app.view = match app.pill_index {
-                    1 => View::Visualizers,
-                    2 => {
-                        // The downloader lives in the player's first tab
-                        // now: land there with the box focused.
+                    1 => {
+                        // Search lives in the player's first tab: land
+                        // there with the box focused.
                         app.focused_list = FocusList::Live;
                         View::Player
                     }
-                    3 => View::Settings,
+                    2 => View::Settings,
                     _ => View::Player,
                 };
             } else if app.selected_sidebar == crate::app::SidebarSection::TopArtists
@@ -2242,7 +2191,7 @@ async fn run_action(app: &mut App, action: &str) {
         "Volume up" => adjust_volume(app, 0.1).await,
         "Volume down" => adjust_volume(app, -0.1).await,
         "Open player" => app.view = View::Player,
-        "Open visualizers" => app.view = View::Visualizers,
+        "Open visualizers" => app.view = View::NowPlayingViz,
         "Open streaming" => {
             app.view = View::Player;
             app.focused_list = FocusList::Live;

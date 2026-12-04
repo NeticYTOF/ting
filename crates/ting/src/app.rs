@@ -9,7 +9,6 @@ use ting_core::{Library, Settings, Track};
 pub enum View {
     Splash,
     Player,
-    Visualizers,
     NowPlayingViz,
     Settings,
     AlbumDetail,

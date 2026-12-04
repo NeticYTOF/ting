@@ -174,7 +174,6 @@ async fn every_view_has_an_identity_and_no_overflow_playing() {
         for view in [
             ting::app::View::Splash,
             ting::app::View::Player,
-            ting::app::View::Visualizers,
             ting::app::View::Settings,
             ting::app::View::Stats,
             ting::app::View::ArtistDetail,
@@ -205,7 +204,6 @@ async fn every_view_fits_with_an_empty_library() {
         for view in [
             ting::app::View::Splash,
             ting::app::View::Player,
-            ting::app::View::Visualizers,
             ting::app::View::Settings,
             ting::app::View::Stats,
         ] {

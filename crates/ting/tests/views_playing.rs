@@ -568,15 +568,15 @@ async fn q_and_esc_back_never_quit_off_the_splash() {
         kind: KeyEventKind::Press,
         state: crossterm::event::KeyEventState::NONE,
     };
-    for view in [ting::app::View::Visualizers] {
+    for view in [ting::app::View::NowPlayingViz] {
         let mut app = test_app();
         app.view = view;
         futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
         assert!(!app.should_quit, "{view:?}: plain q must go back, not quit",);
         assert_eq!(
             app.view,
-            ting::app::View::Splash,
-            "{view:?}: q backs to splash"
+            ting::app::View::Player,
+            "{view:?}: q backs to the player it grew out of"
         );
 
         let mut app = test_app();
@@ -584,7 +584,7 @@ async fn q_and_esc_back_never_quit_off_the_splash() {
         futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
         assert_eq!(
             app.view,
-            ting::app::View::Splash,
+            ting::app::View::Player,
             "{view:?}: Esc must honour the footer's back promise",
         );
     }
@@ -1099,7 +1099,6 @@ async fn back_is_promised_with_one_wording_everywhere() {
         ting::app::View::Settings,
         ting::app::View::Discover,
         ting::app::View::Stats,
-        ting::app::View::Visualizers,
     ];
     for view in views {
         let mut app = test_app();
@@ -1398,32 +1397,6 @@ async fn palette_can_open_discover_and_set_sleep() {
         "sleep action armed; matches={:?}",
         ting::ui::overlays::action_matches(&app.palette_query, usize::MAX)
     );
-}
-
-#[tokio::test]
-async fn visualizers_block_sits_dead_centre() {
-    // The SPECTRUM block — rule, bands, seek bar, hint — has as many
-    // free rows above it as below it at every reference size, so the
-    // screen reads balanced instead of top-packed over a dead band.
-    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
-        let mut app = test_app();
-        app.view = ting::app::View::Visualizers;
-        let rows = vec_for(w, h, &mut app).await;
-        let rule = rows
-            .iter()
-            .position(|r| r.contains("SPECTRUM"))
-            .expect("spectrum rule");
-        let hint = rows
-            .iter()
-            .rposition(|r| r.contains("V style") || r.contains("help"))
-            .expect("hint row");
-        let above = rule - 4; // body starts under the pill row
-        let below = h as usize - 1 - hint;
-        assert_eq!(
-            above, below,
-            "{w}x{h} viz block off-centre: above {above} below {below}"
-        );
-    }
 }
 
 #[tokio::test]
@@ -3872,109 +3845,6 @@ async fn info_block_stays_compact_at_every_size() {
             })
             .count();
         assert_eq!(old_block, 0, "{w}x{h}: the old metadata block is gone");
-    }
-}
-
-#[tokio::test]
-async fn visualizer_rule_meets_the_band_right_edge() {
-    // N1: the SPECTRUM rule and the band rows share one right edge —
-    // no column of empty air right of the rule while bands run on.
-    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
-        let mut app = test_app();
-        app.view = ting::app::View::Visualizers;
-        let rows = vec_for(w, h, &mut app).await;
-        let rule = rows
-            .iter()
-            .position(|r| r.contains("SPECTRUM"))
-            .expect("spectrum rule");
-        let band = rows
-            .iter()
-            .position(|r| r.contains("low"))
-            .expect("first band row");
-        let rule_end = rows[rule].trim_end().chars().count();
-        let band_end = rows[band].trim_end().chars().count();
-        assert!(
-            rule_end + 1 >= band_end,
-            "{w}x{h} rule stops short of the band: {rule_end} vs {band_end}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn visualizers_style_toast_covers_nothing_at_100x30() {
-    // Q7: on a small visualizer frame the band stack owns the bottom,
-    // so the style toast parks in the top air — never on the seek row.
-    let frame = ratatui::layout::Rect::new(0, 0, 100, 30);
-    let mut app = test_app();
-    app.view = ting::app::View::Visualizers;
-    let rect = ting::ui::toast_rect(frame, &app, 1, "Visuals: bars".len());
-    let rows = vec_for(100, 30, &mut app).await;
-    let seek = rows
-        .iter()
-        .position(|r| r.contains("0:45"))
-        .expect("seek row");
-    assert!(
-        !(rect.y..rect.bottom()).contains(&(seek as u16)),
-        "toast at {rect:?} covers the seek row {seek}"
-    );
-    // The top park sits under the pills, over deliberate air only.
-    assert_eq!(rect.y, 3, "toast parks lower than the top air");
-
-    // At 140x40 it still floats below the hint line over the bottom air.
-    let frame = ratatui::layout::Rect::new(0, 0, 140, 40);
-    let rect = ting::ui::toast_rect(frame, &app, 1, "Visuals: bars".len());
-    assert!(rect.y >= 35, "140x40 toast floats too high: {rect:?}");
-}
-
-#[tokio::test]
-async fn visualizer_bands_label_once_and_fill_their_gutter() {
-    // Q6: each group names itself once, on its first row; every other
-    // band row carries a continuation dot so no gutter reads blank.
-    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
-        let mut app = test_app();
-        app.view = ting::app::View::Visualizers;
-        let rows = vec_for(w, h, &mut app).await;
-        for name in ["low", "mid", "high"] {
-            let count = rows
-                .iter()
-                .filter(|r| r.trim_start().starts_with(name))
-                .count();
-            assert_eq!(
-                count, 1,
-                "{w}x{h} {name} labels {count} times — once per group"
-            );
-        }
-        // Every band row's gutter carries ink: a name or a dot.
-        let band_rows: Vec<&String> = rows
-            .iter()
-            .filter(|r| {
-                let t = r.trim_start();
-                t.starts_with("low")
-                    || t.starts_with("mid")
-                    || t.starts_with("high")
-                    || t.starts_with('·')
-            })
-            .collect();
-        assert!(
-            band_rows.len() >= 8,
-            "{w}x{h} too few band rows carry ink: {band_rows:?}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn visualizer_bands_say_where_they_sit() {
-    // N3: the band rows no longer carry bare numbers — the lowest
-    // strips say "low", the middle "mid", the highest "high", so the
-    // chart explains itself.
-    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
-        let mut app = test_app();
-        app.view = ting::app::View::Visualizers;
-        let rows = vec_for(w, h, &mut app).await;
-        let joined = rows.join("\n");
-        assert!(joined.contains("low"), "{w}x{h} no low bands");
-        assert!(joined.contains("mid"), "{w}x{h} no mid bands");
-        assert!(joined.contains("high"), "{w}x{h} no high bands");
     }
 }
 
