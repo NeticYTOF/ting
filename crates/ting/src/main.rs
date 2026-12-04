@@ -116,6 +116,9 @@ fn main() {
             let _ = f.flush();
         }
     }
+    // Room to breathe on first open: at least 160×50 (never shrinks).
+    ting::launch::grow_terminal();
+
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

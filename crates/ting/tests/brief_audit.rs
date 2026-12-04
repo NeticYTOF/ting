@@ -167,7 +167,7 @@ fn rows_at(w: u16, h: u16, app: &mut ting::app::App) -> Vec<String> {
         .collect()
 }
 
-const SIZES: [(u16, u16); 4] = [(80, 24), (120, 30), (140, 40), (200, 50)];
+const SIZES: [(u16, u16); 5] = [(80, 24), (120, 30), (140, 40), (160, 50), (200, 50)];
 
 #[tokio::test]
 async fn every_view_has_an_identity_and_no_overflow_playing() {

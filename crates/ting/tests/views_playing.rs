@@ -1601,7 +1601,7 @@ async fn tour_box_keeps_the_wordmark_untouched() {
 
 #[tokio::test]
 async fn splash_and_tour_fit_three_reference_sizes() {
-    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
+    for (w, h) in [(100u16, 30u16), (140, 40), (160, 50), (180, 50)] {
         for tour in [false, true] {
             let mut app = test_app();
             app.view = ting::app::View::Splash;

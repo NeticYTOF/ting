@@ -4,6 +4,7 @@ pub mod audio;
 pub mod engine;
 pub mod fetch;
 pub mod fuzzy;
+pub mod launch;
 pub mod library;
 pub mod lyrics_net;
 pub mod media_keys;
