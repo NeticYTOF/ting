@@ -39,98 +39,89 @@ pub fn wordmark_gradient() -> [Color; 2] {
 /// One pixel of coverage over a colour: 0 = background, 255 = full ink.
 type Pixel = (u8, u8, u8, u8);
 
-fn over(bg: Rgb, px: Pixel) -> Color {
-    let a = px.3 as f32 / 255.0;
-    let r = (px.0 as f32 * a + bg.0 as f32 * (1.0 - a)).round() as u8;
-    let g = (px.1 as f32 * a + bg.1 as f32 * (1.0 - a)).round() as u8;
-    let b = (px.2 as f32 * a + bg.2 as f32 * (1.0 - a)).round() as u8;
-    Color::Rgb(r, g, b)
+
+fn blank_grid(w: usize, h: usize) -> Vec<Vec<Pixel>> {
+    vec![vec![(0, 0, 0, 0); w]; h]
 }
 
-/// Turn a pixel grid into half-block lines: each cell shows two vertical
-/// pixels (▀ with independent fg/bg), empty cells stay background.
-fn to_lines(px: &[Vec<Pixel>]) -> Vec<Line<'static>> {
-    let bg = theme_bg();
-    let bg_color = Color::Rgb(bg.0, bg.1, bg.2);
-    let mut out = Vec::with_capacity(px.len().div_ceil(2));
-    let mut row = 0;
-    while row < px.len() {
-        let top_row = &px[row];
-        let bottom_row = px.get(row + 1);
-        let mut spans = Vec::with_capacity(top_row.len());
-        for (x, top) in top_row.iter().enumerate() {
-            let bottom = bottom_row
-                .and_then(|r| r.get(x))
-                .copied()
-                .unwrap_or((0, 0, 0, 0));
-            let top_ink = top.3 > 0;
-            let bottom_ink = bottom.3 > 0;
-            if !top_ink && !bottom_ink {
-                spans.push(Span::styled(" ", Style::new().bg(bg_color)));
-            } else {
-                spans.push(Span::styled(
-                    "▀",
-                    Style::new().fg(over(bg, *top)).bg(over(bg, bottom)),
-                ));
-            }
-        }
-        out.push(Line::from(spans));
-        row += 2;
-    }
-    out
-}
-
-/// Composite the pixel grid down to opaque RGB over the theme bg.
+/// Composite a coverage grid over the background into a packed RGB
+/// raster: the one source the glyph, kitty and sixel outputs all read.
 fn grid_to_rgb(grid: &[Vec<Pixel>]) -> Vec<u8> {
     let bg = theme_bg();
-    let mut out = Vec::with_capacity(grid.len() * grid.first().map_or(0, |r| r.len()) * 3);
+    let h = grid.len();
+    let w = grid.first().map(|r| r.len()).unwrap_or(0);
+    let mut out = Vec::with_capacity(w * h * 3);
     for row in grid {
-        for px in row {
-            let a = px.3 as f32 / 255.0;
-            out.push((px.0 as f32 * a + bg.0 as f32 * (1.0 - a)).round() as u8);
-            out.push((px.1 as f32 * a + bg.1 as f32 * (1.0 - a)).round() as u8);
-            out.push((px.2 as f32 * a + bg.2 as f32 * (1.0 - a)).round() as u8);
+        for &(r, g, b, a) in row {
+            let t = a as f32 / 255.0;
+            out.push((r as f32 * t + bg.0 as f32 * (1.0 - t)).round() as u8);
+            out.push((g as f32 * t + bg.1 as f32 * (1.0 - t)).round() as u8);
+            out.push((b as f32 * t + bg.2 as f32 * (1.0 - t)).round() as u8);
         }
     }
     out
 }
 
-/// Half-block lines from the RGB raster: each cell keeps two vertical
-/// pixels (▀ foreground = top, background = bottom).
+/// Quadrant-block lines: each cell carries a 2×2 pixel patch — four
+/// times the resolution of a half-block cell — as a single foreground
+/// colour over the background. The vector source is supersampled, so
+/// the shapes keep true anti-aliased edges: nothing hand-pixelated.
 fn rgb_to_lines(rgb: &[u8], px_w: usize, px_h: usize) -> Vec<Line<'static>> {
-    if rgb.len() < px_w * px_h * 3 {
+    if px_w < 2 || px_h < 2 || rgb.len() < px_w * px_h * 3 {
         return Vec::new();
     }
     let bg = theme_bg();
     let bg_color = Color::Rgb(bg.0, bg.1, bg.2);
-    let px = |x: usize, y: usize| -> Color {
+    let px = |x: usize, y: usize| -> (u8, u8, u8) {
         let k = (y * px_w + x) * 3;
-        Color::Rgb(rgb[k], rgb[k + 1], rgb[k + 2])
+        (rgb[k], rgb[k + 1], rgb[k + 2])
     };
-    let mut out = Vec::with_capacity(px_h.div_ceil(2));
-    let mut row = 0;
-    while row < px_h {
-        let mut spans = Vec::with_capacity(px_w);
-        for x in 0..px_w {
-            let top = px(x, row);
-            let bottom = if row + 1 < px_h {
-                px(x, row + 1)
+    let is_ink = |c: (u8, u8, u8)| -> bool {
+        let d = (c.0 as i32 - bg.0 as i32).abs()
+            + (c.1 as i32 - bg.1 as i32).abs()
+            + (c.2 as i32 - bg.2 as i32).abs();
+        d > 18
+    };
+    const GLYPHS: [char; 16] = [
+        ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+    ];
+    let cells_w = px_w / 2;
+    let cells_h = px_h / 2;
+    let mut out = Vec::with_capacity(cells_h);
+    for cy in 0..cells_h {
+        let mut spans = Vec::with_capacity(cells_w);
+        for cx in 0..cells_w {
+            let q = [
+                px(cx * 2, cy * 2),
+                px(cx * 2 + 1, cy * 2),
+                px(cx * 2, cy * 2 + 1),
+                px(cx * 2 + 1, cy * 2 + 1),
+            ];
+            let mut mask = 0usize;
+            let mut sum = (0u32, 0u32, 0u32);
+            let mut n = 0u32;
+            for (i, c) in q.iter().enumerate() {
+                if is_ink(*c) {
+                    mask |= 1 << i;
+                    sum.0 += c.0 as u32;
+                    sum.1 += c.1 as u32;
+                    sum.2 += c.2 as u32;
+                    n += 1;
+                }
+            }
+            if n == 0 {
+                spans.push(Span::styled(" ", Style::new().bg(bg_color)));
             } else {
-                bg_color
-            };
-            spans.push(Span::styled(
-                "▀",
-                Style::new().fg(top).bg(bottom),
-            ));
+                let fg = Color::Rgb((sum.0 / n) as u8, (sum.1 / n) as u8, (sum.2 / n) as u8);
+                spans.push(Span::styled(
+                    GLYPHS[mask].to_string(),
+                    Style::new().fg(fg).bg(bg_color),
+                ));
+            }
         }
         out.push(Line::from(spans));
-        row += 2;
     }
     out
-}
-
-fn blank_grid(w: usize, h: usize) -> Vec<Vec<Pixel>> {
-    vec![vec![(0, 0, 0, 0); w]; h]
 }
 
 // ---- the wordmark ---------------------------------------------------------
@@ -221,7 +212,6 @@ pub fn wordmark_rgb(px_w: usize, px_h: usize) -> Vec<u8> {
     // The vertical box runs from the ascender top down to the descender
     // bottom: baseline sits ASC_DESC_DESC px above the canvas bottom.
     let oy = (px_h as f32 - used_h) * 0.5;
-    const DESC: f32 = 0.36;
     const ASC: f32 = 1.40;
     let mut grid = blank_grid(px_w, px_h);
     const SS: usize = 4;
@@ -364,14 +354,24 @@ mod tests {
 
     #[test]
     fn disc_is_a_ring_with_a_punched_centre() {
-        let lines = disc_lines(40, 20);
-        assert!(inked_rows(&lines) >= 8, "the disc covers most rows");
-        // The centre cell is the punched hole: both halves sit on the
-        // background colour.
-        let bg = bg_color();
+        let lines = disc_lines(44, 44);
+        assert!(inked_rows(&lines) >= 16, "the disc covers most rows");
+        // The centre cell is the punched hole: its glyph is blank.
         let mid = &lines[lines.len() / 2];
         let cell = &mid.spans[mid.spans.len() / 2];
-        assert_eq!(cell.style.fg, Some(bg), "top pixel of the hole");
-        assert_eq!(cell.style.bg, Some(bg), "bottom pixel of the hole");
+        assert!(
+            cell.content.trim().is_empty(),
+            "centre cell is the hole, got {:?}",
+            cell.content
+        );
+    }
+
+    #[test]
+    fn quadrant_cells_carry_four_times_the_pixels() {
+        // 44×20 pixels → 22×10 cells: the fallback is a true 2×2-per-cell
+        // grid, not one chunky block.
+        let lines = wordmark_lines(44, 20);
+        assert_eq!(lines.len(), 10);
+        assert_eq!(lines[0].spans.len(), 22);
     }
 }

@@ -512,12 +512,12 @@ async fn splash_wordmark_is_legible_without_disc_overlap() {
         // carries dense ink rows, never block-letter ASCII, and the old
         // shaded disc glyphs are gone from every row.
         let want = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
-        let ink_rows = rows.iter().filter(|r| r.contains('▀')).count();
+        let ink_rows = rows.iter().filter(|r| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c))).count();
         assert!(
             ink_rows >= want,
             "{w}x{h}: only {ink_rows} pixel rows, want at least {want}"
         );
-        for row in rows.iter().filter(|r| r.contains('▀')) {
+        for row in rows.iter().filter(|r| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c))) {
             for glyph in ['h', 'y', 's', '/', '+'] {
                 assert!(
                     !row.contains(glyph),

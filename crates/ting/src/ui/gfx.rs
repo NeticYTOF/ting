@@ -98,6 +98,220 @@ fn delete_escape(id: u32) -> String {
     format!("\x1b_Ga=d,d=I,i={id},q=2;\x1b\\")
 }
 
+/// Windows Terminal 1.22+ (and foot/wezterm-ish hosts) speak sixel.
+/// `WT_SESSION` identifies Windows Terminal; `TING_SIXEL=1` forces it and
+/// `TING_NO_GRAPHICS=1` disables every protocol.
+pub fn sixel_supported() -> bool {
+    static ONCE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        if std::env::var_os("TING_NO_GRAPHICS")
+            .map(|v| v != "0")
+            .unwrap_or(false)
+        {
+            return false;
+        }
+        if std::env::var_os("TING_SIXEL")
+            .map(|v| v != "0")
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        // kitty-protocol hosts get the sharper path instead.
+        if kitty_supported() {
+            return false;
+        }
+        if std::env::var_os("WT_SESSION").is_some() {
+            return true;
+        }
+        let term = std::env::var("TERM").unwrap_or_default().to_ascii_lowercase();
+        term.contains("sixel") || term == "foot" || term.starts_with("foot-")
+    });
+    *ONCE
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Proto {
+    Kitty,
+    Sixel,
+}
+
+fn active_proto() -> Option<Proto> {
+    static ONCE: std::sync::LazyLock<Option<Proto>> = std::sync::LazyLock::new(|| {
+        use std::io::IsTerminal;
+        // Never emit graphics into a pipe: tests and redirects keep the
+        // glyph fallback and their text frames.
+        if !std::io::stdout().is_terminal() {
+            return None;
+        }
+        if kitty_supported() {
+            Some(Proto::Kitty)
+        } else if sixel_supported() {
+            Some(Proto::Sixel)
+        } else {
+            None
+        }
+    });
+    *ONCE
+}
+
+/// True when either graphics protocol is live (the cell layer then keeps
+/// the artwork bands blank).
+pub fn graphics_active() -> bool {
+    active_proto().is_some()
+}
+
+/// Palette + per-pixel indices for sixel. Exact colours while they fit
+/// in 255 registers; beyond that a 6-level-per-channel cube keeps the
+/// gradients smooth.
+fn sixel_indices(rgb: &[u8]) -> (Vec<(u8, u8, u8)>, Vec<u8>) {
+    use std::collections::HashMap;
+    let px = rgb.len() / 3;
+    let mut map: HashMap<u32, u8> = HashMap::new();
+    let mut palette: Vec<(u8, u8, u8)> = Vec::new();
+    let quant = |c: u8| -> u8 { ((c as u16 * 5) / 255 * 255 / 5) as u8 };
+    let mut idx = Vec::with_capacity(px);
+    let mut exact = true;
+    for i in 0..px {
+        let (r, g, b) = (rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
+        if exact {
+            let key = ((r as u32) << 16) | ((g as u32) << 8) | b as u32;
+            if let Some(&k) = map.get(&key) {
+                idx.push(k);
+                continue;
+            }
+            if palette.len() < 255 {
+                let k = palette.len() as u8;
+                palette.push((r, g, b));
+                map.insert(key, k);
+                idx.push(k);
+                continue;
+            }
+            exact = false;
+        }
+        // Cube fallback (also used for the rest of the image).
+        let q = (quant(r), quant(g), quant(b));
+        let key = ((q.0 as u32) << 16) | ((q.1 as u32) << 8) | q.2 as u32;
+        let k = match map.get(&key) {
+            Some(&k) => k,
+            None => {
+                let k = (palette.len() % 256) as u8;
+                palette.push(q);
+                map.insert(key, k);
+                k
+            }
+        };
+        idx.push(k);
+    }
+    (palette, idx)
+}
+
+fn sixel_escape(w: usize, h: usize, rgb: &[u8]) -> String {
+    if w == 0 || h == 0 || rgb.len() < w * h * 3 {
+        return String::new();
+    }
+    let (palette, idx) = sixel_indices(rgb);
+    let mut out = String::with_capacity(w * h / 4 + 1024);
+    out.push_str("\x1bPq");
+    out.push_str(&format!("\"1;1;{w};{h}"));
+    for (i, (r, g, b)) in palette.iter().enumerate() {
+        let p = |c: u8| (c as u32 * 100 / 255) as u8;
+        out.push_str(&format!("#{i};2;{};{};{}", p(*r), p(*g), p(*b)));
+    }
+    let bands = h.div_ceil(6);
+    for band in 0..bands {
+        let y0 = band * 6;
+        let mut first_color = true;
+        for (pi, _color) in palette.iter().enumerate() {
+            // Any pixel of this colour in the band?
+            let mut any = false;
+            for x in 0..w {
+                for dy in 0..6 {
+                    let y = y0 + dy;
+                    if y < h && idx[y * w + x] as usize == pi {
+                        any = true;
+                        break;
+                    }
+                }
+                if any {
+                    break;
+                }
+            }
+            if !any {
+                continue;
+            }
+            if !first_color {
+                out.push('$');
+            }
+            first_color = false;
+            out.push_str(&format!("#{pi}"));
+            let mut run: Option<(char, usize)> = None;
+            for x in 0..w {
+                let mut bits = 0u8;
+                for dy in 0..6 {
+                    let y = y0 + dy;
+                    if y < h && idx[y * w + x] as usize == pi {
+                        bits |= 1 << dy;
+                    }
+                }
+                let ch = (0x3F + bits) as char;
+                match run {
+                    Some((c, n)) if c == ch => run = Some((c, n + 1)),
+                    Some((c, n)) => {
+                        push_run(&mut out, c, n);
+                        run = Some((ch, 1));
+                    }
+                    None => run = Some((ch, 1)),
+                }
+            }
+            if let Some((c, n)) = run {
+                push_run(&mut out, c, n);
+            }
+        }
+        if band + 1 < bands {
+            out.push('-');
+        }
+    }
+    out.push_str("\x1b\\");
+    out
+}
+
+fn push_run(out: &mut String, ch: char, n: usize) {
+    if n >= 4 {
+        out.push_str(&format!("!{n}{ch}"));
+    } else {
+        for _ in 0..n {
+            out.push(ch);
+        }
+    }
+}
+
+/// A solid block of one colour, used to scrub sixel pixels away when the
+/// splash closes (sixel has no delete-by-id).
+fn bg_sixel(w: usize, h: usize, bg: (u8, u8, u8)) -> String {
+    if w == 0 || h == 0 {
+        return String::new();
+    }
+    let mut out = String::new();
+    out.push_str("\x1bPq");
+    out.push_str(&format!("\"1;1;{w};{h}"));
+    let p = |c: u8| (c as u32 * 100 / 255) as u8;
+    out.push_str(&format!("#0;2;{};{};{}", p(bg.0), p(bg.1), p(bg.2)));
+    out.push_str("#0");
+    let fill = "~".repeat(w); // 0x7E = all six bits
+    for band in 0..h.div_ceil(6) {
+        if band > 0 {
+            out.push('-');
+        }
+        out.push_str(&if h - band * 6 >= 6 {
+            fill.clone()
+        } else {
+            let ch = (0x3F + ((1u16 << (h - band * 6)) - 1)) as u8 as char;
+            ch.to_string().repeat(w)
+        });
+    }
+    out.push_str("\x1b\\");
+    out
+}
+
 /// What the splash draw recorded for the graphics pass.
 #[derive(Default, Clone, Copy)]
 pub struct Placed {
@@ -106,8 +320,15 @@ pub struct Placed {
     pub size: (u16, u16),
 }
 
-static STATE: std::sync::LazyLock<parking_lot::Mutex<(bool, usize, usize)>> =
-    std::sync::LazyLock::new(|| parking_lot::Mutex::new((false, 0, 0)));
+static STATE: std::sync::LazyLock<parking_lot::Mutex<State>> =
+    std::sync::LazyLock::new(|| parking_lot::Mutex::new(State::default()));
+
+#[derive(Default)]
+struct State {
+    placed: bool,
+    disc: Rect,
+    logo: Rect,
+}
 
 /// After each frame: place the artwork once per size, and clear it when
 /// the splash is no longer on screen. Cheap enough to call every frame.
@@ -117,50 +338,88 @@ pub fn post_frame(
     theme_bg: (u8, u8, u8),
     out: &mut impl Write,
 ) -> std::io::Result<()> {
+    let proto = active_proto();
     let mut state = STATE.lock();
-    let wanted = visible && kitty_supported() && placed.disc.is_some() && placed.logo.is_some();
+    let wanted = visible && proto.is_some() && placed.disc.is_some() && placed.logo.is_some();
     if !wanted {
-        if state.0 {
-            write!(out, "{}{}", delete_escape(DISC_ID), delete_escape(LOGO_ID))?;
+        if state.placed {
+            match proto {
+                Some(Proto::Kitty) => {
+                    write!(out, "{}{}", delete_escape(DISC_ID), delete_escape(LOGO_ID))?;
+                }
+                Some(Proto::Sixel) => {
+                    // Scrub the pixels with solid background blocks.
+                    for r in [state.disc, state.logo] {
+                        write!(
+                            out,
+                            "\x1b[{};{}H{}",
+                            r.y + 1,
+                            r.x + 1,
+                            bg_sixel(
+                                r.width as usize * DENSITY_X as usize,
+                                r.height as usize * DENSITY_Y as usize,
+                                theme_bg
+                            )
+                        )?;
+                    }
+                }
+                None => {}
+            }
             out.flush()?;
-            state.0 = false;
+            state.placed = false;
         }
         return Ok(());
     }
     let (disc, logo) = (placed.disc.unwrap(), placed.logo.unwrap());
-    let same_size = state.0 && state.1 == disc.width as usize && state.2 == disc.height as usize;
+    let same_size =
+        state.placed && state.disc == disc && state.logo == logo;
     if same_size {
         return Ok(());
     }
-    let _ = theme_bg;
-    let disc_rgb = crate::ui::brand::disc_rgb(
-        disc.width as usize * DENSITY_X as usize,
-        disc.height as usize * DENSITY_Y as usize,
-    );
-    let logo_rgb = crate::ui::brand::wordmark_rgb(
-        logo.width as usize * DENSITY_X as usize,
-        logo.height as usize * DENSITY_Y as usize,
-    );
-    write!(
-        out,
-        "{}{}",
-        image_escape(
-            DISC_ID,
-            disc.width as usize * DENSITY_X as usize,
-            disc.height as usize * DENSITY_Y as usize,
-            &disc_rgb,
-            disc
-        ),
-        image_escape(
-            LOGO_ID,
-            logo.width as usize * DENSITY_X as usize,
-            logo.height as usize * DENSITY_Y as usize,
-            &logo_rgb,
-            logo
-        )
-    )?;
+    match proto.unwrap() {
+        Proto::Kitty => {
+            let (dw, dh) = (
+                disc.width as usize * DENSITY_X as usize,
+                disc.height as usize * DENSITY_Y as usize,
+            );
+            let (lw, lh) = (
+                logo.width as usize * DENSITY_X as usize,
+                logo.height as usize * DENSITY_Y as usize,
+            );
+            write!(
+                out,
+                "{}{}",
+                image_escape(DISC_ID, dw, dh, &crate::ui::brand::disc_rgb(dw, dh), disc),
+                image_escape(LOGO_ID, lw, lh, &crate::ui::brand::wordmark_rgb(lw, lh), logo)
+            )?;
+        }
+        Proto::Sixel => {
+            let (dw, dh) = (
+                disc.width as usize * DENSITY_X as usize,
+                disc.height as usize * DENSITY_Y as usize,
+            );
+            let (lw, lh) = (
+                logo.width as usize * DENSITY_X as usize,
+                logo.height as usize * DENSITY_Y as usize,
+            );
+            write!(
+                out,
+                "\x1b[{};{}H{}\x1b[{};{}H{}",
+                disc.y + 1,
+                disc.x + 1,
+                sixel_escape(dw, dh, &crate::ui::brand::disc_rgb(dw, dh)),
+                logo.y + 1,
+                logo.x + 1,
+                sixel_escape(lw, lh, &crate::ui::brand::wordmark_rgb(lw, lh))
+            )?;
+        }
+    }
     out.flush()?;
-    *state = (true, disc.width as usize, disc.height as usize);
+    *state = State {
+        placed: true,
+        disc,
+        logo,
+    };
     Ok(())
 }
 

@@ -172,13 +172,11 @@ pub fn branding_rect(area: Rect) -> Rect {
 /// Wordmark height in cell rows for a frame: tall frames get the roomy
 /// pixel cut, short ones keep the compact cut.
 pub fn wordmark_cell_rows(width: u16, height: u16) -> u16 {
-    let _ = width;
-    match height {
-        h if h >= 44 => 10,
-        h if h >= 34 => 9,
-        h if h >= 28 => 7,
-        _ => 5,
-    }
+    // Size the mark from the branding width (letters keep their
+    // proportions), capped so the disc and captions still fit.
+    let by_width = (width as f32 * 0.36).round() as u16;
+    let by_height = if height < 28 { height / 4 } else { height / 3 };
+    by_width.min(by_height).clamp(5, 16)
 }
 
 pub fn wordmark_gradient() -> [ratatui::style::Color; 2] {
@@ -262,13 +260,13 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
             width: right.width,
             height: disc_rows,
         };
-        if crate::ui::gfx::kitty_supported() {
+        if crate::ui::gfx::graphics_active() {
             // The graphics pass paints this band with real pixels.
             app.gfx.disc = Some(disc_block);
         } else {
             f.render_widget(
                 Paragraph::new(crate::ui::brand::disc_lines(
-                    right.width as usize,
+                    right.width as usize * 2,
                     disc_rows as usize * 2,
                 ))
                 .style(Style::new().bg(BG())),
@@ -309,12 +307,12 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
     // The wordmark renders as true pixels: vector letterforms,
     // supersampled, sky-to-lavender wash. On a kitty-protocol terminal
     // the graphics pass lifts it to 4× density instead.
-    if crate::ui::gfx::kitty_supported() {
+    if crate::ui::gfx::graphics_active() {
         app.gfx.logo = Some(title_area);
     } else {
         f.render_widget(
             Paragraph::new(crate::ui::brand::wordmark_lines(
-                right.width as usize,
+                right.width as usize * 2,
                 title_rows as usize * 2,
             ))
             .style(Style::new().bg(BG())),

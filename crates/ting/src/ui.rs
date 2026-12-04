@@ -1997,7 +1997,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.pill_index = app.pill_index.saturating_sub(1);
         }
         KeyCode::Right if app.view == View::Splash => {
-            app.pill_index = (app.pill_index + 1).min(2);
+            app.pill_index = (app.pill_index + 1).min(1);
         }
         KeyCode::Up if app.tab == Tab::Queue && app.view == View::Player => {
             app.queue_sel = app.queue_sel.saturating_sub(1);
@@ -2017,14 +2017,8 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         }
         KeyCode::Enter => {
             if app.view == View::Splash {
-                let pill = app.pill_index;
-                if pill == 1 {
-                    // Search lives in the player's first tab: land
-                    // there with the box focused.
-                    app.focused_list = FocusList::Live;
-                }
-                app.goto(match pill {
-                    2 => View::Settings,
+                app.goto(match app.pill_index {
+                    1 => View::Settings,
                     _ => View::Player,
                 });
             } else if app.selected_sidebar == crate::app::SidebarSection::TopArtists
