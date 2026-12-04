@@ -493,6 +493,10 @@ fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
     );
 }
 
+/// Grey ink for catalogue rows that are not on disk yet: mid grey on
+/// every preset, clearly quieter than the white used for local tracks.
+const CATALOGUE_INK: Color = Color::Rgb(128, 134, 150);
+
 /// One live-search row: locals in normal ink, catalogue rows greyed
 /// until downloaded, inline download percent on the right.
 fn live_row(app: &App, row: &crate::search::RowRef<'_>, selected: bool, w: usize) -> Line<'static> {
@@ -532,7 +536,9 @@ fn live_row(app: &App, row: &crate::search::RowRef<'_>, selected: bool, w: usize
             .bg(ACCENT())
             .add_modifier(Modifier::BOLD)
     } else if greyed {
-        Style::new().fg(DIM())
+        // Not the theme dim: the contrast preset's dim is near-white and
+        // leaves catalogue rows indistinguishable from local ones.
+        Style::new().fg(CATALOGUE_INK)
     } else {
         Style::new().fg(Color::White)
     };

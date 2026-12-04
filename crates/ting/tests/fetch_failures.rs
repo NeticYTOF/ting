@@ -193,6 +193,7 @@ async fn fetch_failure_returns_control_promptly() {
     cmd_tx
         .send(FetchCommand::Fetch {
             url: "https://127.0.0.1:9/none".into(),
+            meta: None,
         })
         .unwrap();
     let started = tokio::time::timeout(std::time::Duration::from_secs(5), ev_rx.recv()).await;
@@ -267,6 +268,7 @@ async fn keys_still_reach_the_app_after_a_failed_fetch() {
     cmd_tx
         .send(FetchCommand::Fetch {
             url: "https://example.invalid/keys".into(),
+            meta: None,
         })
         .unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
@@ -340,6 +342,7 @@ async fn find_engine_skips_os_suggestion_stubs() {
     cmd_tx
         .send(FetchCommand::Fetch {
             url: "https://example.invalid/stub".into(),
+            meta: None,
         })
         .unwrap();
     let started = ev_rx.recv().await;
@@ -358,4 +361,49 @@ async fn find_engine_skips_os_suggestion_stubs() {
         ),
         other => panic!("expected failure, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn a_catalogue_fetch_lands_one_row_with_its_real_name() {
+    // Bug: the downloaded row read "DNA / Unknown artist" and appeared
+    // twice. The live row's identity now rides the fetch, and the Done
+    // handler matches the file instead of appending a second copy.
+    let mut app = test_app();
+    app.live.fetch_meta = Some(ting::fetch::FetchMeta {
+        title: "DNA.".into(),
+        artist: "Kendrick Lamar".into(),
+        album: "DAMN.".into(),
+        thumb: None,
+    });
+    let dir = std::env::temp_dir().join("ting-fetch-identity");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Kendrick Lamar - DNA..mp3");
+    std::fs::write(&file, b"placeholder").unwrap();
+    let path = file.to_string_lossy().to_string();
+    ting::fetch::on_fetch_event(
+        &mut app,
+        FetchEvent::Done {
+            title: "DNA.".into(),
+            path: path.clone(),
+        },
+    );
+    {
+        let lib = app.library.read();
+        assert_eq!(lib.tracks.len(), 1, "one file, one row");
+        assert_eq!(lib.tracks[0].title, "DNA.");
+        assert_eq!(lib.tracks[0].artist, "Kendrick Lamar");
+        assert_eq!(lib.tracks[0].album, "DAMN.");
+    }
+    let toast = app.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    assert!(toast.contains("Kendrick Lamar — DNA."), "{toast}");
+    // A second Done for the same file updates in place.
+    ting::fetch::on_fetch_event(
+        &mut app,
+        FetchEvent::Done {
+            title: "DNA.".into(),
+            path: path.clone(),
+        },
+    );
+    assert_eq!(app.library.read().tracks.len(), 1, "no duplicate row");
+    let _ = std::fs::remove_file(&file);
 }

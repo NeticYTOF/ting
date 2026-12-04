@@ -704,6 +704,29 @@ async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
 
 
 #[tokio::test]
+async fn esc_clearing_the_box_leaves_no_stale_searching_line() {
+    // A request in flight must not leave "searching…" under an empty box.
+    let mut app = test_app();
+    app.focused_list = ting::app::FocusList::Live;
+    app.live.query = "kendric".into();
+    app.live.pending = true;
+    app.live.error = None;
+    let before = vec_for(140, 40, &mut app).await;
+    assert!(
+        before.iter().any(|r| r.contains("searching")),
+        "the pending state shows its status row"
+    );
+    app.live.clear_query();
+    let after = vec_for(140, 40, &mut app).await;
+    assert!(
+        !after.iter().any(|r| r.contains("searching")),
+        "the status row must clear with the box: {:?}",
+        after.iter().filter(|r| r.contains("search")).collect::<Vec<_>>()
+    );
+    assert!(!after.iter().any(|r| r.contains("nothing matched")));
+}
+
+#[tokio::test]
 async fn live_box_merges_locals_first_and_shows_catalogue_rows_greyed() {
     // Typed search: local matches rank first in normal ink; catalogue
     // rows follow, greyed (the ⤓ seal), each with its duration.
@@ -728,6 +751,7 @@ async fn live_box_merges_locals_first_and_shows_catalogue_rows_greyed() {
             album: "Live at SoFi".into(),
             duration_secs: Some(240),
             views: None,
+            thumb: None,
         },
         ting::search::Song {
             ytid: "remote2".into(),
@@ -736,6 +760,7 @@ async fn live_box_merges_locals_first_and_shows_catalogue_rows_greyed() {
             album: "After Hours".into(),
             duration_secs: Some(215),
             views: None,
+            thumb: None,
         },
     ];
     let rows = vec_for(140, 40, &mut app).await;

@@ -15,6 +15,9 @@ pub struct Song {
     pub album: String,
     pub duration_secs: Option<u32>,
     pub views: Option<u64>,
+    /// Square cover the catalogue returned for this song: the real album
+    /// art, never a video still.
+    pub thumb: Option<String>,
 }
 
 impl Song {
@@ -226,10 +229,37 @@ pub fn parse_search_json(root: &Value) -> Vec<Song> {
             album,
             duration_secs,
             views,
+            thumb: row_thumb(row),
         });
     }
     songs.dedup_by(|a, b| a.ytid == b.ytid);
     songs
+}
+
+/// Largest square cover the row carries (catalogue thumbs are square
+/// crops; a wider one is still the album art, never a video frame).
+fn row_thumb(row: &Value) -> Option<String> {
+    let thumbs = row
+        .get("thumbnail")
+        .and_then(|t| t.get("musicThumbnailRenderer"))
+        .and_then(|t| t.get("thumbnail"))
+        .and_then(|t| t.get("thumbnails"))
+        .and_then(|t| t.as_array())?;
+    let mut best: Option<(&str, u64)> = None;
+    for t in thumbs {
+        let Some(url) = t.get("url").and_then(|u| u.as_str()) else {
+            continue;
+        };
+        let w = t.get("width").and_then(|w| w.as_u64()).unwrap_or(0);
+        let h = t.get("height").and_then(|h| h.as_u64()).unwrap_or(u64::MAX);
+        if w == 0 || w != h {
+            continue; // only square crops qualify
+        }
+        if best.map(|(_, bw)| w > bw).unwrap_or(true) {
+            best = Some((url, w));
+        }
+    }
+    best.map(|(u, _)| u.to_string())
 }
 
 fn flex_columns(row: &Value) -> Vec<String> {
@@ -411,6 +441,7 @@ pub fn parse_popular_json(root: &Value) -> Vec<Song> {
             album,
             duration_secs,
             views,
+            thumb: None,
         });
     }
     songs
@@ -552,6 +583,12 @@ mod tests {
                                         {
                                             "musicResponsiveListItemRenderer": {
                                                 "playlistItemData": { "videoId": "Fb3j_yuFh1s" },
+                                                "thumbnail": { "musicThumbnailRenderer": { "thumbnail": {
+                                                    "thumbnails": [
+                                                        { "url": "https://img.example/dna-w60.jpg", "width": 60, "height": 60 },
+                                                        { "url": "https://img.example/dna-w544.jpg", "width": 544, "height": 544 },
+                                                        { "url": "https://img.example/dna-video.jpg", "width": 640, "height": 360 }
+                                                    ] } } },
                                                 "flexColumns": [
                                                     { "musicResponsiveListItemFlexColumnRenderer": {
                                                         "text": { "runs": [ { "text": "DNA." } ] } } },
@@ -608,6 +645,11 @@ mod tests {
         assert_eq!(songs[0].album, "DAMN. COLLECTORS EDITION.");
         assert_eq!(songs[0].duration_secs, Some(186));
         assert_eq!(songs[0].views, Some(508_000_000));
+        // The square catalogue cover, largest crop, never the 16:9 still.
+        assert_eq!(
+            songs[0].thumb.as_deref(),
+            Some("https://img.example/dna-w544.jpg")
+        );
         // videoId can live in the overlay when playlistItemData is absent.
         assert_eq!(songs[1].ytid, "4NRXx6U8ABQ");
         assert_eq!(songs[1].duration_label(), "3:22");

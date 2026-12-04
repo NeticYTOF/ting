@@ -4,9 +4,25 @@
 use crate::app::App;
 use ting_core::Track;
 
+/// Catalogue metadata for a downloaded track: what the search row said
+/// it was. The download itself is resolved by the engine, so the title,
+/// artist, album and square cover are carried across from here.
+#[derive(Clone, Debug, Default)]
+pub struct FetchMeta {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub thumb: Option<String>,
+}
+
 pub enum FetchCommand {
     /// Fetch a URL (track or playlist) into the library fetch folder.
-    Fetch { url: String },
+    /// `meta` carries the row's real identity when the fetch started from
+    /// the live catalogue instead of a pasted link.
+    Fetch {
+        url: String,
+        meta: Option<FetchMeta>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -40,9 +56,9 @@ pub async fn fetch_loop(
 ) {
     while let Some(cmd) = rx.recv().await {
         match cmd {
-            FetchCommand::Fetch { url } => {
+            FetchCommand::Fetch { url, meta } => {
                 let tx = tx.clone();
-                tokio::spawn(async move { run_fetch(url, tx).await });
+                tokio::spawn(async move { run_fetch(url, meta, tx).await });
             }
         }
     }
@@ -88,7 +104,11 @@ pub fn quality_for_url(settings: &ting_core::Settings, url: &str) -> String {
         .unwrap_or_else(|| settings.quality.clone())
 }
 
-async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>) {
+async fn run_fetch(
+    url: String,
+    meta: Option<FetchMeta>,
+    tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>,
+) {
     // H1: a fetch task must never be able to wound the UI. A panic in
     // any task trips the terminal's panic hook, which restores cooked
     // mode while the loop still lives — keys then echo as raw ^[[D and
@@ -99,7 +119,7 @@ async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEven
     // Run the guarded body on its own spawned task and await its handle:
     // a panic inside becomes a JoinError we turn into one Failed event,
     // instead of unwinding through the terminal's panic hook.
-    let handle = tokio::spawn(run_fetch_inner(url.clone(), tx.clone()));
+    let handle = tokio::spawn(run_fetch_inner(url.clone(), meta, tx.clone()));
     if let Err(join_err) = handle.await {
         let _ = tx.send(FetchEvent::Failed {
             url,
@@ -108,7 +128,11 @@ async fn run_fetch(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEven
     }
 }
 
-async fn run_fetch_inner(url: String, tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>) {
+async fn run_fetch_inner(
+    url: String,
+    meta: Option<FetchMeta>,
+    tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>,
+) {
     let _ = tx.send(FetchEvent::Started { url: url.clone() });
     // Preflight (H1): resolve the engine BEFORE spawning anything. On
     // Windows a missing name can resolve to an OS "suggestion" stub
@@ -179,6 +203,7 @@ async fn run_fetch_inner(url: String, tx: tokio::sync::mpsc::UnboundedSender<Fet
     match out.status.success() {
         true => match newest_mp3(&dir) {
             Some(p) => {
+                let p = dress(p, meta.as_ref()).await;
                 let _ = tx.send(FetchEvent::Done {
                     title: p
                         .file_stem()
@@ -199,6 +224,109 @@ async fn run_fetch_inner(url: String, tx: tokio::sync::mpsc::UnboundedSender<Fet
             let _ = tx.send(FetchEvent::Failed { url, error: msg });
         }
     }
+}
+
+/// Dress a finished download with the catalogue's own identity: name the
+/// file `Artist - Title`, write title/artist/album tags, and swap the
+/// embedded cover for the course's square album art (whatever the engine
+/// embedded may be a video still).
+async fn dress(path: std::path::PathBuf, meta: Option<&FetchMeta>) -> std::path::PathBuf {
+    let Some(m) = meta else { return path };
+    if m.title.trim().is_empty() {
+        return path;
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp3")
+        .to_string();
+    let mut stem = if m.artist.trim().is_empty() {
+        m.title.trim().to_string()
+    } else {
+        format!("{} - {}", m.artist.trim(), m.title.trim())
+    };
+    stem = sanitize_stem(&stem);
+    let mut target = path.with_file_name(format!("{stem}.{ext}"));
+    if target != path {
+        let mut n = 2;
+        while target.exists() {
+            target = path.with_file_name(format!("{stem} ({n}).{ext}"));
+            n += 1;
+        }
+        if std::fs::rename(&path, &target).is_err() {
+            target = path;
+        }
+    }
+    if let Err(err) = crate::tag_edit::write_tags_full(&target, &m.title, &m.artist, &m.album) {
+        eprintln!("ting: tags: {err}");
+    }
+    if let Some(url) = m.thumb.as_deref() {
+        if let Some(bytes) = fetch_cover(url).await {
+            if let Err(err) = crate::tag_edit::write_cover(&target, bytes) {
+                eprintln!("ting: cover: {err}");
+            }
+        }
+    }
+    target
+}
+
+/// File-name safe, bounded, never empty.
+fn sanitize_stem(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        let bad = matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+            || c.is_control();
+        out.push(if bad { ' ' } else { c });
+    }
+    let mut clean = String::with_capacity(out.len());
+    let mut space = false;
+    for c in out.chars() {
+        if c == ' ' {
+            if !space {
+                clean.push(' ');
+            }
+            space = true;
+        } else {
+            clean.push(c);
+            space = false;
+        }
+    }
+    let trimmed = clean.trim().trim_matches('.').to_string();
+    if trimmed.is_empty() {
+        "track".to_string()
+    } else {
+        trimmed.chars().take(120).collect()
+    }
+}
+
+/// Download the catalogue's square cover; refuses anything that is not a
+/// raster image so a bad reply can never replace real art.
+async fn fetch_cover(url: &str) -> Option<Vec<u8>> {
+    let url = url.to_string();
+    tokio::task::spawn_blocking(move || {
+        let resp = ureq::get(&url)
+            .set("User-Agent", "ting")
+            .timeout(std::time::Duration::from_secs(20))
+            .call()
+            .ok()?;
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        resp.into_reader()
+            .take(8 * 1024 * 1024)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        let looks_image = bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+            || bytes.starts_with(&[0x89, b'P', b'N', b'G'])
+            || bytes.starts_with(b"GIF8");
+        if looks_image {
+            Some(bytes)
+        } else {
+            None
+        }
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Resolve the engine, installing it on first use. The download and
@@ -346,14 +474,59 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
             ));
         }
         FetchEvent::Done { title, path } => {
+            // A fetch that started from a live row carries the row's real
+            // identity; a pasted link falls back to the file name.
+            let meta = app.live.fetch_meta.take();
             let mut track = Track::local(std::path::PathBuf::from(&path));
-            track.title = title.clone();
+            if let Some(m) = &meta {
+                if !m.title.trim().is_empty() {
+                    track.title = m.title.clone();
+                }
+                if !m.artist.trim().is_empty() {
+                    track.artist = m.artist.clone();
+                }
+                if !m.album.trim().is_empty() {
+                    track.album = m.album.clone();
+                }
+            } else {
+                track.title = title.clone();
+            }
+            let label = if track.artist.trim().is_empty()
+                || track.artist.eq_ignore_ascii_case("unknown artist")
+            {
+                track.title.clone()
+            } else {
+                format!("{} — {}", track.artist, track.title)
+            };
             let mut lib = app.library.write();
-            lib.tracks.push(track.clone());
+            // One file, one row: a re-fetch (or a second Done for the same
+            // file) updates the existing entry instead of appending a
+            // duplicate next to it.
+            let same_file = |t: &Track| {
+                t.path
+                    .as_ref()
+                    .is_some_and(|p| p.to_string_lossy().eq_ignore_ascii_case(path.as_str()))
+            };
+            match lib.tracks.iter().position(&same_file) {
+                Some(pos) => {
+                    let t = &mut lib.tracks[pos];
+                    t.title = track.title.clone();
+                    t.artist = track.artist.clone();
+                    t.album = track.album.clone();
+                    t.path = Some(std::path::PathBuf::from(&path));
+                    track = t.clone();
+                }
+                None => {
+                    lib.tracks.push(track.clone());
+                }
+            }
             lib.bump();
             drop(lib);
+            // The file was re-dressed on disk: drop the art cache so the
+            // panel picks up the square cover instead of the old still.
+            app.art_track_id = None;
             app.toast = Some((
-                format!("“{title}” is in your library now — enjoy"),
+                format!("“{label}” is in your library now — enjoy"),
                 std::time::Instant::now(),
             ));
             if let Some(id) = app.live.current_url.take().and_then(|u| ytid_from_url(&u)) {

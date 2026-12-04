@@ -58,6 +58,23 @@ pub struct LiveSearch {
     /// Channels into/out of the search worker (absent in bare tests).
     pub cmd: Option<tokio::sync::mpsc::UnboundedSender<crate::search::SearchRequest>>,
     pub ev: Option<tokio::sync::mpsc::UnboundedReceiver<crate::search::SearchEvent>>,
+    /// Catalogue identity of the fetch that is running, consumed by the
+    /// Done row so the library gets the real title, artist and album.
+    pub fetch_meta: Option<crate::fetch::FetchMeta>,
+}
+
+impl LiveSearch {
+    /// Emptying the box cancels whatever was in flight: the status row
+    /// must never keep a stale "searching…" line under an empty box.
+    pub fn clear_query(&mut self) {
+        self.query.clear();
+        self.seq += 1;
+        self.pending = false;
+        self.error = None;
+        self.songs.clear();
+        self.sel = 0;
+        self.last_typed = Some(std::time::Instant::now());
+    }
 }
 
 impl LiveSearch {

@@ -958,13 +958,15 @@ fn live_enter(app: &mut App) {
     if crate::search::is_link(&text) {
         let _ = app
             .fetch_cmds
-            .send(crate::fetch::FetchCommand::Fetch { url: text.clone() });
+            .send(crate::fetch::FetchCommand::Fetch {
+                url: text.clone(),
+                meta: None,
+            });
         app.toast = Some((
             "fetching that link — it lands in your library".into(),
             std::time::Instant::now(),
         ));
-        app.live.query.clear();
-        app.live.seq += 1;
+        app.live.clear_query();
         return;
     }
     match app.live_selected() {
@@ -977,9 +979,22 @@ fn live_enter(app: &mut App) {
             }
             app.live.downloads.insert(s.ytid.clone(), 0.0);
             let url = s.watch_url();
+            // Carry the row's identity into the fetch: the engine names
+            // files after the video, so title, artist, album and the
+            // square cover come from here, not from the download.
+            let meta = crate::fetch::FetchMeta {
+                title: s.title.clone(),
+                artist: s.artist.clone(),
+                album: s.album.clone(),
+                thumb: s.thumb.clone(),
+            };
+            app.live.fetch_meta = Some(meta.clone());
             let _ = app
                 .fetch_cmds
-                .send(crate::fetch::FetchCommand::Fetch { url });
+                .send(crate::fetch::FetchCommand::Fetch {
+                    url,
+                    meta: Some(meta),
+                });
             app.toast = Some((
                 format!("fetching “{}” — it plays the moment it lands", s.title),
                 std::time::Instant::now(),
@@ -1273,7 +1288,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     // downloads it, progress arrives through fetch_events.
                     let _ = app
                         .fetch_cmds
-                        .send(crate::fetch::FetchCommand::Fetch { url: query });
+                        .send(crate::fetch::FetchCommand::Fetch {
+                            url: query,
+                            meta: None,
+                        });
                     app.toast = Some((
                         "Fetching — progress appears in the search box".into(),
                         std::time::Instant::now(),
@@ -1362,6 +1380,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 } else {
                     let _ = app.fetch_cmds.send(crate::fetch::FetchCommand::Fetch {
                         url: url.trim().to_string(),
+                        meta: None,
                     });
                 }
                 app.focused_list = FocusList::Sidebar;
@@ -1386,9 +1405,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 if app.live.query.is_empty() {
                     app.focused_list = FocusList::Sidebar;
                 } else {
-                    app.live.query.clear();
-                    app.live.seq += 1;
-                    app.live.last_typed = Some(std::time::Instant::now());
+                    app.live.clear_query();
                 }
             }
             KeyCode::Up => app.live.sel = app.live.sel.saturating_sub(1),

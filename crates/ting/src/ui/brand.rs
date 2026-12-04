@@ -112,7 +112,8 @@ fn rgb_to_lines(rgb: &[u8], px_w: usize, px_h: usize) -> Vec<Line<'static>> {
             if n == 0 {
                 spans.push(Span::styled(" ", Style::new().bg(bg_color)));
             } else {
-                let fg = Color::Rgb((sum.0 / n) as u8, (sum.1 / n) as u8, (sum.2 / n) as u8);
+                let avg = |s: u32| s.checked_div(n).unwrap_or(0) as u8;
+                let fg = Color::Rgb(avg(sum.0), avg(sum.1), avg(sum.2));
                 spans.push(Span::styled(
                     GLYPHS[mask].to_string(),
                     Style::new().fg(fg).bg(bg_color),

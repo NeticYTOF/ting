@@ -376,6 +376,7 @@ async fn dump_frames() {
                 album: "After Hours".into(),
                 duration_secs: Some(202),
                 views: Some(722_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "yt2".into(),
@@ -384,6 +385,7 @@ async fn dump_frames() {
                 album: "After Hours".into(),
                 duration_secs: Some(215),
                 views: Some(510_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "yt3".into(),
@@ -392,6 +394,7 @@ async fn dump_frames() {
                 album: "Dawn FM".into(),
                 duration_secs: Some(219),
                 views: Some(120_000_000),
+                thumb: None,
             },
         ];
         app.live.downloads.insert("yt2".into(), 42.0);
@@ -403,6 +406,7 @@ async fn dump_frames() {
                 album: "After Hours".into(),
                 duration_secs: Some(202),
                 views: Some(722_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p2".into(),
@@ -411,6 +415,7 @@ async fn dump_frames() {
                 album: "Divide".into(),
                 duration_secs: Some(233),
                 views: Some(600_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p3".into(),
@@ -419,6 +424,7 @@ async fn dump_frames() {
                 album: "Divinely Uninspired".into(),
                 duration_secs: Some(182),
                 views: Some(480_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p4".into(),
@@ -427,6 +433,7 @@ async fn dump_frames() {
                 album: "Spider-Man".into(),
                 duration_secs: Some(158),
                 views: Some(430_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p5".into(),
@@ -435,6 +442,7 @@ async fn dump_frames() {
                 album: "F*ck Love 3".into(),
                 duration_secs: Some(141),
                 views: Some(410_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p6".into(),
@@ -443,6 +451,7 @@ async fn dump_frames() {
                 album: "Future Nostalgia".into(),
                 duration_secs: Some(203),
                 views: Some(390_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p7".into(),
@@ -451,6 +460,7 @@ async fn dump_frames() {
                 album: "Justice".into(),
                 duration_secs: Some(198),
                 views: Some(360_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p8".into(),
@@ -459,6 +469,7 @@ async fn dump_frames() {
                 album: "Sour".into(),
                 duration_secs: Some(178),
                 views: Some(350_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p9".into(),
@@ -467,6 +478,7 @@ async fn dump_frames() {
                 album: "Montero".into(),
                 duration_secs: Some(137),
                 views: Some(330_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p10".into(),
@@ -475,6 +487,7 @@ async fn dump_frames() {
                 album: "Planet Her".into(),
                 duration_secs: Some(208),
                 views: Some(320_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p11".into(),
@@ -483,6 +496,7 @@ async fn dump_frames() {
                 album: "=".into(),
                 duration_secs: Some(231),
                 views: Some(310_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p12".into(),
@@ -491,6 +505,7 @@ async fn dump_frames() {
                 album: "Dreamland".into(),
                 duration_secs: Some(238),
                 views: Some(300_000_000),
+                thumb: None,
             },
         ];
         dump(&format!("{}_livesearch", tag), w, h, &mut app);
@@ -504,6 +519,7 @@ async fn dump_frames() {
                 album: "After Hours".into(),
                 duration_secs: Some(202),
                 views: Some(722_000_000),
+                thumb: None,
             },
             ting::search::Song {
                 ytid: "p2".into(),
@@ -512,6 +528,7 @@ async fn dump_frames() {
                 album: "Divide".into(),
                 duration_secs: Some(233),
                 views: Some(600_000_000),
+                thumb: None,
             },
         ];
         dump(&format!("{}_livepopular", tag), w, h, &mut app);

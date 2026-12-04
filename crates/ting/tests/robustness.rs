@@ -104,6 +104,7 @@ async fn missing_fetch_binary_reports_kindly() {
     cmd_tx
         .send(FetchCommand::Fetch {
             url: "https://example.invalid/song".into(),
+            meta: None,
         })
         .unwrap();
     // The engine may or may not exist on this machine; either way the first
