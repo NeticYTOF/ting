@@ -603,7 +603,7 @@ fn live_tab_lines(
                 if focused {
                     "type to search · paste a link"
                 } else {
-                    "press F to search · paste a link"
+                    "Tab back to search · paste a link"
                 },
                 Style::new().fg(dim),
             ),

@@ -1009,6 +1009,27 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         open_palette(app);
         return;
     }
+    // Tab belongs to the box⇄list handoff on the first tab, so the tab
+    // strip answers to Ctrl-Tab (and Shift with it for the other way).
+    if key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::CONTROL) {
+        app.tab = if key.modifiers.contains(KeyModifiers::SHIFT) {
+            match app.tab {
+                Tab::NowPlaying => Tab::Queue,
+                Tab::Lyrics => Tab::NowPlaying,
+                Tab::Queue => Tab::Lyrics,
+            }
+        } else {
+            match app.tab {
+                Tab::NowPlaying => Tab::Lyrics,
+                Tab::Lyrics => Tab::Queue,
+                Tab::Queue => Tab::NowPlaying,
+            }
+        };
+        if app.tab == Tab::NowPlaying {
+            app.focused_list = FocusList::Live;
+        }
+        return;
+    }
     if key.code == KeyCode::Char('e') && key.modifiers.contains(KeyModifiers::CONTROL) {
         let track = app
             .visible_tracks
@@ -1396,18 +1417,24 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         return;
     }
 
-    // First-tab live search: while the box has focus most keys are text;
-    // the list answers Up/Down/Enter and Esc backs out.
+    // First-tab search: the box holds the caret by default, so letters are
+    // text and never hotkeys. Esc clears it, then walks back; Tab or the
+    // arrows hand control to the list, where the hotkeys live again.
     let live_tab = app.view == View::Player && app.tab == Tab::NowPlaying;
     if live_tab && app.focused_list == FocusList::Live {
+        let empty = app.live.query.is_empty();
+        let mut pass = false;
         match key.code {
             KeyCode::Esc => {
-                if app.live.query.is_empty() {
-                    app.focused_list = FocusList::Sidebar;
+                if empty {
+                    // Nothing to clear: leave the screen instead.
+                    let _ = app.back();
                 } else {
                     app.live.clear_query();
                 }
             }
+            // Hand the list the keyboard; Tab on the list cycles tabs.
+            KeyCode::Tab | KeyCode::BackTab => app.focused_list = FocusList::Sidebar,
             KeyCode::Up => app.live.sel = app.live.sel.saturating_sub(1),
             KeyCode::Down => {
                 let n = app.live_count();
@@ -1422,6 +1449,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                     app.live.some_typed();
                 }
             }
+            // Transport and the palette stay usable while the box is
+            // empty; with text in it they are ordinary characters.
+            KeyCode::Char(' ') if empty => pass = true,
+            KeyCode::Char('/') if empty => pass = true,
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 app.live.query.push(c);
                 app.live.seq += 1;
@@ -1429,22 +1460,31 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             }
             _ => {}
         }
-        return;
+        if !pass {
+            return;
+        }
     }
-    // F focuses the box on the first tab (the box is the fetch entry
-    // point now: paste a link and press Enter).
+    // F focuses the box on the first tab from anywhere.
     if live_tab && matches!(key.code, KeyCode::Char('f') | KeyCode::Char('F')) {
         app.focused_list = FocusList::Live;
         return;
     }
 
     match key.code {
+        // On the first tab Tab is the box⇄list switch; the strip
+        // answers to Ctrl-Tab instead.
+        KeyCode::Tab if app.view == View::Player && app.tab == Tab::NowPlaying => {
+            app.focused_list = FocusList::Live;
+        }
         KeyCode::Tab if app.view == View::Player => {
             app.tab = match app.tab {
                 Tab::NowPlaying => Tab::Lyrics,
                 Tab::Lyrics => Tab::Queue,
                 Tab::Queue => Tab::NowPlaying,
             };
+            if app.tab == Tab::NowPlaying {
+                app.focused_list = FocusList::Live;
+            }
         }
         KeyCode::BackTab if app.view == View::Player => {
             app.tab = match app.tab {
@@ -1452,6 +1492,9 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 Tab::Lyrics => Tab::NowPlaying,
                 Tab::Queue => Tab::Lyrics,
             };
+            if app.tab == Tab::NowPlaying {
+                app.focused_list = FocusList::Live;
+            }
         }
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             app.should_quit = true

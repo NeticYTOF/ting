@@ -97,6 +97,11 @@ impl App {
             self.view_stack.push(self.view);
             self.view = view;
         }
+        // The first tab is a search box: landing on the player puts the
+        // caret there, so a typed name is a search and never a hotkey.
+        if view == View::Player {
+            self.focused_list = FocusList::Live;
+        }
     }
 
     /// Step back one screen; false when there is nothing behind us.
@@ -448,7 +453,7 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             last_drawn_view: None,
-            focused_list: FocusList::Sidebar,
+            focused_list: FocusList::Live,
             show_help: false,
             tour_step: if start_tour { Some(0) } else { None },
             tour_at,

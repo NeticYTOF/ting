@@ -704,6 +704,103 @@ async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
 
 
 #[tokio::test]
+async fn typing_on_the_first_tab_is_always_a_search() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use ting::app::FocusList;
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    // t / b / z are hotkeys elsewhere; on the first tab a typed name must
+    // land in the box instead — that is what makes "just start typing"
+    // work. The box holds the caret on entry.
+    let mut app = test_app();
+    app.view = ting::app::View::Splash;
+    app.goto(ting::app::View::Player);
+    assert_eq!(app.focused_list, FocusList::Live, "the box takes the caret");
+
+    let theme = app.settings.theme.clone();
+    for c in ['t', 'b', 'z'] {
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char(c))));
+    }
+    assert_eq!(app.live.query, "tbz");
+    assert_eq!(app.settings.theme, theme, "t must not change the theme");
+    assert!(app.sleep_deadline.is_none(), "z must not arm a timer");
+    assert!(!app.search_open, "no overlay opened");
+}
+
+#[tokio::test]
+async fn esc_clears_the_box_then_walks_back() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use ting::app::FocusList;
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.view_stack = vec![ting::app::View::Splash];
+    app.focused_list = FocusList::Live;
+    app.live.query = "tbz".into();
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert!(app.live.query.is_empty(), "first Esc clears the box");
+    assert_eq!(app.view, ting::app::View::Player);
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert_eq!(app.view, ting::app::View::Splash, "second Esc steps back");
+}
+
+#[tokio::test]
+async fn tab_hands_the_keyboard_to_the_list_and_back() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use ting::app::FocusList;
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.tab = ting::app::Tab::NowPlaying;
+    app.focused_list = FocusList::Live;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Tab)));
+    assert_eq!(app.focused_list, FocusList::Sidebar, "Tab reaches the list");
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Tab)));
+    assert_eq!(app.focused_list, FocusList::Live, "Tab returns to the box");
+}
+
+#[tokio::test]
+async fn empty_box_keeps_transport_and_the_palette() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use ting::app::FocusList;
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.tab = ting::app::Tab::NowPlaying;
+    app.focused_list = FocusList::Live;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char(' '))));
+    assert!(app.live.query.is_empty(), "space is transport, not text");
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('/'))));
+    assert!(app.search_open, "slash opens the palette while the box is empty");
+    // Typing q with text in the box types it — quitting needs the list.
+    app.search_open = false;
+    app.focused_list = FocusList::Live;
+    app.live.query = "son".into();
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
+    assert_eq!(app.live.query, "sonq");
+    assert!(!app.should_quit, "q without the list focused is a letter");
+}
+
+#[tokio::test]
 async fn esc_clearing_the_box_leaves_no_stale_searching_line() {
     // A request in flight must not leave "searching…" under an empty box.
     let mut app = test_app();
@@ -873,12 +970,9 @@ async fn live_typing_is_as_you_type_and_debounced() {
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
     assert!(app.live.query.is_empty(), "Esc clears the text first");
     assert_eq!(app.focused_list, ting::app::FocusList::Live);
+    let before = app.view;
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
-    assert_eq!(
-        app.focused_list,
-        ting::app::FocusList::Sidebar,
-        "second Esc backs out of the box"
-    );
+    assert_ne!(app.view, before, "an empty box lets Esc walk back");
 }
 
 #[tokio::test]
@@ -3838,39 +3932,27 @@ async fn esc_returns_settings_to_the_playing_view() {
 
 #[tokio::test]
 async fn tab_cycles_player_views() {
+    // Tab belongs to the box⇄list handoff on the first tab; the strip
+    // moves on Ctrl-Tab.
     let mut app = test_app();
     app.view = ting::app::View::Player;
-    ting::ui::on_key(
-        &mut app,
-        crossterm::event::KeyEvent::new(
-            crossterm::event::KeyCode::Tab,
-            crossterm::event::KeyModifiers::NONE,
-        ),
-    )
-    .await;
-    assert_eq!(app.tab, ting::app::Tab::Lyrics, "Tab moves to Lyrics");
-    ting::ui::on_key(
-        &mut app,
-        crossterm::event::KeyEvent::new(
-            crossterm::event::KeyCode::Tab,
-            crossterm::event::KeyModifiers::NONE,
-        ),
-    )
-    .await;
-    assert_eq!(app.tab, ting::app::Tab::Queue, "Tab moves to Queue");
-    ting::ui::on_key(
-        &mut app,
-        crossterm::event::KeyEvent::new(
-            crossterm::event::KeyCode::Tab,
-            crossterm::event::KeyModifiers::NONE,
-        ),
-    )
-    .await;
-    assert_eq!(
-        app.tab,
+    app.tab = ting::app::Tab::NowPlaying;
+    app.focused_list = ting::app::FocusList::Sidebar;
+    for want in [
+        ting::app::Tab::Lyrics,
+        ting::app::Tab::Queue,
         ting::app::Tab::NowPlaying,
-        "Tab wraps back to Now Playing"
-    );
+    ] {
+        ting::ui::on_key(
+            &mut app,
+            crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Tab,
+                crossterm::event::KeyModifiers::CONTROL,
+            ),
+        )
+        .await;
+        assert_eq!(app.tab, want, "Ctrl-Tab moves the strip");
+    }
 }
 
 #[tokio::test]
