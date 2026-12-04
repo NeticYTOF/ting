@@ -8,6 +8,7 @@ mod motif;
 pub mod overlays;
 mod pill;
 pub mod brand;
+pub mod gfx;
 pub mod player;
 mod playlists_ui;
 pub mod settings_ui;

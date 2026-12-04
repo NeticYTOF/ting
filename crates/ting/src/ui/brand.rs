@@ -80,6 +80,55 @@ fn to_lines(px: &[Vec<Pixel>]) -> Vec<Line<'static>> {
     out
 }
 
+/// Composite the pixel grid down to opaque RGB over the theme bg.
+fn grid_to_rgb(grid: &[Vec<Pixel>]) -> Vec<u8> {
+    let bg = theme_bg();
+    let mut out = Vec::with_capacity(grid.len() * grid.first().map_or(0, |r| r.len()) * 3);
+    for row in grid {
+        for px in row {
+            let a = px.3 as f32 / 255.0;
+            out.push((px.0 as f32 * a + bg.0 as f32 * (1.0 - a)).round() as u8);
+            out.push((px.1 as f32 * a + bg.1 as f32 * (1.0 - a)).round() as u8);
+            out.push((px.2 as f32 * a + bg.2 as f32 * (1.0 - a)).round() as u8);
+        }
+    }
+    out
+}
+
+/// Half-block lines from the RGB raster: each cell keeps two vertical
+/// pixels (▀ foreground = top, background = bottom).
+fn rgb_to_lines(rgb: &[u8], px_w: usize, px_h: usize) -> Vec<Line<'static>> {
+    if rgb.len() < px_w * px_h * 3 {
+        return Vec::new();
+    }
+    let bg = theme_bg();
+    let bg_color = Color::Rgb(bg.0, bg.1, bg.2);
+    let px = |x: usize, y: usize| -> Color {
+        let k = (y * px_w + x) * 3;
+        Color::Rgb(rgb[k], rgb[k + 1], rgb[k + 2])
+    };
+    let mut out = Vec::with_capacity(px_h.div_ceil(2));
+    let mut row = 0;
+    while row < px_h {
+        let mut spans = Vec::with_capacity(px_w);
+        for x in 0..px_w {
+            let top = px(x, row);
+            let bottom = if row + 1 < px_h {
+                px(x, row + 1)
+            } else {
+                bg_color
+            };
+            spans.push(Span::styled(
+                "▀",
+                Style::new().fg(top).bg(bottom),
+            ));
+        }
+        out.push(Line::from(spans));
+        row += 2;
+    }
+    out
+}
+
 fn blank_grid(w: usize, h: usize) -> Vec<Vec<Pixel>> {
     vec![vec![(0, 0, 0, 0); w]; h]
 }
@@ -152,6 +201,14 @@ const WORDMARK_H: f32 = 1.76; // ascender top (1.41) + descender bottom (0.35)
 
 /// The ting wordmark at `px_w` × `px_h` pixels, ready as half-block lines.
 pub fn wordmark_lines(px_w: usize, px_h: usize) -> Vec<Line<'static>> {
+    let rgb = wordmark_rgb(px_w, px_h);
+    rgb_to_lines(&rgb, px_w, px_h)
+}
+
+/// The wordmark as straight RGB (composited over the theme background),
+/// row-major — the same raster the half-block path and the graphics
+/// protocol both use, so the two paths can never drift apart.
+pub fn wordmark_rgb(px_w: usize, px_h: usize) -> Vec<u8> {
     if px_w < 8 || px_h < 4 {
         return Vec::new();
     }
@@ -192,7 +249,7 @@ pub fn wordmark_lines(px_w: usize, px_h: usize) -> Vec<Line<'static>> {
             }
         }
     }
-    to_lines(&grid)
+    grid_to_rgb(&grid)
 }
 
 // ---- the disc -------------------------------------------------------------
@@ -200,6 +257,12 @@ pub fn wordmark_lines(px_w: usize, px_h: usize) -> Vec<Line<'static>> {
 /// A vinyl disc: a soft steel body, a brighter rim, one groove ring and a
 /// punched centre — every edge antialiased by supersampling.
 pub fn disc_lines(px_w: usize, px_h: usize) -> Vec<Line<'static>> {
+    let rgb = disc_rgb(px_w, px_h);
+    rgb_to_lines(&rgb, px_w, px_h)
+}
+
+/// The disc as straight RGB, row-major (see `wordmark_rgb`).
+pub fn disc_rgb(px_w: usize, px_h: usize) -> Vec<u8> {
     if px_w < 8 || px_h < 6 {
         return Vec::new();
     }
@@ -224,7 +287,7 @@ pub fn disc_lines(px_w: usize, px_h: usize) -> Vec<Line<'static>> {
                         // One groove ring at ~72% of the radius.
                         let groove_d = circle((fx, fy), (cx, cy), radius * 0.72);
                         let groove = 1.0 - groove_d.abs() / 0.8;
-                        let hole = circle((fx, fy), (cx, cy), radius * 0.085);
+                        let hole = circle((fx, fy), (cx, cy), radius * 0.22);
                         let mut a = body.max(rim.max(0.0) * 0.55).max(groove.max(0.0) * 0.22);
                         if hole <= 0.0 {
                             a = 0.0;
@@ -248,35 +311,50 @@ pub fn disc_lines(px_w: usize, px_h: usize) -> Vec<Line<'static>> {
             }
         }
     }
-    to_lines(&grid)
+    grid_to_rgb(&grid)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn ink_rows(lines: &[Line<'static>]) -> usize {
+    fn bg_color() -> Color {
+        let bg = theme_bg();
+        Color::Rgb(bg.0, bg.1, bg.2)
+    }
+
+    /// Rows that carry at least one pixel differing from the background.
+    fn inked_rows(lines: &[Line<'static>]) -> usize {
+        let bg = bg_color();
         lines
             .iter()
-            .filter(|l| l.spans.iter().any(|s| s.content.contains('▀')))
+            .filter(|l| {
+                l.spans.iter().any(|s| {
+                    s.style.fg.is_some_and(|c| c != bg)
+                        || s.style.bg.is_some_and(|c| c != bg)
+                })
+            })
             .count()
     }
 
     #[test]
     fn wordmark_draws_dense_pixels_with_a_gradient() {
         let lines = wordmark_lines(40, 16);
-        assert!(ink_rows(&lines) >= 6, "the mark needs vertical detail");
-        // The gradient runs left to right: the first and last inked spans
-        // must differ in colour.
+        assert!(inked_rows(&lines) >= 6, "the mark needs vertical detail");
+        // The wash runs left to right: the leftmost and rightmost inked
+        // foreground colours must differ.
+        let bg = bg_color();
         let mut first: Option<Color> = None;
         let mut last: Option<Color> = None;
         for l in &lines {
             for s in &l.spans {
-                if s.content.contains('▀') {
-                    if first.is_none() {
-                        first = Some(s.style.fg.unwrap_or(Color::Reset));
+                if let Some(fg) = s.style.fg {
+                    if fg != bg {
+                        if first.is_none() {
+                            first = Some(fg);
+                        }
+                        last = Some(fg);
                     }
-                    last = Some(s.style.fg.unwrap_or(Color::Reset));
                 }
             }
         }
@@ -287,12 +365,13 @@ mod tests {
     #[test]
     fn disc_is_a_ring_with_a_punched_centre() {
         let lines = disc_lines(40, 20);
-        assert!(ink_rows(&lines) >= 8, "the disc covers most rows");
-        // The centre pixels are the hole: the middle column of the middle
-        // line pairs sits on background.
+        assert!(inked_rows(&lines) >= 8, "the disc covers most rows");
+        // The centre cell is the punched hole: both halves sit on the
+        // background colour.
+        let bg = bg_color();
         let mid = &lines[lines.len() / 2];
-        let cells: Vec<&str> = mid.spans.iter().map(|s| s.content.as_ref()).collect();
-        let centre = cells[cells.len() / 2];
-        assert!(centre.len() <= 3, "centre column is the hole");
+        let cell = &mid.spans[mid.spans.len() / 2];
+        assert_eq!(cell.style.fg, Some(bg), "top pixel of the hole");
+        assert_eq!(cell.style.bg, Some(bg), "bottom pixel of the hole");
     }
 }

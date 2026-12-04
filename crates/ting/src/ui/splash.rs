@@ -185,7 +185,10 @@ pub fn wordmark_gradient() -> [ratatui::style::Color; 2] {
     crate::ui::brand::wordmark_gradient()
 }
 
-fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) -> u16 {
+fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
+    // Fresh slate each frame: the graphics path re-records what it owns.
+    app.gfx.disc = None;
+    app.gfx.logo = None;
     let right = branding_rect(area);
     if right.height < 4 || right.width < 8 {
         return area.y;
@@ -259,14 +262,19 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) -> u16 {
             width: right.width,
             height: disc_rows,
         };
-        f.render_widget(
-            Paragraph::new(crate::ui::brand::disc_lines(
-                right.width as usize,
-                disc_rows as usize * 2,
-            ))
-            .style(Style::new().bg(BG())),
-            disc_block,
-        );
+        if crate::ui::gfx::kitty_supported() {
+            // The graphics pass paints this band with real pixels.
+            app.gfx.disc = Some(disc_block);
+        } else {
+            f.render_widget(
+                Paragraph::new(crate::ui::brand::disc_lines(
+                    right.width as usize,
+                    disc_rows as usize * 2,
+                ))
+                .style(Style::new().bg(BG())),
+                disc_block,
+            );
+        }
     }
 
     // The counts line belongs beside the wordmark, not stranded in the
@@ -298,17 +306,21 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) -> u16 {
         width: right.width,
         height: title_rows,
     };
-    // The wordmark renders as true pixels (two per cell, half blocks):
-    // vector letterforms supersampled, sky-to-lavender wash, sharp edges
-    // at every terminal size.
-    f.render_widget(
-        Paragraph::new(crate::ui::brand::wordmark_lines(
-            right.width as usize,
-            title_rows as usize * 2,
-        ))
-        .style(Style::new().bg(BG())),
-        title_area,
-    );
+    // The wordmark renders as true pixels: vector letterforms,
+    // supersampled, sky-to-lavender wash. On a kitty-protocol terminal
+    // the graphics pass lifts it to 4× density instead.
+    if crate::ui::gfx::kitty_supported() {
+        app.gfx.logo = Some(title_area);
+    } else {
+        f.render_widget(
+            Paragraph::new(crate::ui::brand::wordmark_lines(
+                right.width as usize,
+                title_rows as usize * 2,
+            ))
+            .style(Style::new().bg(BG())),
+            title_area,
+        );
+    }
 
     let catch_y = title_y + title_rows + caption_gap;
     if catch_y < right.bottom() {

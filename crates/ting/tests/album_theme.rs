@@ -332,6 +332,7 @@ async fn real_cover_actually_recolours_the_theme() {
         should_quit: false,
         view_before_settings: None,
         view_stack: Vec::new(),
+        gfx: Default::default(),
         view: View::Player,
         tab: Tab::NowPlaying,
         settings,

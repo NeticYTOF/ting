@@ -156,6 +156,8 @@ pub struct App {
     pub view_before_settings: Option<View>,
     /// The screens we came from, newest last: Esc/q walk back down.
     pub view_stack: Vec<View>,
+    /// Where the splash parked its artwork this frame (graphics path).
+    pub gfx: crate::ui::gfx::Placed,
     pub view: View,
     pub tab: Tab,
     pub settings: Settings,
@@ -398,6 +400,7 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
             should_quit: false,
             view_before_settings: None,
             view_stack: Vec::new(),
+            gfx: Default::default(),
             view: View::Splash,
             tab: Tab::NowPlaying,
             settings: settings.clone(),
@@ -639,6 +642,18 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
         terminal
             .draw(|f| crate::ui::draw(f, &mut app))
             .map_err(|e| e.to_string())?;
+        // Graphics pass: the splash artwork rides above the cell grid on
+        // terminals that speak the kitty protocol (a no-op elsewhere).
+        {
+            let theme_bg = crate::ui::THEME.read().bg;
+            let mut out = std::io::stdout();
+            let _ = crate::ui::gfx::post_frame(
+                app.view == View::Splash,
+                &app.gfx,
+                theme_bg,
+                &mut out,
+            );
+        }
 
         tokio::select! {
             Some(Ok(ev)) = events.next() => {

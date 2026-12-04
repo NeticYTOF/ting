@@ -20,6 +20,7 @@ fn test_app_with_cmd() -> (
         should_quit: false,
         view_before_settings: None,
         view_stack: Vec::new(),
+        gfx: Default::default(),
         view: View::Player,
         tab: Tab::NowPlaying,
         settings,
