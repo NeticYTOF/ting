@@ -22,6 +22,12 @@ fn mix(a: (f32, f32, f32), b: (f32, f32, f32), t: f32) -> Rgb {
     )
 }
 
+/// The page colour the raster is composited over (and the sixel encoder
+/// treats as transparent). Same source the cells paint behind the art.
+pub fn page_bg() -> (u8, u8, u8) {
+    theme_bg()
+}
+
 fn theme_bg() -> Rgb {
     let (r, g, b) = crate::ui::THEME.read().bg;
     (r, g, b)

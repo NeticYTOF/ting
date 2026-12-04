@@ -6,7 +6,7 @@ use crate::app::App;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Block, Paragraph};
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let area = f.area();
@@ -172,11 +172,12 @@ pub fn branding_rect(area: Rect) -> Rect {
 /// Wordmark height in cell rows for a frame: tall frames get the roomy
 /// pixel cut, short ones keep the compact cut.
 pub fn wordmark_cell_rows(width: u16, height: u16) -> u16 {
-    // Size the mark from the branding width (letters keep their
-    // proportions), capped so the disc and captions still fit.
-    let by_width = (width as f32 * 0.36).round() as u16;
+    // The mark is set by width — about 34 cells — and its height follows
+    // the letterforms (a 2×4 dot cell makes the wordmark 4.25:1).
+    let cols = width.clamp(8, 34);
+    let rows = ((cols as f32 / 4.25).round() as u16).clamp(4, 10);
     let by_height = if height < 28 { height / 4 } else { height / 3 };
-    by_width.min(by_height).clamp(5, 16)
+    rows.clamp(4, by_height.max(4))
 }
 
 pub fn wordmark_gradient() -> [ratatui::style::Color; 2] {
@@ -243,6 +244,10 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
     let art_h = right.bottom().saturating_sub(art_top);
     // The disc takes whatever air the block leaves, capped so the disc
     // keeps its proportions rather than stretching into a balloon.
+    // Both images hang on the frame's centre axis — the same one the
+    // tagline and menu use — and the wordmark is a fixed 34 cells wide.
+    let frame_cx = f.area().width / 2;
+    let logo_cols = right.width.clamp(8, 34);
     let disc_cap = (right.width / 2).max(6);
     let disc_rows = if roomy {
         art_h
@@ -255,11 +260,15 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
     let start_y = art_top + art_h.saturating_sub(total_h) / 2;
     if disc_rows > 0 {
         let disc_block = Rect {
-            x: right.x,
+            x: frame_cx.saturating_sub(right.width / 2),
             y: start_y,
             width: right.width,
             height: disc_rows,
         };
+        // The page colour is painted under the art in every case, so a
+        // transparent-background sixel shows the same colour as the rest
+        // of the screen.
+        f.render_widget(Block::new().style(Style::new().bg(BG())), disc_block);
         if crate::ui::gfx::graphics_active() {
             // The graphics pass paints this band with real pixels.
             app.gfx.disc = Some(disc_block);
@@ -299,20 +308,21 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
 
     let title_y = title_y + ready_h;
     let title_area = Rect {
-        x: right.x,
+        x: frame_cx.saturating_sub(logo_cols / 2),
         y: title_y,
-        width: right.width,
+        width: logo_cols,
         height: title_rows,
     };
     // The wordmark renders as true pixels: vector letterforms,
     // supersampled, sky-to-lavender wash. On a kitty-protocol terminal
     // the graphics pass lifts it to 4× density instead.
+    f.render_widget(Block::new().style(Style::new().bg(BG())), title_area);
     if crate::ui::gfx::graphics_active() {
         app.gfx.logo = Some(title_area);
     } else {
         f.render_widget(
             Paragraph::new(crate::ui::brand::wordmark_lines(
-                right.width as usize * 2,
+                logo_cols as usize * 2,
                 title_rows as usize * 4,
             ))
             .style(Style::new().bg(BG())),

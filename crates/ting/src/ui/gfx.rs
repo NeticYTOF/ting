@@ -84,6 +84,18 @@ fn delete_escape(id: u32) -> String {
 pub struct Caps {
     pub kitty: bool,
     pub sixel: bool,
+    /// Device pixels per text cell, as the host reports them (CSI 16 t).
+    pub cell_w: u16,
+    pub cell_h: u16,
+}
+
+impl Caps {
+    fn cell(&self) -> (u16, u16) {
+        // 8×16 is the common default; the probe usually replaces it.
+        let w = if self.cell_w == 0 { 8 } else { self.cell_w };
+        let h = if self.cell_h == 0 { 16 } else { self.cell_h };
+        (w, h)
+    }
 }
 
 static PROBED: parking_lot::Mutex<Option<Caps>> = parking_lot::Mutex::new(None);
@@ -128,6 +140,37 @@ pub fn da1_has_sixel(reply: &str) -> bool {
     false
 }
 
+/// Cell size from a CSI 16 t reply: `ESC [ 6 ; height ; width t` names
+/// the text cell in device pixels. A 14 t window report (`ESC [ 4 ; h ; w
+/// t`) divided by the terminal's grid is the fallback for hosts that only
+/// answer that one.
+pub fn parse_cell_size(reply: &str) -> Option<(u16, u16)> {
+    fn params(reply: &str, tag: &str) -> Option<Vec<u32>> {
+        let idx = reply.find(tag)?;
+        let rest = &reply[idx + tag.len()..];
+        let end = rest.find('t')?;
+        rest[..end]
+            .split(';')
+            .map(|p| p.trim().parse::<u32>().ok())
+            .collect()
+    }
+    if let Some(p) = params(reply, "[6;") {
+        if p.len() >= 2 && p[0] > 0 && p[1] > 0 {
+            return Some((p[1] as u16, p[0] as u16));
+        }
+    }
+    let p = params(reply, "[4;")?;
+    if p.len() < 2 || p[0] == 0 || p[1] == 0 {
+        return None;
+    }
+    let (win_h, win_w) = (p[0] as u16, p[1] as u16);
+    let (cols, rows) = crossterm::terminal::size().ok()?;
+    if cols == 0 || rows == 0 {
+        return None;
+    }
+    Some(((win_w / cols).max(1), (win_h / rows).max(1)))
+}
+
 /// Probe the host once, from `run_with` right after the terminal is put
 /// into raw mode: environment hints, the parent process chain (Windows
 /// Terminal launches it by name even when WT_SESSION never reaches us),
@@ -140,23 +183,28 @@ pub fn probe_terminal() {
     let mut caps = Caps {
         kitty: kitty_env(),
         sixel: sixel_env(),
+        cell_w: 0,
+        cell_h: 0,
     };
     // A DA1 reply is definitive: it either advertises sixel (attribute 4)
     // or it does not. Only silence falls back to process/env heuristics.
     let reply = da1_query();
-    let note;
-    match &reply {
+    let note = match &reply {
         Some(r) => {
             caps.sixel = da1_has_sixel(r);
-            note = format!(" da1={:?}", r.escape_debug().to_string());
+            if let Some((w, h)) = parse_cell_size(r) {
+                caps.cell_w = w;
+                caps.cell_h = h;
+            }
+            format!(" da1={:?}", r.escape_debug().to_string())
         }
         None => {
             if !caps.sixel {
                 caps.sixel = parent_is_windows_terminal();
             }
-            note = " da1=none".to_string();
+            " da1=none".to_string()
         }
-    }
+    };
     // One line in ting.log: the exact evidence for the chosen protocol,
     // so a "still chunky" report can be traced without a debugger.
     if let Ok(dir) = ting_core::paths::ensure_ting_dir() {
@@ -166,9 +214,10 @@ pub fn probe_terminal() {
             .append(true)
             .open(dir.join("ting.log"))
         {
+            let (cw, ch) = caps.cell();
             let _ = writeln!(
                 f,
-                "graphics: kitty={} sixel={}{}",
+                "graphics: kitty={} sixel={}{} cell={cw}x{ch}",
                 caps.kitty, caps.sixel, note
             );
             let _ = f.flush();
@@ -192,6 +241,8 @@ fn caps() -> Caps {
         Caps {
             kitty: kitty_env(),
             sixel: sixel_env(),
+            cell_w: 0,
+            cell_h: 0,
         }
     });
     *ONCE
@@ -242,9 +293,10 @@ fn active_proto() -> Option<Proto> {
 #[cfg(windows)]
 fn da1_query() -> Option<String> {
     use std::io::Write;
-    const DA1_TIMEOUT: u64 = 140;
+    const DA1_TIMEOUT: u64 = 220;
     let mut out = std::io::stdout();
-    out.write_all(b"\x1b[c").ok()?;
+    // Primary DA (sixel bit) and the cell-size report, one round trip.
+    out.write_all(b"\x1b[c\x1b[16t").ok()?;
     out.flush().ok()?;
     win::read_console(DA1_TIMEOUT)
 }
@@ -334,7 +386,8 @@ mod win {
                 let mut read = 0u32;
                 if ReadFile(h, Some(&mut buf), Some(&mut read), None).is_ok() && read > 0 {
                     acc.push_str(&String::from_utf8_lossy(&buf[..read as usize]));
-                    if acc.contains('c') {
+                    // Both answers in: DA1 ends with 'c', cell size with 't'.
+                    if acc.contains('c') && acc.contains('t') {
                         return Some(acc);
                     }
                 }
@@ -353,27 +406,41 @@ pub fn graphics_active() -> bool {
 /// Palette + per-pixel indices for sixel. Exact colours while they fit
 /// in 255 registers; beyond that a 6-level-per-channel cube keeps the
 /// gradients smooth.
-fn sixel_indices(rgb: &[u8]) -> (Vec<(u8, u8, u8)>, Vec<u8>) {
+/// Palette + indices; `bg` pixels become index 0 sentinel `NO_INK` so the
+/// band pass skips them and the host's own background shows.
+const NO_INK: u16 = u16::MAX;
+
+fn sixel_indices_over(rgb: &[u8], bg: Option<(u8, u8, u8)>) -> (Vec<(u8, u8, u8)>, Vec<u16>) {
     use std::collections::HashMap;
     let px = rgb.len() / 3;
     let mut map: HashMap<u32, u8> = HashMap::new();
     let mut palette: Vec<(u8, u8, u8)> = Vec::new();
     let quant = |c: u8| -> u8 { ((c as u16 * 5) / 255 * 255 / 5) as u8 };
-    let mut idx = Vec::with_capacity(px);
+    let mut idx: Vec<u16> = Vec::with_capacity(px);
     let mut exact = true;
     for i in 0..px {
         let (r, g, b) = (rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
+        if let Some((br, bgc, bb)) = bg {
+            // Near-equal to the page colour: leave the host pixel alone.
+            let d = (r as i32 - br as i32).abs()
+                + (g as i32 - bgc as i32).abs()
+                + (b as i32 - bb as i32).abs();
+            if d <= 6 {
+                idx.push(NO_INK);
+                continue;
+            }
+        }
         if exact {
             let key = ((r as u32) << 16) | ((g as u32) << 8) | b as u32;
             if let Some(&k) = map.get(&key) {
-                idx.push(k);
+                idx.push(k as u16);
                 continue;
             }
             if palette.len() < 255 {
                 let k = palette.len() as u8;
                 palette.push((r, g, b));
                 map.insert(key, k);
-                idx.push(k);
+                idx.push(k as u16);
                 continue;
             }
             exact = false;
@@ -390,18 +457,27 @@ fn sixel_indices(rgb: &[u8]) -> (Vec<(u8, u8, u8)>, Vec<u8>) {
                 k
             }
         };
-        idx.push(k);
+        idx.push(k as u16);
     }
     (palette, idx)
 }
 
+#[cfg(test)]
 fn sixel_escape(w: usize, h: usize, rgb: &[u8]) -> String {
+    sixel_escape_over(w, h, rgb, None)
+}
+
+/// Sixel encoding with the page colour made transparent: the host draws
+/// only the ink, so the app's own background (whatever the font renders
+/// as) shows through instead of a pasted rectangle. P2=1 asks for a
+/// transparent background explicitly.
+fn sixel_escape_over(w: usize, h: usize, rgb: &[u8], bg: Option<(u8, u8, u8)>) -> String {
     if w == 0 || h == 0 || rgb.len() < w * h * 3 {
         return String::new();
     }
-    let (palette, idx) = sixel_indices(rgb);
+    let (palette, idx) = sixel_indices_over(rgb, bg);
     let mut out = String::with_capacity(w * h / 4 + 1024);
-    out.push_str("\x1bPq");
+    out.push_str("\x1bP0;1;0q");
     out.push_str(&format!("\"1;1;{w};{h}"));
     for (i, (r, g, b)) in palette.iter().enumerate() {
         let p = |c: u8| (c as u32 * 100 / 255) as u8;
@@ -417,7 +493,7 @@ fn sixel_escape(w: usize, h: usize, rgb: &[u8]) -> String {
             for x in 0..w {
                 for dy in 0..6 {
                     let y = y0 + dy;
-                    if y < h && idx[y * w + x] as usize == pi {
+                    if y < h && idx[y * w + x] == pi as u16 {
                         any = true;
                         break;
                     }
@@ -439,7 +515,7 @@ fn sixel_escape(w: usize, h: usize, rgb: &[u8]) -> String {
                 let mut bits = 0u8;
                 for dy in 0..6 {
                     let y = y0 + dy;
-                    if y < h && idx[y * w + x] as usize == pi {
+                    if y < h && idx[y * w + x] == pi as u16 {
                         bits |= 1 << dy;
                     }
                 }
@@ -585,23 +661,32 @@ pub fn post_frame(
             )?;
         }
         Proto::Sixel => {
-            let (dw, dh) = (
-                disc.width as usize * DENSITY_X as usize,
-                disc.height as usize * DENSITY_Y as usize,
-            );
-            let (lw, lh) = (
-                logo.width as usize * DENSITY_X as usize,
-                logo.height as usize * DENSITY_Y as usize,
-            );
+            // Exact device pixels, not an assumed cell size: the image
+            // fills its cell rect one-for-one, so placement and centring
+            // are whatever the layout says.
+            let (cw, ch) = caps().cell();
+            let dims = |r: Rect| -> (usize, usize) {
+                let mut w = r.width as usize * cw as usize;
+                let mut h = r.height as usize * ch as usize;
+                // Keep the payload sane on enormous panels.
+                while w * h > 900_000 && w > 8 && h > 8 {
+                    w = (w / 2).max(8);
+                    h = (h / 2).max(8);
+                }
+                (w, h)
+            };
+            let (dw, dh) = dims(disc);
+            let (lw, lh) = dims(logo);
+            let page = crate::ui::brand::page_bg();
             write!(
                 out,
                 "\x1b[{};{}H{}\x1b[{};{}H{}",
                 disc.y + 1,
                 disc.x + 1,
-                sixel_escape(dw, dh, &crate::ui::brand::disc_rgb(dw, dh)),
+                sixel_escape_over(dw, dh, &crate::ui::brand::disc_rgb(dw, dh), Some(page)),
                 logo.y + 1,
                 logo.x + 1,
-                sixel_escape(lw, lh, &crate::ui::brand::wordmark_rgb(lw, lh))
+                sixel_escape_over(lw, lh, &crate::ui::brand::wordmark_rgb(lw, lh), Some(page))
             )?;
         }
     }
@@ -633,10 +718,40 @@ mod tests {
     }
 
     #[test]
+    fn cell_size_comes_from_the_host_report() {
+        // CSI 16 t: ESC [ 6 ; height ; width t
+        assert_eq!(parse_cell_size("\x1b[6;20;10t"), Some((10, 20)));
+        assert_eq!(parse_cell_size("\x1b[?62;4c\x1b[6;18;9t"), Some((9, 18)));
+        assert_eq!(parse_cell_size("\x1b[6;0;0t"), None);
+        assert_eq!(parse_cell_size("\x1b[?1;2c"), None);
+    }
+
+    #[test]
+    fn page_colour_pixels_stay_transparent() {
+        // A navy page with one ink column: only the ink is encoded.
+        let navy = (18u8, 20u8, 28u8);
+        let mut rgb = Vec::new();
+        for _ in 0..2 {
+            for _ in 0..4 {
+                rgb.extend_from_slice(&[navy.0, navy.1, navy.2]);
+            }
+        }
+        // Bottom-right cell pixel is ink.
+        let k = (2 * 4 - 1) * 3;
+        rgb[k] = 255;
+        rgb[k + 1] = 0;
+        rgb[k + 2] = 0;
+        let enc = sixel_escape_over(4, 2, &rgb, Some(navy));
+        assert!(enc.contains("\x1bP0;1;0q"));
+        assert!(enc.contains("#0;2;100;0;0"), "the ink colour is the palette");
+        assert!(!enc.contains("18"), "no page-colour palette entry");
+    }
+
+    #[test]
     fn sixel_escape_carries_a_raster_header_and_palette() {
         let rgb: Vec<u8> = vec![255, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0, 255];
         let enc = sixel_escape(2, 2, &rgb);
-        assert!(enc.starts_with("\x1bPq"), "DCS introducer");
+        assert!(enc.starts_with("\x1bP0;1;0q"), "DCS with P2=1 transparency");
         assert!(enc.contains("\"1;1;2;2"), "raster attributes");
         assert!(enc.contains("#0;2;"), "palette entry");
         assert!(enc.ends_with("\x1b\\"), "string terminator");

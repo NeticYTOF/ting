@@ -1711,7 +1711,16 @@ async fn splash_art_rows_do_not_repeat_more_than_reference() {
                 app.tour_step = Some(0);
             }
             let rows = vec_for(w, h, &mut app).await;
-            let ink = rows.iter().filter(|r| r.chars().any(|c| ting::ui::brand::is_ink_char(c))).count();
+            // Only the branding band: the progress line uses the same
+            // dot glyphs and must not count as art.
+            let band = rows
+                .iter()
+                .position(|r| r.contains("Some \"ting\""))
+                .unwrap_or(rows.len());
+            let ink = rows[..band]
+                .iter()
+                .filter(|r| r.chars().any(ting::ui::brand::is_ink_char))
+                .count();
             let mark = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
             let disc = ink.saturating_sub(mark);
             let cap = (ting::ui::splash::branding_width(ratatui::layout::Rect::new(
