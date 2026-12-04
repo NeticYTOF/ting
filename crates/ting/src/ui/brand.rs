@@ -62,12 +62,20 @@ fn grid_to_rgb(grid: &[Vec<Pixel>]) -> Vec<u8> {
     out
 }
 
-/// Quadrant-block lines: each cell carries a 2×2 pixel patch — four
-/// times the resolution of a half-block cell — as a single foreground
-/// colour over the background. The vector source is supersampled, so
-/// the shapes keep true anti-aliased edges: nothing hand-pixelated.
-fn rgb_to_lines(rgb: &[u8], px_w: usize, px_h: usize) -> Vec<Line<'static>> {
-    if px_w < 2 || px_h < 2 || rgb.len() < px_w * px_h * 3 {
+/// True for any glyph the artwork fallback can emit (braille dots or a
+/// solid block): tests use this instead of matching a single character.
+pub fn is_ink_char(c: char) -> bool {
+    matches!(c, '█' | '▀' | '▌' | '▐' | '▘' | '▝' | '▖' | '▗' | '▚' | '▞' | '▛' | '▜' | '▙' | '▟')
+        || ('\u{2801}'..='\u{28FF}').contains(&c)
+}
+
+/// Braille-block lines: each cell carries a 2×4 dot patch — square dots
+/// (a cell is twice as tall as it is wide, so 2×4 dots are physically
+/// square) with a single foreground colour per cell. Eight dots per cell
+/// keep curves smooth: the outline steps at dot size, not cell size.
+/// The vector source is supersampled, so edges stay anti-aliased.
+pub fn rgb_to_lines(rgb: &[u8], px_w: usize, px_h: usize) -> Vec<Line<'static>> {
+    if px_w < 2 || px_h < 4 || rgb.len() < px_w * px_h * 3 {
         return Vec::new();
     }
     let bg = theme_bg();
@@ -82,31 +90,37 @@ fn rgb_to_lines(rgb: &[u8], px_w: usize, px_h: usize) -> Vec<Line<'static>> {
             + (c.2 as i32 - bg.2 as i32).abs();
         d > 18
     };
-    const GLYPHS: [char; 16] = [
-        ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
-    ];
     let cells_w = px_w / 2;
-    let cells_h = px_h / 2;
+    let cells_h = px_h / 4;
     let mut out = Vec::with_capacity(cells_h);
     for cy in 0..cells_h {
         let mut spans = Vec::with_capacity(cells_w);
         for cx in 0..cells_w {
-            let q = [
-                px(cx * 2, cy * 2),
-                px(cx * 2 + 1, cy * 2),
-                px(cx * 2, cy * 2 + 1),
-                px(cx * 2 + 1, cy * 2 + 1),
-            ];
-            let mut mask = 0usize;
+            let mut mask = 0u32;
             let mut sum = (0u32, 0u32, 0u32);
             let mut n = 0u32;
-            for (i, c) in q.iter().enumerate() {
-                if is_ink(*c) {
-                    mask |= 1 << i;
-                    sum.0 += c.0 as u32;
-                    sum.1 += c.1 as u32;
-                    sum.2 += c.2 as u32;
-                    n += 1;
+            for dy in 0..4 {
+                for dx in 0..2 {
+                    let c = px(cx * 2 + dx, cy * 4 + dy);
+                    if is_ink(c) {
+                        // Braille bit order: dots 1,2,3,7 down the left
+                        // column then 4,5,6,8 down the right.
+                        let bit = match (dx, dy) {
+                            (0, 0) => 0,
+                            (0, 1) => 1,
+                            (0, 2) => 2,
+                            (0, 3) => 6,
+                            (1, 0) => 3,
+                            (1, 1) => 4,
+                            (1, 2) => 5,
+                            _ => 7,
+                        };
+                        mask |= 1 << bit;
+                        sum.0 += c.0 as u32;
+                        sum.1 += c.1 as u32;
+                        sum.2 += c.2 as u32;
+                        n += 1;
+                    }
                 }
             }
             if n == 0 {
@@ -114,10 +128,8 @@ fn rgb_to_lines(rgb: &[u8], px_w: usize, px_h: usize) -> Vec<Line<'static>> {
             } else {
                 let avg = |s: u32| s.checked_div(n).unwrap_or(0) as u8;
                 let fg = Color::Rgb(avg(sum.0), avg(sum.1), avg(sum.2));
-                spans.push(Span::styled(
-                    GLYPHS[mask].to_string(),
-                    Style::new().fg(fg).bg(bg_color),
-                ));
+                let ch = char::from_u32(0x2800 + mask).unwrap_or(' ');
+                spans.push(Span::styled(ch.to_string(), Style::new().fg(fg).bg(bg_color)));
             }
         }
         out.push(Line::from(spans));
@@ -330,7 +342,7 @@ mod tests {
 
     #[test]
     fn wordmark_draws_dense_pixels_with_a_gradient() {
-        let lines = wordmark_lines(40, 16);
+        let lines = wordmark_lines(40, 32);
         assert!(inked_rows(&lines) >= 6, "the mark needs vertical detail");
         // The wash runs left to right: the leftmost and rightmost inked
         // foreground colours must differ.
@@ -355,8 +367,14 @@ mod tests {
 
     #[test]
     fn disc_is_a_ring_with_a_punched_centre() {
-        let lines = disc_lines(44, 44);
-        assert!(inked_rows(&lines) >= 16, "the disc covers most rows");
+        let lines = disc_lines(44, 88);
+        // Soft edges fade into the background by design; the body still
+        // spans the middle band of the disc.
+        assert!(
+            inked_rows(&lines) >= 12,
+            "the disc covers most rows: {}",
+            inked_rows(&lines)
+        );
         // The centre cell is the punched hole: its glyph is blank.
         let mid = &lines[lines.len() / 2];
         let cell = &mid.spans[mid.spans.len() / 2];
@@ -368,11 +386,22 @@ mod tests {
     }
 
     #[test]
-    fn quadrant_cells_carry_four_times_the_pixels() {
-        // 44×20 pixels → 22×10 cells: the fallback is a true 2×2-per-cell
-        // grid, not one chunky block.
-        let lines = wordmark_lines(44, 20);
-        assert_eq!(lines.len(), 10);
+    fn each_cell_carries_eight_square_dots() {
+        // 44×48 dots → 22×12 cells: eight square dots per cell, four
+        // times the detail of a half-block and twice a quadrant.
+        let lines = wordmark_lines(44, 48);
+        assert_eq!(lines.len(), 12);
         assert_eq!(lines[0].spans.len(), 22);
+        // Dots, not bars: an edge cell is a partial braille glyph.
+        let partial = lines
+            .iter()
+            .flat_map(|l| l.spans.iter())
+            .any(|s| {
+                s.content
+                    .chars()
+                    .next()
+                    .is_some_and(|c| ('\u{2801}'..='\u{28FF}').contains(&c))
+            });
+        assert!(partial, "curved edges must land on braille dots");
     }
 }

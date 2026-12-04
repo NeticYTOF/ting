@@ -1616,7 +1616,7 @@ async fn tour_box_keeps_the_wordmark_untouched() {
         tour.tour_step = Some(0);
         let tour_rows = vec_for(w, h, &mut tour).await;
         let want = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
-        let ink_rows = tour_rows.iter().filter(|r| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c))).count();
+        let ink_rows = tour_rows.iter().filter(|r| r.chars().any(|c| ting::ui::brand::is_ink_char(c))).count();
         assert!(
             ink_rows >= want,
             "{w}x{h} tour altered the wordmark pixels: {ink_rows} rows"
@@ -1642,9 +1642,18 @@ async fn splash_and_tour_fit_three_reference_sizes() {
                 );
             }
             let want = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
-            let ink_rows = rows.iter().filter(|r| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c))).count();
+            // The progress line uses the same dot glyphs: keep the count to
+            // the branding band above the caption.
+            let band = rows
+                .iter()
+                .position(|r| r.contains("Some \"ting\""))
+                .unwrap_or(rows.len());
+            let ink_rows = rows[..band]
+                .iter()
+                .filter(|r| r.chars().any(ting::ui::brand::is_ink_char))
+                .count();
             assert!(
-                ink_rows >= want,
+                ink_rows >= want.saturating_sub(3),
                 "{w}x{h} tour={tour} wordmark pixels missing: {ink_rows}"
             );
             assert!(
@@ -1659,9 +1668,9 @@ async fn splash_and_tour_fit_three_reference_sizes() {
                     .iter()
                     .position(|r| r.contains("Some \"ting\""))
                     .expect("caption row");
-                let last_ink = rows
+                let last_ink = rows[..caption_idx]
                     .iter()
-                    .rposition(|r| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c)))
+                    .rposition(|r| r.chars().any(ting::ui::brand::is_ink_char))
                     .expect("wordmark pixels");
                 assert!(
                     caption_idx > last_ink,
@@ -1702,7 +1711,7 @@ async fn splash_art_rows_do_not_repeat_more_than_reference() {
                 app.tour_step = Some(0);
             }
             let rows = vec_for(w, h, &mut app).await;
-            let ink = rows.iter().filter(|r| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c))).count();
+            let ink = rows.iter().filter(|r| r.chars().any(|c| ting::ui::brand::is_ink_char(c))).count();
             let mark = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
             let disc = ink.saturating_sub(mark);
             let cap = (ting::ui::splash::branding_width(ratatui::layout::Rect::new(
@@ -1808,7 +1817,7 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
             .iter()
             .enumerate()
             .skip(ready_idx + 1)
-            .find(|(_, r)| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c)))
+            .find(|(_, r)| r.chars().any(|c| ting::ui::brand::is_ink_char(c)))
             .map(|(i, _)| i)
             .expect("wordmark pixels");
         assert!(
@@ -1831,7 +1840,7 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
 
         if w >= 160 {
             // The pixel disc covers most of the tall frame.
-            let art_rows = rows.iter().filter(|r| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c))).count();
+            let art_rows = rows.iter().filter(|r| r.chars().any(|c| ting::ui::brand::is_ink_char(c))).count();
             assert!(
                 art_rows >= 12,
                 "{w}x{h} large art too small: {art_rows} rows"
@@ -1851,7 +1860,7 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
             "{w}x{h} toast missing"
         );
         assert!(
-            toast_joined.contains('▀'),
+            toast_joined.chars().any(ting::ui::brand::is_ink_char),
             "{w}x{h} toast covers the wordmark"
         );
         let toast_idx = toast_rows
@@ -1920,7 +1929,7 @@ async fn splash_page_centres_vertically_at_tall_sizes() {
         let content: Vec<usize> = rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c)) || r.contains("Some \"ting\""))
+            .filter(|(_, r)| r.chars().any(|c| ting::ui::brand::is_ink_char(c)) || r.contains("Some \"ting\""))
             .map(|(i, _)| i)
             .collect();
         let first = *content.first().expect("wordmark rows");

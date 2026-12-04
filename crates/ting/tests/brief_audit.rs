@@ -512,12 +512,12 @@ async fn splash_wordmark_is_legible_without_disc_overlap() {
         // carries dense ink rows, never block-letter ASCII, and the old
         // shaded disc glyphs are gone from every row.
         let want = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
-        let ink_rows = rows.iter().filter(|r| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c))).count();
+        let ink_rows = rows.iter().filter(|r| r.chars().any(|c| ting::ui::brand::is_ink_char(c))).count();
         assert!(
             ink_rows >= want,
             "{w}x{h}: only {ink_rows} pixel rows, want at least {want}"
         );
-        for row in rows.iter().filter(|r| r.chars().any(|c| "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█".contains(c))) {
+        for row in rows.iter().filter(|r| r.chars().any(|c| ting::ui::brand::is_ink_char(c))) {
             for glyph in ['h', 'y', 's', '/', '+'] {
                 assert!(
                     !row.contains(glyph),
@@ -579,7 +579,10 @@ async fn lowercase_wordmark_renders_with_gradient() {
         app.view = ting::app::View::Splash;
         let rows = rows_at(w, h, &mut app);
         let joined = rows.join("\n");
-        assert!(joined.contains('▀'), "{w}x{h} wordmark pixels missing");
+        assert!(
+            joined.chars().any(ting::ui::brand::is_ink_char),
+            "{w}x{h} wordmark pixels missing"
+        );
         let gradient = ting::ui::splash::wordmark_gradient();
         assert_ne!(gradient[0], gradient[1], "sky → lavender wash");
     }

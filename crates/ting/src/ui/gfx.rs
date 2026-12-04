@@ -1,10 +1,13 @@
 //! Graphics-protocol output for the splash artwork.
 //!
-//! On terminals that speak the kitty graphics protocol (kitty, WezTerm,
-//! Ghostty) the disc and the wordmark are transmitted as true images at
-//! 4× cell density — far sharper than any glyph art. Everywhere else the
-//! splash keeps the supersampled half-block renderer, so nothing ever
-//! looks pixelated. `TING_NO_GRAPHICS=1` forces the glyph path.
+//! Speaking kitty or sixel, the disc and the wordmark are transmitted as
+//! true images at cell-pixel density — sharper than any glyph art.
+//! Sixel support is probed once at startup: a DA1 query, the parent
+//! process chain (Windows Terminal by name), and the usual env hints —
+//! a ting started from a bare console still gets real pixels. Everywhere
+//! else the splash keeps the supersampled braille renderer, square dots
+//! at eight per cell. `TING_NO_GRAPHICS=1` forces glyphs; `TING_SIXEL=1`
+//! forces the sixel path.
 
 use ratatui::layout::Rect;
 use std::io::Write;
@@ -15,31 +18,6 @@ const LOGO_ID: u32 = 0x74696e68;
 pub const DENSITY_X: u16 = 4;
 pub const DENSITY_Y: u16 = 8;
 
-/// Whether the terminal speaks the kitty graphics protocol.
-pub fn kitty_supported() -> bool {
-    static ONCE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        if std::env::var_os("TING_NO_GRAPHICS")
-            .map(|v| v != "0")
-            .unwrap_or(false)
-        {
-            return false;
-        }
-        if std::env::var_os("KITTY_WINDOW_ID").is_some() {
-            return true;
-        }
-        let term = std::env::var("TERM")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if term.contains("kitty") || term.contains("ghostty") {
-            return true;
-        }
-        let prog = std::env::var("TERM_PROGRAM")
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        matches!(prog.as_str(), "wezterm" | "ghostty" | "kitty")
-    });
-    *ONCE
-}
 
 fn b64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -98,34 +76,142 @@ fn delete_escape(id: u32) -> String {
     format!("\x1b_Ga=d,d=I,i={id},q=2;\x1b\\")
 }
 
-/// Windows Terminal 1.22+ (and foot/wezterm-ish hosts) speak sixel.
-/// `WT_SESSION` identifies Windows Terminal; `TING_SIXEL=1` forces it and
-/// `TING_NO_GRAPHICS=1` disables every protocol.
-pub fn sixel_supported() -> bool {
-    static ONCE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        if std::env::var_os("TING_NO_GRAPHICS")
-            .map(|v| v != "0")
-            .unwrap_or(false)
-        {
-            return false;
-        }
-        if std::env::var_os("TING_SIXEL")
-            .map(|v| v != "0")
-            .unwrap_or(false)
-        {
+/// What the host told us about its graphics support. Filled once at
+/// startup by `probe_terminal`, after raw mode is on and before the first
+/// frame; env vars alone miss a ting started from a fresh console (an
+/// Explorer shortcut hands it a console that carries no WT_SESSION).
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Caps {
+    pub kitty: bool,
+    pub sixel: bool,
+}
+
+static PROBED: parking_lot::Mutex<Option<Caps>> = parking_lot::Mutex::new(None);
+
+fn env_flag(name: &str) -> bool {
+    std::env::var_os(name)
+        .map(|v| v != "0")
+        .unwrap_or(false)
+}
+
+fn kitty_env() -> bool {
+    std::env::var_os("KITTY_WINDOW_ID").is_some()
+        || std::env::var("TERM").is_ok_and(|t| t.contains("kitty"))
+        || std::env::var("TERM_PROGRAM").is_ok_and(|t| {
+            let t = t.to_ascii_lowercase();
+            t.contains("wezterm") || t.contains("ghostty")
+        })
+}
+
+fn sixel_env() -> bool {
+    if std::env::var_os("WT_SESSION").is_some() {
+        return true;
+    }
+    let term = std::env::var("TERM").unwrap_or_default().to_ascii_lowercase();
+    term.contains("sixel") || term == "foot" || term.starts_with("foot-")
+}
+
+/// A primary device-attributes reply carries attribute 4 when the host
+/// speaks sixel: ESC [ ? 1 ; 2 ; 4 c
+pub fn da1_has_sixel(reply: &str) -> bool {
+    // Only complete replies count: the sequence ends with a final 'c',
+    // so the trailing segment is an unterminated partial and is ignored.
+    let mut parts: Vec<&str> = reply.split('c').collect();
+    parts.pop(); // the segment after the last 'c' is unterminated
+    for part in parts {
+        let Some(idx) = part.find("[?") else { continue };
+        let params = &part[idx + 2..];
+        if params.split(';').any(|p| p.trim() == "4") {
             return true;
         }
-        // kitty-protocol hosts get the sharper path instead.
-        if kitty_supported() {
-            return false;
+    }
+    false
+}
+
+/// Probe the host once, from `run_with` right after the terminal is put
+/// into raw mode: environment hints, the parent process chain (Windows
+/// Terminal launches it by name even when WT_SESSION never reaches us),
+/// and a DA1 query for sixel support.
+pub fn probe_terminal() {
+    use std::io::IsTerminal;
+    if !std::io::stdout().is_terminal() {
+        return;
+    }
+    let mut caps = Caps {
+        kitty: kitty_env(),
+        sixel: sixel_env(),
+    };
+    // A DA1 reply is definitive: it either advertises sixel (attribute 4)
+    // or it does not. Only silence falls back to process/env heuristics.
+    let reply = da1_query();
+    let note;
+    match &reply {
+        Some(r) => {
+            caps.sixel = da1_has_sixel(r);
+            note = format!(" da1={:?}", r.escape_debug().to_string());
         }
-        if std::env::var_os("WT_SESSION").is_some() {
-            return true;
+        None => {
+            if !caps.sixel {
+                caps.sixel = parent_is_windows_terminal();
+            }
+            note = " da1=none".to_string();
         }
-        let term = std::env::var("TERM").unwrap_or_default().to_ascii_lowercase();
-        term.contains("sixel") || term == "foot" || term.starts_with("foot-")
+    }
+    // One line in ting.log: the exact evidence for the chosen protocol,
+    // so a "still chunky" report can be traced without a debugger.
+    if let Ok(dir) = ting_core::paths::ensure_ting_dir() {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("ting.log"))
+        {
+            let _ = writeln!(
+                f,
+                "graphics: kitty={} sixel={}{}",
+                caps.kitty, caps.sixel, note
+            );
+            let _ = f.flush();
+        }
+    }
+    *PROBED.lock() = Some(caps);
+}
+
+fn caps() -> Caps {
+    static ONCE: std::sync::LazyLock<Caps> = std::sync::LazyLock::new(|| {
+        use std::io::IsTerminal;
+        // Never emit graphics into a pipe: tests and redirects keep the
+        // glyph fallback and their text frames.
+        if !std::io::stdout().is_terminal() {
+            return Caps::default();
+        }
+        if let Some(probed) = *PROBED.lock() {
+            return probed;
+        }
+        // No probe (a host that never called it): best-effort env only.
+        Caps {
+            kitty: kitty_env(),
+            sixel: sixel_env(),
+        }
     });
     *ONCE
+}
+
+pub fn kitty_supported() -> bool {
+    caps().kitty
+}
+
+pub fn sixel_supported() -> bool {
+    if env_flag("TING_NO_GRAPHICS") {
+        return false;
+    }
+    if env_flag("TING_SIXEL") {
+        return true;
+    }
+    if caps().kitty {
+        return false;
+    }
+    caps().sixel
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -137,8 +223,6 @@ enum Proto {
 fn active_proto() -> Option<Proto> {
     static ONCE: std::sync::LazyLock<Option<Proto>> = std::sync::LazyLock::new(|| {
         use std::io::IsTerminal;
-        // Never emit graphics into a pipe: tests and redirects keep the
-        // glyph fallback and their text frames.
         if !std::io::stdout().is_terminal() {
             return None;
         }
@@ -151,6 +235,113 @@ fn active_proto() -> Option<Proto> {
         }
     });
     *ONCE
+}
+
+/// Ask for the primary device attributes (ESC [ c) and read whatever the
+/// host sends back inside `DA1_TIMEOUT`.
+#[cfg(windows)]
+fn da1_query() -> Option<String> {
+    use std::io::Write;
+    const DA1_TIMEOUT: u64 = 140;
+    let mut out = std::io::stdout();
+    out.write_all(b"\x1b[c").ok()?;
+    out.flush().ok()?;
+    win::read_console(DA1_TIMEOUT)
+}
+
+#[cfg(not(windows))]
+fn da1_query() -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn parent_is_windows_terminal() -> bool {
+    win::parent_is_windows_terminal()
+}
+
+#[cfg(not(windows))]
+fn parent_is_windows_terminal() -> bool {
+    false
+}
+
+#[cfg(windows)]
+mod win {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Storage::FileSystem::ReadFile;
+    use windows::Win32::System::Console::{
+        GetNumberOfConsoleInputEvents, GetStdHandle, STD_INPUT_HANDLE,
+    };
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+
+    /// Walk the parent chain by process id: Windows Terminal (or its
+    /// console host, OpenConsole) shows up even when the env is bare.
+    pub fn parent_is_windows_terminal() -> bool {
+        unsafe {
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+                return false;
+            };
+            let mut parents: std::collections::HashMap<u32, (u32, String)> =
+                std::collections::HashMap::new();
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snap, &mut entry).is_ok() {
+                loop {
+                    let name = String::from_utf16_lossy(&entry.szExeFile)
+                        .trim_end_matches('\0')
+                        .to_string();
+                    parents.insert(entry.th32ProcessID, (entry.th32ParentProcessID, name));
+                    if Process32NextW(snap, &mut entry).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snap);
+            let mut pid = std::process::id();
+            for _ in 0..12 {
+                let Some((ppid, _)) = parents.get(&pid) else { break };
+                let Some((_, name)) = parents.get(ppid) else { break };
+                let lower = name.to_ascii_lowercase();
+                if lower.contains("windowsterminal") || lower.contains("openconsole") {
+                    return true;
+                }
+                if lower == "explorer.exe" || lower == "svchost.exe" || lower == "wininit.exe" {
+                    break;
+                }
+                pid = *ppid;
+            }
+            false
+        }
+    }
+
+    /// Raw console read with a deadline; only what is already waiting is
+    /// consumed, so a stray keystroke cannot hang the probe.
+    pub fn read_console(ms: u64) -> Option<String> {
+        unsafe {
+            let h = GetStdHandle(STD_INPUT_HANDLE).ok()?;
+            let start = std::time::Instant::now();
+            let mut acc = String::new();
+            while start.elapsed() < std::time::Duration::from_millis(ms) {
+                let mut queued = 0u32;
+                let _ = GetNumberOfConsoleInputEvents(h, &mut queued);
+                if queued == 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                }
+                let mut buf = [0u8; 256];
+                let mut read = 0u32;
+                if ReadFile(h, Some(&mut buf), Some(&mut read), None).is_ok() && read > 0 {
+                    acc.push_str(&String::from_utf8_lossy(&buf[..read as usize]));
+                    if acc.contains('c') {
+                        return Some(acc);
+                    }
+                }
+            }
+            (!acc.is_empty()).then_some(acc)
+        }
+    }
 }
 
 /// True when either graphics protocol is live (the cell layer then keeps
@@ -426,6 +617,30 @@ pub fn post_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn da1_attribute_four_advertises_sixel() {
+        // Windows Terminal answers with attribute 4 when sixel is on.
+        assert!(da1_has_sixel("\x1b[?62;4;6;22c"));
+        assert!(da1_has_sixel("\x1b[?1;2;4c"));
+        // A host without sixel never reports 4.
+        assert!(!da1_has_sixel("\x1b[?1;2c"));
+        assert!(!da1_has_sixel("\x1b[?62;22c"));
+        // Noise or a missing reply is not a capability.
+        assert!(!da1_has_sixel(""));
+        assert!(!da1_has_sixel("plain text"));
+        assert!(!da1_has_sixel("\x1b[?4"));
+    }
+
+    #[test]
+    fn sixel_escape_carries_a_raster_header_and_palette() {
+        let rgb: Vec<u8> = vec![255, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0, 255];
+        let enc = sixel_escape(2, 2, &rgb);
+        assert!(enc.starts_with("\x1bPq"), "DCS introducer");
+        assert!(enc.contains("\"1;1;2;2"), "raster attributes");
+        assert!(enc.contains("#0;2;"), "palette entry");
+        assert!(enc.ends_with("\x1b\\"), "string terminator");
+    }
 
     #[test]
     fn base64_matches_the_standard_alphabet() {

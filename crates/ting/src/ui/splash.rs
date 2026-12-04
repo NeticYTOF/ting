@@ -267,7 +267,7 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
             f.render_widget(
                 Paragraph::new(crate::ui::brand::disc_lines(
                     right.width as usize * 2,
-                    disc_rows as usize * 2,
+                    disc_rows as usize * 4,
                 ))
                 .style(Style::new().bg(BG())),
                 disc_block,
@@ -313,7 +313,7 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
         f.render_widget(
             Paragraph::new(crate::ui::brand::wordmark_lines(
                 right.width as usize * 2,
-                title_rows as usize * 2,
+                title_rows as usize * 4,
             ))
             .style(Style::new().bg(BG())),
             title_area,

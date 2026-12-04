@@ -411,6 +411,9 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
 
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture);
     let mut terminal = ratatui::init();
+    // Terminal capabilities: DA1 + parent process + env, once, before
+    // the first frame so the splash can pick its protocol up front.
+    crate::ui::gfx::probe_terminal();
     let result = ui_loop(
         &mut terminal,
         App {
