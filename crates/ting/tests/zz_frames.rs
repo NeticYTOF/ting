@@ -276,7 +276,12 @@ fn rich_app() -> ting::app::App {
 
 #[tokio::test]
 async fn dump_frames() {
-    for (w, h, tag) in [(140u16, 40u16, "a"), (100, 30, "b"), (180, 50, "c")] {
+    for (w, h, tag) in [
+        (140u16, 40u16, "a"),
+        (100, 30, "b"),
+        (160, 50, "d"),
+        (180, 50, "c"),
+    ] {
         let mut app = rich_app();
         dump(&format!("{}_player", tag), w, h, &mut app);
 
