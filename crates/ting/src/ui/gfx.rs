@@ -14,6 +14,7 @@ use std::io::Write;
 
 const DISC_ID: u32 = 0x74696e67;
 const LOGO_ID: u32 = 0x74696e68;
+const ART_ID: u32 = 0x74696e69;
 /// Pixels per cell: 4 across, 8 down — square pixels on a 1:2 cell.
 pub const DENSITY_X: u16 = 4;
 pub const DENSITY_Y: u16 = 8;
@@ -397,6 +398,16 @@ mod win {
     }
 }
 
+/// Device pixels per text cell as measured at probe time.
+pub fn cell_px() -> (u16, u16) {
+    caps().cell()
+}
+
+/// Encode a square cover for sixel placement (page colour transparent).
+pub fn sixel_cover(w: usize, h: usize, rgb: &[u8]) -> String {
+    sixel_escape_over(w, h, rgb, Some(crate::ui::brand::page_bg()))
+}
+
 /// True when either graphics protocol is live (the cell layer then keeps
 /// the artwork bands blank).
 pub fn graphics_active() -> bool {
@@ -585,6 +596,8 @@ pub struct Placed {
     pub disc: Option<Rect>,
     pub logo: Option<Rect>,
     pub size: (u16, u16),
+    /// The album-art panel's square rect, when the graphics pass owns it.
+    pub art: Option<Rect>,
 }
 
 static STATE: std::sync::LazyLock<parking_lot::Mutex<State>> =
@@ -595,6 +608,8 @@ struct State {
     placed: bool,
     disc: Rect,
     logo: Rect,
+    art: Option<Rect>,
+    art_key: String,
 }
 
 /// After each frame: place the artwork once per size, and clear it when
@@ -607,95 +622,202 @@ pub fn post_frame(
 ) -> std::io::Result<()> {
     let proto = active_proto();
     let mut state = STATE.lock();
-    let wanted = visible && proto.is_some() && placed.disc.is_some() && placed.logo.is_some();
-    if !wanted {
-        if state.placed {
-            match proto {
-                Some(Proto::Kitty) => {
-                    write!(out, "{}{}", delete_escape(DISC_ID), delete_escape(LOGO_ID))?;
+    let mut wrote = false;
+
+    // ---- splash group -------------------------------------------------
+    let splash_want = visible && placed.disc.is_some() && placed.logo.is_some();
+    if splash_want {
+        let (disc, logo) = (placed.disc.unwrap(), placed.logo.unwrap());
+        let same_size = state.placed && state.disc == disc && state.logo == logo;
+        if !same_size {
+            match proto.unwrap() {
+                Proto::Kitty => {
+                    let (dw, dh) = (
+                        disc.width as usize * DENSITY_X as usize,
+                        disc.height as usize * DENSITY_Y as usize,
+                    );
+                    let (lw, lh) = (
+                        logo.width as usize * DENSITY_X as usize,
+                        logo.height as usize * DENSITY_Y as usize,
+                    );
+                    write!(
+                        out,
+                        "{}{}",
+                        image_escape(
+                            DISC_ID,
+                            dw,
+                            dh,
+                            &crate::ui::brand::disc_rgb(dw, dh),
+                            disc
+                        ),
+                        image_escape(
+                            LOGO_ID,
+                            lw,
+                            lh,
+                            &crate::ui::brand::wordmark_rgb(lw, lh),
+                            logo
+                        )
+                    )?;
                 }
-                Some(Proto::Sixel) => {
-                    // Scrub the pixels with solid background blocks.
-                    for r in [state.disc, state.logo] {
-                        write!(
-                            out,
-                            "\x1b[{};{}H{}",
-                            r.y + 1,
-                            r.x + 1,
-                            bg_sixel(
-                                r.width as usize * DENSITY_X as usize,
-                                r.height as usize * DENSITY_Y as usize,
-                                theme_bg
-                            )
-                        )?;
+                Proto::Sixel => {
+                    // Exact device pixels, not an assumed cell size: the
+                    // image fills its cell rect one-for-one.
+                    let (cw, ch) = caps().cell();
+                    let dims = |r: Rect| -> (usize, usize) {
+                        let mut w = r.width as usize * cw as usize;
+                        let mut h = r.height as usize * ch as usize;
+                        while w * h > 900_000 && w > 8 && h > 8 {
+                            w = (w / 2).max(8);
+                            h = (h / 2).max(8);
+                        }
+                        (w, h)
+                    };
+                    let (dw, dh) = dims(disc);
+                    let (lw, lh) = dims(logo);
+                    let page = crate::ui::brand::page_bg();
+                    write!(
+                        out,
+                        "\x1b[{};{}H{}\x1b[{};{}H{}",
+                        disc.y + 1,
+                        disc.x + 1,
+                        sixel_escape_over(dw, dh, &crate::ui::brand::disc_rgb(dw, dh), Some(page)),
+                        logo.y + 1,
+                        logo.x + 1,
+                        sixel_escape_over(
+                            lw,
+                            lh,
+                            &crate::ui::brand::wordmark_rgb(lw, lh),
+                            Some(page)
+                        )
+                    )?;
+                }
+            }
+            wrote = true;
+            state.placed = true;
+            state.disc = disc;
+            state.logo = logo;
+        }
+    } else if state.placed {
+        match proto {
+            Some(Proto::Kitty) => {
+                write!(out, "{}{}", delete_escape(DISC_ID), delete_escape(LOGO_ID))?;
+            }
+            Some(Proto::Sixel) => {
+                for r in [state.disc, state.logo] {
+                    write!(
+                        out,
+                        "\x1b[{};{}H{}",
+                        r.y + 1,
+                        r.x + 1,
+                        bg_sixel(
+                            r.width as usize * DENSITY_X as usize,
+                            r.height as usize * DENSITY_Y as usize,
+                            theme_bg
+                        )
+                    )?;
+                }
+            }
+            None => {}
+        }
+        state.placed = false;
+        wrote = true;
+    }
+
+    // ---- album art ----------------------------------------------------
+    // Independent of the splash: the panel shows on its own screens.
+    let slot = crate::ui::artimg::current();
+    let wanted_art = placed.art.and_then(|rect| {
+        slot.filter(|(_, srect, _)| *srect == rect)
+            .map(|(key, _, px)| (rect, key, px))
+    });
+    match wanted_art {
+        Some((rect, key, px)) => {
+            if state.art != Some(rect) || state.art_key != key {
+                if let Some(old) = state.art {
+                    if old != rect {
+                        match proto {
+                            Some(Proto::Sixel) => {
+                                let (cw, ch) = caps().cell();
+                                write!(
+                                    out,
+                                    "\x1b[{};{}H{}",
+                                    old.y + 1,
+                                    old.x + 1,
+                                    bg_sixel(
+                                        old.width as usize * cw as usize,
+                                        old.height as usize * ch as usize,
+                                        theme_bg
+                                    )
+                                )?;
+                            }
+                            Some(Proto::Kitty) => {
+                                write!(out, "{}", delete_escape(ART_ID))?;
+                            }
+                            None => {}
+                        }
                     }
                 }
-                None => {}
-            }
-            out.flush()?;
-            state.placed = false;
-        }
-        return Ok(());
-    }
-    let (disc, logo) = (placed.disc.unwrap(), placed.logo.unwrap());
-    let same_size =
-        state.placed && state.disc == disc && state.logo == logo;
-    if same_size {
-        return Ok(());
-    }
-    match proto.unwrap() {
-        Proto::Kitty => {
-            let (dw, dh) = (
-                disc.width as usize * DENSITY_X as usize,
-                disc.height as usize * DENSITY_Y as usize,
-            );
-            let (lw, lh) = (
-                logo.width as usize * DENSITY_X as usize,
-                logo.height as usize * DENSITY_Y as usize,
-            );
-            write!(
-                out,
-                "{}{}",
-                image_escape(DISC_ID, dw, dh, &crate::ui::brand::disc_rgb(dw, dh), disc),
-                image_escape(LOGO_ID, lw, lh, &crate::ui::brand::wordmark_rgb(lw, lh), logo)
-            )?;
-        }
-        Proto::Sixel => {
-            // Exact device pixels, not an assumed cell size: the image
-            // fills its cell rect one-for-one, so placement and centring
-            // are whatever the layout says.
-            let (cw, ch) = caps().cell();
-            let dims = |r: Rect| -> (usize, usize) {
-                let mut w = r.width as usize * cw as usize;
-                let mut h = r.height as usize * ch as usize;
-                // Keep the payload sane on enormous panels.
-                while w * h > 900_000 && w > 8 && h > 8 {
-                    w = (w / 2).max(8);
-                    h = (h / 2).max(8);
+                if let Some((_, sixel, rgb, dims)) = crate::ui::artimg::ready(rect) {
+                    match proto {
+                        Some(Proto::Kitty) => {
+                            write!(
+                                out,
+                                "{}",
+                                image_escape(ART_ID, dims.0, dims.1, &rgb, rect)
+                            )?;
+                        }
+                        Some(Proto::Sixel) => {
+                            write!(
+                                out,
+                                "\x1b[{};{}H{}",
+                                rect.y + 1,
+                                rect.x + 1,
+                                sixel
+                            )?;
+                        }
+                        None => {}
+                    }
+                    state.art = Some(rect);
+                    state.art_key = key;
+                    wrote = true;
+                    let _ = px;
                 }
-                (w, h)
-            };
-            let (dw, dh) = dims(disc);
-            let (lw, lh) = dims(logo);
-            let page = crate::ui::brand::page_bg();
-            write!(
-                out,
-                "\x1b[{};{}H{}\x1b[{};{}H{}",
-                disc.y + 1,
-                disc.x + 1,
-                sixel_escape_over(dw, dh, &crate::ui::brand::disc_rgb(dw, dh), Some(page)),
-                logo.y + 1,
-                logo.x + 1,
-                sixel_escape_over(lw, lh, &crate::ui::brand::wordmark_rgb(lw, lh), Some(page))
-            )?;
+            }
+        }
+        None => {
+            if state.art.is_some() {
+                match proto {
+                    Some(Proto::Kitty) => {
+                        write!(out, "{}", delete_escape(ART_ID))?;
+                    }
+                    Some(Proto::Sixel) => {
+                        if let Some(old) = state.art {
+                            let (cw, ch) = caps().cell();
+                            write!(
+                                out,
+                                "\x1b[{};{}H{}",
+                                old.y + 1,
+                                old.x + 1,
+                                bg_sixel(
+                                    old.width as usize * cw as usize,
+                                    old.height as usize * ch as usize,
+                                    theme_bg
+                                )
+                            )?;
+                        }
+                    }
+                    None => {}
+                }
+                state.art = None;
+                state.art_key.clear();
+                wrote = true;
+            }
         }
     }
-    out.flush()?;
-    *state = State {
-        placed: true,
-        disc,
-        logo,
-    };
+
+    if wrote {
+        out.flush()?;
+    }
     Ok(())
 }
 

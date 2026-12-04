@@ -22,10 +22,68 @@ pub fn render_path(path: &str, cols: u16, rows: u16) -> Result<Vec<String>, Stri
     let mut fh = ((ih * scale).round() as u32).clamp(2, rows * 2);
     fh &= !1; // whole cells only
     let fh = fh.max(2);
-    let resized = img.resize_exact(fw, fh, FilterType::Lanczos3);
+    // Area-averaged downscale, then a per-cell choice between a half
+    // block and a two-colour quadrant: whichever reconstructs the cell
+    // with less error wins. Quadrants carry four pixels per cell, so
+    // curves step at half-cell width instead of full.
+    // Two pixels per cell horizontally (quadrants), two vertically (the
+    // half-block pair): a cell owns a 2×2 patch of the source.
+    let px_w = (fw * 2).min(cols * 2);
+    let px_h = fh & !1;
+    let resized = img.resize_exact(px_w, px_h, FilterType::Triangle);
     let rgba = resized.to_rgba8();
     let (w, h) = rgba.dimensions();
-    let pad = ((cols - w) / 2) as usize;
+    let cells_w = (w / 2).max(1);
+    let pad = ((cols - cells_w) / 2) as usize;
+
+    #[derive(Clone, Copy, Default)]
+    struct Rgb {
+        r: f64,
+        g: f64,
+        b: f64,
+    }
+    impl Rgb {
+        fn of(p: &image::Rgba<u8>) -> Self {
+            Self {
+                r: p[0] as f64,
+                g: p[1] as f64,
+                b: p[2] as f64,
+            }
+        }
+        fn avg(items: &[&image::Rgba<u8>]) -> Self {
+            let n = items.len().max(1) as f64;
+            let mut c = Self::default();
+            for p in items {
+                c.r += p[0] as f64;
+                c.g += p[1] as f64;
+                c.b += p[2] as f64;
+            }
+            Self {
+                r: c.r / n,
+                g: c.g / n,
+                b: c.b / n,
+            }
+        }
+        fn dist2(self, p: &image::Rgba<u8>) -> f64 {
+            let dr = self.r - p[0] as f64;
+            let dg = self.g - p[1] as f64;
+            let db = self.b - p[2] as f64;
+            dr * dr + dg * dg + db * db
+        }
+        fn ansi(self, layer: u8) -> String {
+            format!(
+                "\x1b[{};2;{};{};{}m",
+                layer,
+                self.r.round() as u8,
+                self.g.round() as u8,
+                self.b.round() as u8
+            )
+        }
+    }
+
+    const QUADRANT: [char; 16] = [
+        ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+    ];
 
     let mut lines = Vec::with_capacity((h / 2) as usize);
     for cy in 0..(h / 2) {
@@ -33,13 +91,61 @@ pub fn render_path(path: &str, cols: u16, rows: u16) -> Result<Vec<String>, Stri
         let y1 = cy * 2 + 1;
         let mut line = String::with_capacity(w as usize * 24 + pad);
         line.push_str(&" ".repeat(pad));
-        for x in 0..w {
-            let top = rgba.get_pixel(x, y0);
-            let bot = rgba.get_pixel(x, y1);
-            line.push_str(&format!(
-                "\x1b[38;2;{};{};{};48;2;{};{};{}m\u{2580}",
-                top[0], top[1], top[2], bot[0], bot[1], bot[2]
-            ));
+        for x in 0..cells_w {
+            let x0 = x * 2;
+            let x1 = x0 + 1;
+            let (tl, tr, bl, br) = (
+                *rgba.get_pixel(x0, y0),
+                *rgba.get_pixel(x1.min(w - 1), y0),
+                *rgba.get_pixel(x0, y1),
+                *rgba.get_pixel(x1.min(w - 1), y1),
+            );
+            // Half block: the two-row split the old renderer used.
+            let half_fg = Rgb::avg(&[&tl, &tr]);
+            let half_bg = Rgb::avg(&[&bl, &br]);
+            let half_err = half_fg.dist2(&tl)
+                + half_fg.dist2(&tr)
+                + half_bg.dist2(&bl)
+                + half_bg.dist2(&br);
+
+            // Quadrant: split the 2×2 patch into two colour groups.
+            let pixels = [tl, tr, bl, br];
+            let seed_a = Rgb::of(&pixels[0]);
+            let seed_b = Rgb::of(&pixels[3]);
+            let mut mask = 0usize;
+            for (i, p) in pixels.iter().enumerate() {
+                if seed_a.dist2(p) <= seed_b.dist2(p) {
+                    mask |= 1 << i;
+                }
+            }
+            let mut group_a: Vec<&image::Rgba<u8>> = Vec::new();
+            let mut group_b: Vec<&image::Rgba<u8>> = Vec::new();
+            for (i, p) in pixels.iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    group_a.push(p);
+                } else {
+                    group_b.push(p);
+                }
+            }
+            let quad_err = if group_a.is_empty() || group_b.is_empty() {
+                f64::MAX
+            } else {
+                let a = Rgb::avg(&group_a);
+                let b = Rgb::avg(&group_b);
+                group_a.iter().map(|p| a.dist2(p)).sum::<f64>()
+                    + group_b.iter().map(|p| b.dist2(p)).sum::<f64>()
+            };
+            if quad_err <= half_err {
+                let a = Rgb::avg(&group_a);
+                let b = Rgb::avg(&group_b);
+                line.push_str(&a.ansi(38));
+                line.push_str(&b.ansi(48));
+                line.push(QUADRANT[mask]);
+            } else {
+                line.push_str(&half_fg.ansi(38));
+                line.push_str(&half_bg.ansi(48));
+                line.push('\u{2580}');
+            }
         }
         line.push_str("\x1b[0m");
         lines.push(line);

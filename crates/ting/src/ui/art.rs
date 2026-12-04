@@ -3,7 +3,7 @@
 //! Empty and loading states are centered — vertically and horizontally over
 //! the panel's inside — and wrapped to its width so they stay pleasant at
 //! any terminal size from 80 up.
-use crate::ui::{ACCENT, DIM};
+use crate::ui::{ACCENT, BG, DIM};
 
 use crate::app::App;
 use parking_lot::RwLock;
@@ -107,6 +107,31 @@ pub fn draw_art(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     // The palette answer must not wait on an art redraw: switching to the
     // album theme mid-song has to pick up the cover already on screen.
     spawn_album_palette(app, &track);
+
+    // Real pixels when the terminal speaks them: the largest square that
+    // fits the panel, centred, cover-cropped never — the whole frame is
+    // area-averaged into the square, and the post-frame pass places it.
+    if crate::ui::gfx::graphics_active() {
+        let (cw, ch) = crate::ui::gfx::cell_px();
+        let side_px = (inner.width as usize * cw as usize)
+            .min(inner.height as usize * ch as usize);
+        if side_px >= 48 {
+            let cols = (side_px / cw as usize).max(1) as u16;
+            let rows = (side_px / ch as usize).max(1) as u16;
+            let rect = Rect {
+                x: inner.x + inner.width.saturating_sub(cols) / 2,
+                y: inner.y + inner.height.saturating_sub(rows) / 2,
+                width: cols,
+                height: rows,
+            };
+            let px = (cols as usize * cw as usize, rows as usize * ch as usize);
+            crate::ui::artimg::ensure(&track, rect, px);
+            f.render_widget(Block::new().style(Style::new().bg(BG())), rect);
+            app.gfx.art = Some(rect);
+            app.art_track_id = Some(track.id.clone());
+            return;
+        }
+    }
 
     let lines = app.art_state.lines.read().clone();
     // While the first render for this track is in flight, show a hint.

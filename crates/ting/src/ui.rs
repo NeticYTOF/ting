@@ -1,6 +1,7 @@
 //! Terminal UI: splash (A) + player (B) layouts, input, art integration.
 #![allow(non_snake_case)]
 pub mod art;
+pub mod artimg;
 pub mod desktop_pill;
 mod detail;
 mod discover;
@@ -260,6 +261,10 @@ impl VisualizerKind {
 }
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
+    // Graphics rects are re-recorded every frame by whichever view owns
+    // them; a clear slate here means leaving a view also retires its
+    // images.
+    app.gfx = Default::default();
     // A toast belongs to the screen that raised it: switching views
     // retires it so stale messages never leak across screens.
     if app.last_drawn_view.is_some() && app.last_drawn_view != Some(app.view) {

@@ -1937,6 +1937,7 @@ dependencies = [
  "dirs",
  "fastrand",
  "futures",
+ "image",
  "lofty",
  "parking_lot",
  "ratatui",
