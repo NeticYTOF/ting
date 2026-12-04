@@ -507,18 +507,21 @@ async fn splash_wordmark_is_legible_without_disc_overlap() {
         let mut app = test_app();
         app.view = ting::app::View::Splash;
         let rows = rows_at(w, h, &mut app);
-        for expected in ting::ui::splash::wordmark_rows_for_frame(w, h) {
-            let needle = expected.trim();
-            assert!(
-                rows.iter().any(|r| r.contains(needle)),
-                "{w}x{h} misses wordmark row {needle:?}"
-            );
-        }
-        for row in &rows {
-            if row.contains('█') {
-                for glyph in ['h', 'y', 's', 'o', '/', '+'] {
-                    assert!(!row.contains(glyph), "{w}x{h} disc bled into {row:?}");
-                }
+        // The brand is drawn as half-block pixels now: the wordmark block
+        // carries dense ink rows, never block-letter ASCII, and the old
+        // shaded disc glyphs are gone from every row.
+        let want = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
+        let ink_rows = rows.iter().filter(|r| r.contains('▀')).count();
+        assert!(
+            ink_rows >= want,
+            "{w}x{h}: only {ink_rows} pixel rows, want at least {want}"
+        );
+        for row in rows.iter().filter(|r| r.contains('▀')) {
+            for glyph in ['h', 'y', 's', '/', '+'] {
+                assert!(
+                    !row.contains(glyph),
+                    "{w}x{h} old ascii art bled into {row:?}"
+                );
             }
         }
     }
@@ -575,15 +578,9 @@ async fn lowercase_wordmark_renders_with_gradient() {
         app.view = ting::app::View::Splash;
         let rows = rows_at(w, h, &mut app);
         let joined = rows.join("\n");
-        for row in ting::ui::splash::wordmark_rows_for_frame(w, h) {
-            let needle = row.trim_matches(' ');
-            assert!(
-                joined.contains(needle),
-                "{w}x{h} wordmark row {needle:?} missing"
-            );
-        }
+        assert!(joined.contains('▀'), "{w}x{h} wordmark pixels missing");
         let gradient = ting::ui::splash::wordmark_gradient();
-        assert_ne!(gradient[0], gradient[4], "gradient changes top to bottom");
+        assert_ne!(gradient[0], gradient[1], "sky → lavender wash");
     }
 }
 

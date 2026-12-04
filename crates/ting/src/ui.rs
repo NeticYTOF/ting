@@ -7,6 +7,7 @@ mod discover;
 mod motif;
 pub mod overlays;
 mod pill;
+pub mod brand;
 pub mod player;
 mod playlists_ui;
 pub mod settings_ui;
@@ -38,24 +39,24 @@ pub fn footer_hint(app: &App) -> &'static str {
         "↑↓ choose · ENTER switch · Esc close"
     } else {
         match app.view {
-            View::Settings => "↑↓ move · ←→ change · ? help · Esc back",
-            View::Discover => "ENTER play · ? help · Esc back",
-            View::Stats => "S switch view · ? help · Esc back",
-            View::NowPlayingViz => "V style · c family · SPACE pause · ? help · Esc back",
+            View::Settings => "↑↓ move · ←→ change · ? help · Esc back · q quit",
+            View::Discover => "ENTER play · ? help · Esc back · q quit",
+            View::Stats => "S switch view · ? help · Esc back · q quit",
+            View::NowPlayingViz => "V style · c family · SPACE pause · Esc back · q quit",
             View::Splash => "←→ choose · ENTER open · ? help · q quit",
-            View::AlbumDetail | View::ArtistDetail => "↑↓ choose · ENTER play · a queue · Esc back",
+            View::AlbumDetail | View::ArtistDetail => "↑↓ choose · ENTER play · a queue · Esc back · q quit",
             View::Player => match app.tab {
-                Tab::Queue => "J/K move · x remove · C clear · L save · ? help",
-                Tab::Lyrics => "l refetch · Ctrl-[ ] sync · TAB view · ? help",
+                Tab::Queue => "J/K move · x remove · C clear · L save · Esc back · q quit",
+                Tab::Lyrics => "l refetch · Ctrl-[ ] sync · TAB view · Esc back · q quit",
                 Tab::NowPlaying => match app.selected_sidebar {
                     crate::app::SidebarSection::TopTracks => {
-                        "↑↓ browse · ENTER play · > sort · G/B filter · ? help"
+                        "↑↓ browse · ENTER play · > sort · G/B filter · Esc back · q quit"
                     }
                     crate::app::SidebarSection::TopArtists => {
-                        "↑↓ browse · ENTER artist · G filter · ? help"
+                        "↑↓ browse · ENTER artist · G filter · Esc back · q quit"
                     }
                     crate::app::SidebarSection::RecentlyPlayed => {
-                        "space play/pause · n/b skip · ←→ seek · / search · ? help"
+                        "space play/pause · n/b skip · ←→ seek · / search · Esc back · q quit"
                     }
                 },
             },
@@ -1145,13 +1146,12 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     }
     if matches!(app.view, View::ArtistDetail | View::AlbumDetail) {
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') => {
-                if !app.go_back() {
-                    app.view = View::Splash;
-                }
+            KeyCode::Esc => {
+                app.back();
                 app.detail_tracks.clear();
                 app.detail_sel = 0;
             }
+            KeyCode::Char('q') => app.should_quit = true,
             KeyCode::Up => app.detail_sel = app.detail_sel.saturating_sub(1),
             KeyCode::Down => {
                 let len = app.detail_tracks.len();
@@ -1515,13 +1515,14 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.goto(View::Settings);
         }
         KeyCode::Char('q') if key.modifiers.is_empty() => {
-            // q is "back", one screen at a time; only the root quits.
-            app.back_or_quit();
+            // q quits from any screen; text inputs take the letter first
+            // and return long before this arm.
+            app.should_quit = true;
         }
         KeyCode::Esc => {
-            // Overlays closed earlier in this handler; now Esc walks the
-            // same stack q does.
-            app.back_or_quit();
+            // Overlays closed earlier in this handler; Esc walks the
+            // screen stack and never quits.
+            app.back();
         }
         KeyCode::Char('?') => app.show_help = true,
         KeyCode::Char(' ') => crate::audio::toggle(app).await,
@@ -2546,7 +2547,7 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
                 app.view = View::Splash;
             }
         }
-        KeyCode::Char('q') => app.back_or_quit(),
+        KeyCode::Char('q') => app.should_quit = true,
         KeyCode::Up => app.settings_sel = app.settings_sel.saturating_sub(1),
         KeyCode::Down => {
             if app.settings_sel + 1 < crate::ui::settings_ui::ROWS.len() {

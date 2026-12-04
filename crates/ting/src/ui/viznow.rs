@@ -565,6 +565,7 @@ fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
         ("/", "search"),
         ("?", "help"),
         ("Esc", "back"),
+        ("q", "quit"),
         ("s", "shuffle"),
         ("+/-", "vol"),
     ];

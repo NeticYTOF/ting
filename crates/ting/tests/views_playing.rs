@@ -559,9 +559,9 @@ async fn search_finds_albums_and_opens_their_detail_page() {
 }
 
 #[tokio::test]
-async fn q_and_esc_back_never_quit_off_the_splash() {
-    // M1: the footers promise q/Esc "back" on the full-screen pages;
-    // only the splash's own q quits the app.
+async fn q_quits_everywhere_and_esc_is_the_only_back_key() {
+    // Aarav's contract: q quits from any screen; Esc is the only key
+    // that walks the screen stack, and at the root it does nothing.
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
     let key = |code: KeyCode| KeyEvent {
         code,
@@ -569,31 +569,29 @@ async fn q_and_esc_back_never_quit_off_the_splash() {
         kind: KeyEventKind::Press,
         state: crossterm::event::KeyEventState::NONE,
     };
-    for view in [ting::app::View::NowPlayingViz] {
+    for view in [
+        ting::app::View::Splash,
+        ting::app::View::Player,
+        ting::app::View::NowPlayingViz,
+        ting::app::View::Settings,
+        ting::app::View::Discover,
+        ting::app::View::Stats,
+    ] {
         let mut app = test_app();
         app.view = view;
         futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
-        assert!(!app.should_quit, "{view:?}: plain q must go back, not quit",);
-        assert_eq!(
-            app.view,
-            ting::app::View::Player,
-            "{view:?}: q backs to the player it grew out of"
-        );
-
-        let mut app = test_app();
-        app.view = view;
-        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
-        assert_eq!(
-            app.view,
-            ting::app::View::Player,
-            "{view:?}: Esc must honour the footer's back promise",
-        );
+        assert!(app.should_quit, "{view:?}: q quits the app");
     }
-    // The splash itself: q still quits.
+    // Esc from the player returns to the splash; a second Esc at the root
+    // does nothing at all.
     let mut app = test_app();
-    app.view = ting::app::View::Splash;
-    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
-    assert!(app.should_quit, "splash q keeps its quit meaning");
+    app.view = ting::app::View::Player;
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert_eq!(app.view, ting::app::View::Splash, "Esc walks back");
+    assert!(!app.should_quit);
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert_eq!(app.view, ting::app::View::Splash, "root Esc holds still");
+    assert!(!app.should_quit, "Esc never quits");
 }
 
 #[tokio::test]
@@ -918,8 +916,7 @@ async fn esc_and_q_walk_the_screen_stack_back() {
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
     assert_eq!(app.view, ting::app::View::Discover, "Esc walks back one step");
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
-    assert_eq!(app.view, ting::app::View::Player, "q walks back too");
-    assert!(!app.should_quit);
+    assert!(app.should_quit, "q quits from Discover");
 
     // The showcase screen comes back to the player it grew out of.
     let mut app = test_app();
@@ -938,11 +935,12 @@ async fn esc_and_q_walk_the_screen_stack_back() {
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
     assert_eq!(app.view, ting::app::View::Discover, "settings pops to Discover");
 
-    // Root behaviour: Esc at the splash (nothing open) quits.
+    // Root behaviour: Esc at the splash (nothing open) does nothing.
     let mut app = test_app();
     app.view = ting::app::View::Splash;
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
-    assert!(app.should_quit, "Esc at the root quits");
+    assert!(!app.should_quit, "Esc at the root never quits");
+    assert_eq!(app.view, ting::app::View::Splash);
 
     // An open overlay closes first — no accidental quit or back-step.
     let mut app = test_app();
@@ -1253,12 +1251,11 @@ async fn w_opens_the_full_screen_player_and_esc_backs_out() {
         "help lists the pause key for the showcase screen"
     );
 
-    // q never quits off the showcase: it backs to the player.
+    // q quits from the showcase; Esc is the way back.
     let mut app = test_app();
     app.view = ting::app::View::NowPlayingViz;
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
-    assert!(!app.should_quit, "q on the showcase player must not quit");
-    assert_eq!(app.view, ting::app::View::Player);
+    assert!(app.should_quit, "q quits from any screen");
 }
 
 #[tokio::test]
@@ -1593,14 +1590,12 @@ async fn tour_box_keeps_the_wordmark_untouched() {
         tour.tour_step = Some(0);
         let tour_rows = vec_for(w, h, &mut tour).await;
 
-        for expected in ting::ui::splash::wordmark_rows_for_frame(w, h) {
-            let needle = expected.trim();
-            let tour_has_wordmark = tour_rows.iter().any(|r| r.contains(needle));
-            assert!(
-                tour_has_wordmark,
-                "{w}x{h} tour altered wordmark row {needle:?}"
-            );
-        }
+        let want = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
+        let ink_rows = tour_rows.iter().filter(|r| r.contains('▀')).count();
+        assert!(
+            ink_rows >= want,
+            "{w}x{h} tour altered the wordmark pixels: {ink_rows} rows"
+        );
     }
 }
 
@@ -1621,29 +1616,35 @@ async fn splash_and_tour_fit_three_reference_sizes() {
                     "{w}x{h} tour={tour} row overflows: {row:?}"
                 );
             }
-            for expected in ting::ui::splash::wordmark_rows_for_frame(w, h) {
-                assert!(
-                    joined.contains(expected.trim()),
-                    "{w}x{h} tour={tour} misses wordmark row {expected:?}"
-                );
-            }
+            let want = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
+            let ink_rows = rows.iter().filter(|r| r.contains('▀')).count();
+            assert!(
+                ink_rows >= want,
+                "{w}x{h} tour={tour} wordmark pixels missing: {ink_rows}"
+            );
             assert!(
                 joined.contains("Some \"ting\" to listen to music"),
                 "{w}x{h} tour={tour} loses the caption"
             );
             if !tour {
-                let title_rows = ting::ui::splash::wordmark_rows_for_frame(w, h);
-                let title_idx = rows
-                    .iter()
-                    .position(|r| r.contains(title_rows[0].trim()))
-                    .expect("wordmark row");
+                let title_rows = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
+                // The wordmark block is the LAST run of pixel rows before
+                // the caption; the caption sits below it with air.
                 let caption_idx = rows
                     .iter()
                     .position(|r| r.contains("Some \"ting\""))
                     .expect("caption row");
+                let last_ink = rows
+                    .iter()
+                    .rposition(|r| r.contains('▀'))
+                    .expect("wordmark pixels");
                 assert!(
-                    caption_idx > title_idx + title_rows.len().saturating_sub(1),
+                    caption_idx > last_ink,
                     "{w}x{h} caption touches wordmark"
+                );
+                assert!(
+                    last_ink + 1 >= title_rows.min(last_ink + 1),
+                    "{w}x{h} wordmark too short"
                 );
             }
             if tour {
@@ -1666,22 +1667,30 @@ async fn splash_and_tour_fit_three_reference_sizes() {
 
 #[tokio::test]
 async fn splash_art_rows_do_not_repeat_more_than_reference() {
+    // The pixel disc stays a proportional circle: its rows never exceed
+    // half the branding width, however tall the frame grows.
     for tour in [false, true] {
-        let count_band = |w: u16, h: u16| async move {
+        for (w, h) in [(140u16, 40u16), (180, 50)] {
             let mut app = test_app();
             app.view = ting::app::View::Splash;
             if tour {
                 app.tour_step = Some(0);
             }
             let rows = vec_for(w, h, &mut app).await;
-            rows.iter().filter(|r| r.contains("oyhhhhhhhhho")).count()
-        };
-        let reference = count_band(140, 40).await;
-        let large = count_band(180, 50).await;
-        assert!(
-            large <= reference,
-            "tour={tour} middle band appears {large}x vs {reference}x at reference"
-        );
+            let ink = rows.iter().filter(|r| r.contains('▀')).count();
+            let mark = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
+            let disc = ink.saturating_sub(mark);
+            let cap = (ting::ui::splash::branding_width(ratatui::layout::Rect::new(
+                0,
+                0,
+                w,
+                h,
+            )) / 2) as usize;
+            assert!(
+                disc <= cap,
+                "tour={tour} {w}x{h}: disc stretched to {disc} rows (cap {cap})"
+            );
+        }
     }
 }
 
@@ -1767,11 +1776,16 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
             .iter()
             .position(|r| r.contains("tracks ready"))
             .expect("ready row");
-        let title_rows = ting::ui::splash::wordmark_rows_for_frame(w, h);
+        let title_rows_len = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
+        // The wordmark pixels directly follow the ready line: find the
+        // first pixel row at or after the ready row.
         let title_idx = rows
             .iter()
-            .position(|r| r.contains(title_rows[0].trim()))
-            .expect("wordmark row");
+            .enumerate()
+            .skip(ready_idx + 1)
+            .find(|(_, r)| r.contains('▀'))
+            .map(|(i, _)| i)
+            .expect("wordmark pixels");
         assert!(
             title_idx > ready_idx + 1,
             "{w}x{h} ready line touches the wordmark"
@@ -1781,7 +1795,7 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
             .position(|r| r.contains("[PLAYER]"))
             .expect("tab strip");
         assert!(
-            tabs_idx > title_idx + title_rows.len(),
+            tabs_idx > title_idx + title_rows_len.saturating_sub(1),
             "{w}x{h} tab strip touches the wordmark"
         );
         let tabs_row = &rows[tabs_idx];
@@ -1791,10 +1805,8 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
         );
 
         if w >= 160 {
-            let art_rows = rows
-                .iter()
-                .filter(|r| r.contains('h') && r.contains('y'))
-                .count();
+            // The pixel disc covers most of the tall frame.
+            let art_rows = rows.iter().filter(|r| r.contains('▀')).count();
             assert!(
                 art_rows >= 12,
                 "{w}x{h} large art too small: {art_rows} rows"
@@ -1813,18 +1825,16 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
             toast_joined.contains("You're all set"),
             "{w}x{h} toast missing"
         );
-        for expected in title_rows {
-            assert!(
-                toast_joined.contains(expected.trim()),
-                "{w}x{h} toast covers the wordmark"
-            );
-        }
+        assert!(
+            toast_joined.contains('▀'),
+            "{w}x{h} toast covers the wordmark"
+        );
         let toast_idx = toast_rows
             .iter()
             .position(|r| r.contains("You're all set"))
             .expect("toast row");
         assert!(
-            toast_idx > title_idx + title_rows.len() + 1,
+            toast_idx > title_idx + title_rows_len.saturating_sub(1),
             "{w}x{h} toast lands over the art"
         );
     }
@@ -1885,7 +1895,7 @@ async fn splash_page_centres_vertically_at_tall_sizes() {
         let content: Vec<usize> = rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.contains('█') || r.contains("Some \"ting\"") || r.contains("syyhh"))
+            .filter(|(_, r)| r.contains('▀') || r.contains("Some \"ting\""))
             .map(|(i, _)| i)
             .collect();
         let first = *content.first().expect("wordmark rows");

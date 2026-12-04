@@ -142,84 +142,6 @@ fn draw_info(f: &mut ratatui::Frame, app: &App, area: Rect) {
     f.render_widget(Paragraph::new(lines).style(Style::new().bg(BG())), area);
 }
 
-const DISC: &[&str] = &[
-    "        .:/+oosssoo+/:.",
-    "     :+syyhhhhhhhhhhhhhhys+:",
-    "   .oyhhhhhhhhhhhhhhhhhhhhyo.",
-    "  :yhhhho/:.        .:/ohhhhy:",
-    " syhhh/    .://////:.    /hhhy s",
-    "oyhhh:   :syyyyyyyys:   :hhhhyo",
-    "yhhh:   .oyhhhhhhhhho.   :hhhh y",
-    "hhhh    :hhhhs++shhhh:    hhhh h",
-    "yhhh:   .oyhhhhhhhhho.   :hhhh y",
-    "oyhhh:   :syyyyyyyys:   :hhhhyo",
-    " syhhh/    .://////:.    /hhhy s",
-    "  :yhhhho/:.        .:/ohhhhy:",
-    "   .oyhhhhhhhhhhhhhhhhhhhhyo.",
-    "     :+syyhhhhhhhhhhhhhhys+:",
-    "        .:/+oosssoo+/:.",
-];
-
-/// Compact disc: same face, fewer sampled rows for a short terminal.
-const DISC_SMALL: &[&str] = &[
-    "      .:/+oosssoo+/:.",
-    "   :+syyhhhhhhhhhhhhhhys+:",
-    " .oyhhhhhhhhhhhhhhhhhhhhyo.",
-    ":yhhhho/:.        .:/ohhhhy:",
-    "yhhh:   .oyhhhhhhhhho.   :hhhy",
-    "hhhh    :hhhhs++shhhh:    hhhh",
-    "yhhh:   .oyhhhhhhhhho.   :hhhy",
-    ":yhhhho/:.        .:/ohhhhy:",
-    " .oyhhhhhhhhhhhhhhhhhhhhyo.",
-    "   :+syyhhhhhhhhhhhhhhys+:",
-    "      .:/+oosssoo+/:.",
-];
-
-/// Wide disc: extra top and bottom bands for a tall terminal.
-const DISC_LARGE: &[&str] = &[
-    "          .:/+oosssoo+/:.",
-    "       :+syyhhhhhhhhhhhhhhys+:",
-    "     .oyhhhhhhhhhhhhhhhhhhhhyo.",
-    "    :yhhhho/:.        .:/ohhhhy:",
-    "   syhhh/    .://////:.    /hhhy s",
-    "  oyhhh:   :syyyyyyyys:   :hhhhyo",
-    " yhhh:   .oyhhhhhhhhho.   :hhhh y",
-    "hhhh    :hhhhs++shhhh:    hhhh h",
-    "  yhhh:  .oyhhhhhhhhho.  :hhhh y",
-    "  oyhhh:   :syyyyyyyys:   :hhhhyo",
-    "   syhhh/    .://////:.    /hhhy s",
-    "    :yhhhho/:.        .:/ohhhhy:",
-    "     .oyhhhhhhhhhhhhhhhhhhhhyo.",
-    "       :+syyhhhhhhhhhhhhhhys+:",
-    "          .:/+oosssoo+/:.",
-];
-
-const TITLE: &[&str] = &[
-    "█████  █████  ██  █  █████",
-    "  █      █    ███ █  ██   ",
-    "  █      █    ██ ██  ██ ██",
-    "  █      █    ██  █  ██ ██",
-    "  █    █████  ██  █   ████",
-];
-
-/// Compact wordmark: same block letters, narrower strokes.
-const TITLE_SMALL: &[&str] = &[
-    "███  ███  █   █  ███",
-    " █    █   ██  █  ██ ",
-    " █    █   █ █ █  █ █",
-    " █    █   █  ██  █ █",
-    " █    ███ █   █  ███",
-];
-
-/// Roomy wordmark: same block letters, heavier strokes.
-const TITLE_LARGE: &[&str] = &[
-    "██████  ██████  ██  ██  ██████",
-    "   ██      ██    ███ ██  ██    ",
-    "   ██      ██    ██ ███  ██ ██ ",
-    "   ██      ██    ██  ██  ██ ██ ",
-    "   ██    ██████  ██  ██   █████",
-];
-
 /// Width of the centred branding group (disc, wordmark and tagline).
 pub const GROUP_W: u16 = 36;
 
@@ -247,42 +169,20 @@ pub fn branding_rect(area: Rect) -> Rect {
     )
 }
 
-/// Wordmark variant for a whole terminal size. Small screens get narrower
-/// strokes; roomy screens get heavier strokes. The 140x40 reference keeps
-/// the original block wordmark.
-pub fn wordmark_rows_for_frame(width: u16, height: u16) -> &'static [&'static str] {
-    if width >= 160 && height >= 44 {
-        TITLE_LARGE
-    } else if width < 110 && height < 32 {
-        TITLE_SMALL
-    } else {
-        TITLE
+/// Wordmark height in cell rows for a frame: tall frames get the roomy
+/// pixel cut, short ones keep the compact cut.
+pub fn wordmark_cell_rows(width: u16, height: u16) -> u16 {
+    let _ = width;
+    match height {
+        h if h >= 44 => 10,
+        h if h >= 34 => 9,
+        h if h >= 28 => 7,
+        _ => 5,
     }
 }
 
-pub fn wordmark_rows() -> &'static [&'static str] {
-    TITLE
-}
-
-pub fn wordmark_gradient() -> [ratatui::style::Color; 5] {
-    let sky = (138u8, 212, 255);
-    let lavender = (183u8, 156, 255);
-    let mix_row = |index: usize| -> (u8, u8, u8) {
-        let f = index as f32 / 4.0;
-        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
-        (
-            mix(sky.0, lavender.0),
-            mix(sky.1, lavender.1),
-            mix(sky.2, lavender.2),
-        )
-    };
-    [
-        ratatui::style::Color::Rgb(mix_row(0).0, mix_row(0).1, mix_row(0).2),
-        ratatui::style::Color::Rgb(mix_row(1).0, mix_row(1).1, mix_row(1).2),
-        ratatui::style::Color::Rgb(mix_row(2).0, mix_row(2).1, mix_row(2).2),
-        ratatui::style::Color::Rgb(mix_row(3).0, mix_row(3).1, mix_row(3).2),
-        ratatui::style::Color::Rgb(mix_row(4).0, mix_row(4).1, mix_row(4).2),
-    ]
+pub fn wordmark_gradient() -> [ratatui::style::Color; 2] {
+    crate::ui::brand::wordmark_gradient()
 }
 
 fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) -> u16 {
@@ -291,15 +191,7 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) -> u16 {
         return area.y;
     }
     let (frame_w, frame_h) = (f.area().width, f.area().height);
-    let disc: &[&str] = if frame_w >= 160 && frame_h >= 44 {
-        DISC_LARGE
-    } else if frame_w < 110 && frame_h < 32 {
-        DISC_SMALL
-    } else {
-        DISC
-    };
-    let title_rows_source: &[&str] = wordmark_rows_for_frame(frame_w, frame_h);
-    let title_rows = title_rows_source.len() as u16;
+    let title_rows = wordmark_cell_rows(frame_w, frame_h);
     if area.width < 30 || right.height < 8 {
         let plain = Rect {
             x: right.x,
@@ -348,7 +240,9 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) -> u16 {
         .unwrap_or(right.y);
     let art_top = right.y.max(tour_gap);
     let art_h = right.bottom().saturating_sub(art_top);
-    let disc_cap = disc.len() as u16;
+    // The disc takes whatever air the block leaves, capped so the disc
+    // keeps its proportions rather than stretching into a balloon.
+    let disc_cap = (right.width / 2).max(6);
     let disc_rows = if roomy {
         art_h
             .saturating_sub(title_rows + gap + caption_h + ready_h + bottom_gap)
@@ -365,17 +259,12 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) -> u16 {
             width: right.width,
             height: disc_rows,
         };
-        let disc_text = (0..disc_rows)
-            .map(|row| {
-                let idx =
-                    (row as usize * disc.len() / disc_rows.max(1) as usize).min(disc.len() - 1);
-                Line::from(Span::styled(disc[idx], Style::new().fg(DIM())))
-            })
-            .collect::<Vec<_>>();
         f.render_widget(
-            Paragraph::new(disc_text)
-                .alignment(ratatui::layout::Alignment::Center)
-                .style(Style::new().bg(BG())),
+            Paragraph::new(crate::ui::brand::disc_lines(
+                right.width as usize,
+                disc_rows as usize * 2,
+            ))
+            .style(Style::new().bg(BG())),
             disc_block,
         );
     }
@@ -409,35 +298,15 @@ fn draw_branding(f: &mut ratatui::Frame, app: &App, area: Rect) -> u16 {
         width: right.width,
         height: title_rows,
     };
-    // Horizontal sky → lavender wash, same ramp on every row: a per-row
-    // gradient shows as five discrete bands instead of one smooth wash.
-    let (sky, lavender) = ((138u8, 212u8, 255u8), (183u8, 156u8, 255u8));
-    let ramp = |frac: f32| {
-        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * frac).round() as u8;
-        Color::Rgb(
-            mix(sky.0, lavender.0),
-            mix(sky.1, lavender.1),
-            mix(sky.2, lavender.2),
-        )
-    };
-    let title: Vec<Line> = title_rows_source
-        .iter()
-        .map(|l| {
-            let n = l.chars().count().saturating_sub(1).max(1) as f32;
-            Line::from(
-                l.chars()
-                    .enumerate()
-                    .map(|(i, ch)| {
-                        Span::styled(ch.to_string(), Style::new().fg(ramp(i as f32 / n)))
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .collect();
+    // The wordmark renders as true pixels (two per cell, half blocks):
+    // vector letterforms supersampled, sky-to-lavender wash, sharp edges
+    // at every terminal size.
     f.render_widget(
-        Paragraph::new(title)
-            .alignment(ratatui::layout::Alignment::Center)
-            .style(Style::new().bg(BG())),
+        Paragraph::new(crate::ui::brand::wordmark_lines(
+            right.width as usize,
+            title_rows as usize * 2,
+        ))
+        .style(Style::new().bg(BG())),
         title_area,
     );
 

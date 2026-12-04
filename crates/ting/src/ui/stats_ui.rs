@@ -30,7 +30,7 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     .split(area);
 
     motif::header(f, rows[0], app.pill_index, "LISTENING STATS");
-    motif::header_right(f, rows[0], "S switch view · ? help · Esc back ");
+    motif::header_right(f, rows[0], "S switch view · ? help · Esc back · q quit ");
     f.render_widget(
         motif::dotted_rule(rows[2].width as usize, "your listens"),
         rows[2],

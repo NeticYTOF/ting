@@ -93,15 +93,16 @@ impl App {
         false
     }
 
-    /// Esc/q: walk back the stack; only the root screen quits. With an
-    /// empty stack (a view opened without a recorded parent), the
-    /// showcase returns to the player and anything else to the splash.
-    pub fn back_or_quit(&mut self) {
+    /// Esc: walk back one screen. At the root it does nothing harmful
+    /// (never quits). With an empty stack — a view opened without a
+    /// recorded parent — the showcase returns to the player and anything
+    /// else to the splash.
+    pub fn back(&mut self) {
         if self.go_back() {
             return;
         }
         match self.view {
-            View::Splash => self.should_quit = true,
+            View::Splash => {}
             View::NowPlayingViz => self.view = View::Player,
             _ => self.view = View::Splash,
         }
