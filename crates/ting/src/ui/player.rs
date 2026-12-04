@@ -656,8 +656,41 @@ fn live_tab_lines(
         let half = list_room / 2;
         sel.saturating_sub(half).min(n - list_room)
     };
+    let mut shown = 0usize;
     for (idx, row) in rows.iter().enumerate().skip(start).take(list_room) {
         out.push(live_row(app, row, idx == sel, w));
+        shown += 1;
+    }
+    // The band never sits empty (dead-band fix): when the query's matches
+    // run out, the popular shelf continues the list as a dim "keep
+    // browsing" section — real players keep the column full.
+    let mut room_left = list_room.saturating_sub(shown);
+    if room_left > 1 && !app.live.popular.is_empty() {
+        use crate::search::RowRef;
+        let already: std::collections::HashSet<&str> = rows
+            .iter()
+            .filter_map(|r| match r {
+                RowRef::Remote(s) => Some(s.ytid.as_str()),
+                RowRef::Local(_) => None,
+            })
+            .collect();
+        out.push(Line::from(Span::styled(
+            "POPULAR RIGHT NOW",
+            Style::new().fg(dim).add_modifier(Modifier::BOLD),
+        )));
+        room_left -= 1;
+        for song in app
+            .live
+            .popular
+            .iter()
+            .filter(|s| {
+                !already.contains(s.ytid.as_str())
+                    && !app.live.downloaded.contains(&s.ytid)
+            })
+            .take(room_left)
+        {
+            out.push(live_row(app, &RowRef::Remote(song), false, w));
+        }
     }
     while out.len() < h.saturating_sub(reserve) {
         out.push(Line::from(""));
