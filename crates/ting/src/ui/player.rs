@@ -493,6 +493,244 @@ fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
     );
 }
 
+/// One live-search row: locals in normal ink, catalogue rows greyed
+/// until downloaded, inline download percent on the right.
+fn live_row(app: &App, row: &crate::search::RowRef<'_>, selected: bool, w: usize) -> Line<'static> {
+    use crate::search::RowRef;
+    let playing_id = app
+        .audio_status
+        .borrow()
+        .now_playing
+        .as_ref()
+        .map(|t| t.id.clone());
+    let (glyph, title, artist, right, greyed) = match row {
+        RowRef::Local(t) => {
+            let glyph = if playing_id.as_deref() == Some(t.id.as_str()) {
+                "♪"
+            } else {
+                "·"
+            };
+            let right = if t.duration_secs > 0.5 {
+                let s = t.duration_secs as u32;
+                format!("{}:{:02}", s / 60, s % 60)
+            } else {
+                String::new()
+            };
+            (glyph, t.title.clone(), t.artist.clone(), right, false)
+        }
+        RowRef::Remote(s) => {
+            let right = match app.live.downloads.get(&s.ytid) {
+                Some(p) => format!("↓ {p:.0}%"),
+                None => s.duration_label(),
+            };
+            ("⤓", s.title.clone(), s.artist.clone(), right, true)
+        }
+    };
+    let style = if selected {
+        Style::new()
+            .fg(Color::Black)
+            .bg(ACCENT())
+            .add_modifier(Modifier::BOLD)
+    } else if greyed {
+        Style::new().fg(DIM())
+    } else {
+        Style::new().fg(Color::White)
+    };
+    let left_full = format!("{glyph} {title}  ·  {artist}");
+    let label_w = w.saturating_sub(right.chars().count() + 2);
+    let left = clip(&left_full, label_w);
+    let pad = label_w.saturating_sub(left.chars().count());
+    Line::from(vec![
+        Span::styled(left, style),
+        Span::styled(" ".repeat(pad + 2), style),
+        Span::styled(right, style),
+    ])
+}
+
+fn live_spinner() -> char {
+    let tick = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() / 160)
+        .unwrap_or(0) as usize;
+    "⠁⠃⠇⠦⠴⠸⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+        .chars()
+        .nth(tick % 16)
+        .unwrap_or('…')
+}
+
+/// The live-search tab body: box, status, windowed list, one meta line,
+/// the seek bar. Returns the seek row index for click-to-seek.
+fn live_tab_lines(
+    app: &App,
+    status: &crate::audio::AudioStatus,
+    w: usize,
+    h: usize,
+) -> (Vec<Line<'static>>, Option<usize>) {
+    use crate::app::FocusList;
+    let focused = app.focused_list == FocusList::Live;
+    let dim = DIM();
+    let accent = ACCENT();
+
+    let lib = app.library.read();
+    let source: &[crate::search::Song] = if app.live.query.trim().is_empty() {
+        &app.live.popular
+    } else {
+        &app.live.songs
+    };
+    let rows = crate::search::merged_rows(
+        &app.live.query,
+        &lib.tracks,
+        source,
+        &app.live.downloaded,
+        6,
+    );
+    let n = rows.len();
+    let sel = if n == 0 { 0 } else { app.live.sel.min(n - 1) };
+
+    let mut out: Vec<Line<'static>> = Vec::new();
+    // The box.
+    let caret = if focused { "▏" } else { "" };
+    out.push(if app.live.query.is_empty() {
+        Line::from(vec![
+            Span::styled(if focused { "▸ " } else { "  " }, Style::new().fg(accent)),
+            Span::styled(
+                if focused {
+                    "type to search · paste a link"
+                } else {
+                    "press F to search · paste a link"
+                },
+                Style::new().fg(dim),
+            ),
+            Span::styled(caret, Style::new().fg(accent)),
+        ])
+    } else {
+        Line::from(vec![
+            Span::styled("▸ ", Style::new().fg(accent)),
+            Span::styled(
+                clip(&app.live.query, w.saturating_sub(3)),
+                Style::new().fg(Color::White),
+            ),
+            Span::styled(caret, Style::new().fg(accent)),
+        ])
+    });
+
+    // One status row when it has something to say; blank row otherwise so
+    // the layout never jumps between states.
+    let quiet_empty = !app.live.query.trim().is_empty() && n == 0 && !app.live.pending;
+    if app.live.error.is_some() || app.live.pending || quiet_empty {
+        let line = if app.live.error.is_some() {
+            Line::from(Span::styled(
+                "couldn't reach the catalogue — your library still works",
+                Style::new().fg(dim),
+            ))
+        } else if app.live.pending {
+            let tick = live_spinner();
+            Line::from(Span::styled(format!(" {tick} searching…"), Style::new().fg(dim)))
+        } else {
+            Line::from(Span::styled(
+                " nothing matched — try fewer words",
+                Style::new().fg(dim),
+            ))
+        };
+        out.push(line);
+    } else {
+        out.push(Line::from(""));
+    }
+
+    if app.live.query.trim().is_empty() && !rows.is_empty() {
+        out.push(Line::from(Span::styled(
+            "POPULAR RIGHT NOW",
+            Style::new().fg(dim).add_modifier(Modifier::BOLD),
+        )));
+    }
+
+    // Windowed list: the selection stays visible; the title and status
+    // rows plus the seek (and the speakers note when it shows) keep
+    // their seats at the bottom.
+    let speakers_note = status.now_playing.is_some() && !status.audible;
+    let reserve = if speakers_note { 5 } else { 4 };
+    let list_room = h.saturating_sub(out.len() + reserve).max(1);
+    let start = if n <= list_room {
+        0
+    } else {
+        let half = list_room / 2;
+        sel.saturating_sub(half).min(n - list_room)
+    };
+    for (idx, row) in rows.iter().enumerate().skip(start).take(list_room) {
+        out.push(live_row(app, row, idx == sel, w));
+    }
+    while out.len() < h.saturating_sub(reserve) {
+        out.push(Line::from(""));
+    }
+
+    // Now-playing line: the track, named — the tab is the player's home.
+    let meta = if let Some(t) = &status.now_playing {
+        format!("♪ {} — {} · {}", t.title, t.artist, t.album)
+    } else if app.library.read().tracks.is_empty() {
+        "no music yet — press o to add your folder · F to search".to_string()
+    } else {
+        "local tracks play instantly · catalogue rows fetch first".to_string()
+    };
+    out.push(Line::from(Span::styled(
+        clip(&meta, w),
+        Style::new().fg(Color::White),
+    )));
+
+    // Status rows: the eq/theme line (speed and sleep tails included;
+    // narrow widths drop the theme segment whole) and, when nothing is
+    // audible, its own speakers note — the one phrase that tells you
+    // which key to press.
+    let sleep = if status.sleep_at_end {
+        " · zzz at track end".to_string()
+    } else if let Some(d) = app.sleep_deadline {
+        let mins = d
+            .saturating_duration_since(std::time::Instant::now())
+            .as_secs()
+            / 60
+            + 1;
+        format!(" · zzz {mins}m")
+    } else {
+        String::new()
+    };
+    let speed = if status.speed > 0.0 && (status.speed - 1.0).abs() > 0.01 {
+        format!(" · {:.2}x", status.speed)
+    } else {
+        String::new()
+    };
+    let tail = format!("{sleep}{speed}");
+    let eq_text = format!(
+        "{} · theme {}",
+        app.settings.eq,
+        crate::ui::THEME.read().name
+    );
+    let budget = w.saturating_sub(7 + tail.chars().count() + 4);
+    let shown = if eq_text.chars().count() <= budget {
+        eq_text
+    } else if app.settings.eq.chars().count() <= budget {
+        app.settings.eq.clone()
+    } else {
+        clip_words(&app.settings.eq, budget)
+    };
+    let status_line = Line::from(vec![
+        Span::styled("eq ", Style::new().fg(dim)),
+        Span::styled(shown, Style::new().fg(Color::Gray)),
+        Span::styled(tail, Style::new().fg(accent)),
+    ]);
+    out.push(status_line);
+    if speakers_note {
+        out.push(Line::from(Span::styled(
+            clip_words("no speakers found yet — press d to pick a device", w),
+            Style::new().fg(dim),
+        )));
+    }
+    let seek_at = out.len();
+    out.push(seekbar_line(status, w, app.muted));
+    while out.len() < h {
+        out.push(Line::from(""));
+    }
+    (out, Some(seek_at))
+}
+
 fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let tab_h = if area.height < 32 { 2 } else { 4 };
     let rows = Layout::vertical([Constraint::Length(tab_h), Constraint::Min(1)]).split(area);
@@ -568,162 +806,16 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
 
     let body = match app.tab {
         Tab::NowPlaying => {
-            if let Some(t) = &status.now_playing {
-                let w = body_area.width as usize;
-                // The fixed toast lane owns the last three body rows above
-                // the spectrum; the panel renders into everything above.
-                let lane_top = player_toast_lane_rows(f.area().height, 3);
-                let available_at = lane_top.start.saturating_sub(body_area.y).max(3) as usize;
-                let h = available_at.min(body_area.height as usize);
-                // One shared left edge for the title, metadata and the seek
-                // bar; tall panels spread the block across the band so no
-                // dead gap opens up, short panels stack tight at the top.
-                let meta = |label: &str, value: String, value_style: Style| {
-                    Line::from(vec![
-                        Span::styled(format!("{label:<7}"), Style::new().fg(DIM())),
-                        Span::styled(value, value_style),
-                    ])
-                };
-                let mut lines = vec![Line::from(Span::styled(
-                    clip(&t.title, w),
-                    Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-                ))];
-                let mut _has_flourish = false;
-                if h >= 14 {
-                    if let Some(fl) = flourish_line(t.id.as_str(), w) {
-                        lines.push(fl);
-                        _has_flourish = true;
-                    }
-                }
-                if h >= 5 {
-                    lines.push(meta(
-                        "artist",
-                        clip(&t.artist, w.saturating_sub(7)),
-                        Style::new().fg(Color::Gray),
-                    ));
-                }
-                if h >= 7 {
-                    lines.push(meta(
-                        "album",
-                        clip(&t.album, w.saturating_sub(7)),
-                        Style::new().fg(Color::Gray),
-                    ));
-                }
-                if h >= 8 {
-                    let st = app.audio_status.borrow().clone();
-                    let sleep = if st.sleep_at_end {
-                        " · zzz at track end".to_string()
-                    } else if let Some(d) = app.sleep_deadline {
-                        let mins = d
-                            .saturating_duration_since(std::time::Instant::now())
-                            .as_secs()
-                            / 60
-                            + 1;
-                        format!(" · zzz {mins}m")
-                    } else {
-                        String::new()
-                    };
-                    let speed = if st.speed > 0.0 && (st.speed - 1.0).abs() > 0.01 {
-                        format!(" · {:.2}x", st.speed)
-                    } else {
-                        String::new()
-                    };
-                    let tail_txt = format!("{sleep}{speed}");
-                    // Q8: a narrow column drops the theme segment
-                    // whole rather than clipping it to a dangling
-                    // separator-plus-ellipsis; wide columns keep it.
-                    let eq_text = format!(
-                        "{} · theme {}",
-                        app.settings.eq,
-                        crate::ui::THEME.read().name
-                    );
-                    let budget = w.saturating_sub(7 + tail_txt.chars().count() + 4);
-                    let shown = if eq_text.chars().count() > budget {
-                        // The row's own "eq" label already introduces
-                        // the line: the bare shape drops the theme
-                        // segment without restating the label.
-                        let bare = app.settings.eq.clone();
-                        if bare.chars().count() <= budget {
-                            bare
-                        } else {
-                            clip_words(&eq_text, budget)
-                        }
-                    } else {
-                        eq_text
-                    };
-                    lines.push(Line::from(vec![
-                        Span::styled(format!("{:<7}", "eq"), Style::new().fg(DIM())),
-                        Span::styled(shown, Style::new().fg(Color::Gray)),
-                        Span::styled(tail_txt, Style::new().fg(ACCENT())),
-                    ]));
-                }
-                if h >= 8 {
-                    lines.push(meta(
-                        "sound",
-                        clip_words(
-                            if status.audible {
-                                "playing out loud"
-                            } else {
-                                "no speakers found yet — press d to pick a device"
-                            },
-                            w.saturating_sub(7),
-                        ),
-                        Style::new().fg(if status.audible { Color::Gray } else { DIM() }),
-                    ));
-                }
-                // One compact style at every size (F1), and the seek
-                // bar rides one breath under the block (J1): tall
-                // screens keep the info cluster and the progress row
-                // together instead of a dead band between, and all the
-                // remaining rows fall after the seek bar, above the
-                // SPECTRUM strip.
-                let mut out = vec![Line::from("")];
-                out.extend(lines);
-                out.push(Line::from(""));
-                let seek_at = out.len();
-                out.push(seekbar_line(&status, w, app.muted));
-                out.push(Line::from(""));
-                while out.len() < h {
-                    out.push(Line::from(""));
-                }
-                seek_idx = Some(seek_at);
-                out
-            } else {
-                let w = body_area.width as usize;
-                // A tight, centered welcome: every line centred by its own
-                // width so the glyph, heading and hints stack on one axis.
-                let centered = |text: &str, style: Style| {
-                    let pad = w.saturating_sub(text.chars().count()) / 2;
-                    Line::from(vec![
-                        Span::raw(" ".repeat(pad)),
-                        Span::styled(text.to_string(), style),
-                    ])
-                };
-                let sub = if app.library.read().tracks.is_empty() {
-                    if w >= 56 {
-                        "no music yet — press o to add your folder"
-                    } else {
-                        "press o to add music"
-                    }
-                } else {
-                    "♪ pick a track  ·  / search  ·  F fetch"
-                };
-                vec![
-                    Line::from(""),
-                    centered(
-                        "nothing playing yet",
-                        Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-                    ),
-                    centered(
-                        sub,
-                        Style::new().fg(if app.library.read().tracks.is_empty() {
-                            ACCENT()
-                        } else {
-                            Color::Gray
-                        }),
-                    ),
-                ]
-            }
+            // The first tab IS the player's search: a live box on top,
+            // local matches first, catalogue rows greyed under them, the
+            // seek bar anchored at the bottom (pass-58 rules keep).
+            let w = body_area.width as usize;
+            let lane_top = player_toast_lane_rows(f.area().height, 3);
+            let available_at = lane_top.start.saturating_sub(body_area.y).max(3) as usize;
+            let h = available_at.min(body_area.height as usize);
+            let (out, seek_at) = live_tab_lines(app, &status, w, h);
+            seek_idx = seek_at;
+            out
         }
         Tab::Lyrics => {
             // Clamp the lyric window so its last row stops above the
@@ -1268,38 +1360,4 @@ pub fn spawn_lyrics_fetch(app: &mut App, title: &str, artist: &str, id: &str) {
         }
         crate::lyrics_net::save_cache(&cache);
     });
-}
-
-/// Track-change flourish: for the first seconds of a track, an accent
-/// underline sweeps out from the left under the title, then fades away so
-/// the screen settles into its calm resting rhythm.
-fn flourish_line(track_id: &str, width: usize) -> Option<Line<'static>> {
-    static LAST_ID: std::sync::LazyLock<parking_lot::Mutex<(String, u64)>> =
-        std::sync::LazyLock::new(|| parking_lot::Mutex::new((String::new(), 0)));
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    let mut state = LAST_ID.lock();
-    let started = if state.0 != track_id {
-        *state = (track_id.to_string(), now);
-        now
-    } else {
-        state.1
-    };
-    drop(state);
-    let age_ms = now.saturating_sub(started);
-    let total_ms = 2400u64;
-    if age_ms >= total_ms || width < 6 {
-        return None;
-    }
-    // Sweep across for the first half, fade for the second.
-    let p = age_ms as f64 / total_ms as f64;
-    let sweep = ((p * 2.0).min(1.0) * (width as f64 - 2.0)) as usize;
-    let alpha = ((2.0 - p * 2.0).clamp(0.0, 1.0) * 0.7 + 0.3) as f32;
-    let _ = alpha; // density conveyed by glyph choice below
-    let strong = if age_ms < total_ms / 2 { '▁' } else { '▂' };
-    let mut s = String::new();
-    s.extend(std::iter::repeat_n(strong, sweep.max(1)));
-    Some(Line::from(Span::styled(s, Style::new().fg(ACCENT()))))
 }

@@ -66,6 +66,7 @@ fn test_app_with_cmd() -> (
         palette_open: false,
         palette_query: String::new(),
         palette_sel: 0,
+        live: Default::default(),
         search_open: false,
         search_query: String::new(),
         search_sel: 0,
@@ -91,7 +92,6 @@ fn test_app_with_cmd() -> (
         search_kinds: Vec::new(),
         search_labels: Vec::new(),
         source_quality_sel: 0,
-        stream_source: 0,
         repeat: ting::audio::RepeatMode::Off,
         seekbar_held: false,
         pill_index: 0,
@@ -568,7 +568,7 @@ async fn q_and_esc_back_never_quit_off_the_splash() {
         kind: KeyEventKind::Press,
         state: crossterm::event::KeyEventState::NONE,
     };
-    for view in [ting::app::View::Visualizers, ting::app::View::Streaming] {
+    for view in [ting::app::View::Visualizers] {
         let mut app = test_app();
         app.view = view;
         futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
@@ -704,6 +704,198 @@ async fn settings_pins_the_live_section_header_in_every_scrolled_state() {
 
 
 #[tokio::test]
+async fn live_box_merges_locals_first_and_shows_catalogue_rows_greyed() {
+    // Typed search: local matches rank first in normal ink; catalogue
+    // rows follow, greyed (the ⤓ seal), each with its duration.
+    let mut app = test_app();
+    {
+        let mut lib = app.library.write();
+        let mut t = ting_core::Track::local(std::path::PathBuf::from("blinding.mp3"));
+        t.title = "Blinding Lights".into();
+        t.artist = "The Weeknd".into();
+        t.album = "After Hours".into();
+        t.duration_secs = 202.0;
+        lib.tracks.push(t);
+        lib.bump();
+    }
+    app.focused_list = ting::app::FocusList::Live;
+    app.live.query = "blinding lights".into();
+    app.live.songs = vec![
+        ting::search::Song {
+            ytid: "remote1".into(),
+            title: "Blinding Lights (Live)".into(),
+            artist: "The Weeknd".into(),
+            album: "Live at SoFi".into(),
+            duration_secs: Some(240),
+            views: None,
+        },
+        ting::search::Song {
+            ytid: "remote2".into(),
+            title: "Save Your Tears".into(),
+            artist: "The Weeknd".into(),
+            album: "After Hours".into(),
+            duration_secs: Some(215),
+            views: None,
+        },
+    ];
+    let rows = vec_for(140, 40, &mut app).await;
+    let local_row = rows
+        .iter()
+        .position(|r| r.contains("Blinding Lights") && !r.contains("(Live)"))
+        .expect("local row");
+    let remote_row = rows
+        .iter()
+        .position(|r| r.contains("Blinding Lights (Live)"))
+        .expect("catalogue row");
+    assert!(local_row < remote_row, "locals rank first");
+    assert!(
+        rows[remote_row].contains('⤓'),
+        "catalogue rows wear the download seal: {:?}",
+        rows[remote_row]
+    );
+    assert!(rows[remote_row].contains("4:00"), "catalogue row shows its duration");
+    assert!(rows.iter().any(|r| r.contains('▸')), "the box is rendered");
+}
+
+#[tokio::test]
+async fn live_download_progress_renders_inline() {
+    let mut app = test_app();
+    app.live.query = "blinding".into();
+    app.live.songs = vec![ting::search::Song {
+        ytid: "remote1".into(),
+        title: "Blinding Lights".into(),
+        artist: "The Weeknd".into(),
+        duration_secs: Some(202),
+        ..Default::default()
+    }];
+    app.live.downloads.insert("remote1".into(), 42.0);
+    let rows = vec_for(140, 40, &mut app).await;
+    assert!(
+        rows.iter().any(|r| r.contains("↓ 42%")),
+        "inline download percent: {:?}",
+        rows.iter().find(|r| r.contains("Blinding")).cloned()
+    );
+}
+
+#[tokio::test]
+async fn live_status_speaks_in_every_state() {
+    // Empty state: popular rows and the shelf header.
+    let mut app = test_app();
+    app.live.popular = vec![ting::search::Song {
+        ytid: "pop".into(),
+        title: "Popular Song".into(),
+        artist: "Someone".into(),
+        duration_secs: Some(180),
+        ..Default::default()
+    }];
+    let rows = vec_for(140, 40, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(joined.contains("POPULAR RIGHT NOW"), "shelf header");
+    assert!(joined.contains("Popular Song"), "shelf rows");
+
+    // Searching: the quiet spinner.
+    let mut app = test_app();
+    app.live.query = "kendric".into();
+    app.live.pending = true;
+    let rows = vec_for(140, 40, &mut app).await;
+    assert!(
+        rows.iter().any(|r| r.contains("searching…")),
+        "spinner while pending"
+    );
+
+    // Nothing matched: a friendly empty state.
+    let mut app = test_app();
+    app.live.query = "zzzz".into();
+    let rows = vec_for(140, 40, &mut app).await;
+    assert!(
+        rows.iter().any(|r| r.contains("nothing matched — try fewer words")),
+        "empty state explains"
+    );
+
+    // Catalogue down: the error names the fallback, library still works.
+    let mut app = test_app();
+    app.live.query = "abc".into();
+    app.live.error = Some("catalogue: timeout".into());
+    let rows = vec_for(140, 40, &mut app).await;
+    assert!(
+        rows.iter()
+            .any(|r| r.contains("couldn't reach the catalogue — your library still works")),
+        "error state names the fallback"
+    );
+}
+
+#[tokio::test]
+async fn live_typing_is_as_you_type_and_debounced() {
+    // F focuses the box; every typed char bumps the seq so the debounce
+    // pump knows a request is due; Esc clears first, then backs out.
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    let mut app = test_app();
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('f'))));
+    assert_eq!(app.focused_list, ting::app::FocusList::Live);
+    let seq0 = app.live.seq;
+    for c in "blinding".chars() {
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char(c))));
+    }
+    assert_eq!(app.live.query, "blinding");
+    assert!(app.live.seq > seq0, "keystrokes bump the request seq");
+    assert!(app.live.last_typed.is_some(), "debounce clock armed");
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert!(app.live.query.is_empty(), "Esc clears the text first");
+    assert_eq!(app.focused_list, ting::app::FocusList::Live);
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
+    assert_eq!(
+        app.focused_list,
+        ting::app::FocusList::Sidebar,
+        "second Esc backs out of the box"
+    );
+}
+
+#[tokio::test]
+async fn live_enter_plays_local_rows_and_fetches_links() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    // A local match: Enter presses Play on it.
+    let (mut app, mut audio_rx) = test_app_with_cmd();
+    {
+        let mut lib = app.library.write();
+        let mut t = ting_core::Track::local(std::path::PathBuf::from("harbor.mp3"));
+        t.title = "Harbor Lights".into();
+        lib.tracks.push(t);
+        lib.bump();
+    }
+    app.focused_list = ting::app::FocusList::Live;
+    app.live.query = "harbor".into();
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Enter)));
+    let cmd = audio_rx.try_recv().expect("a command was sent");
+    assert!(
+        matches!(cmd, ting::audio::AudioCommand::Play(ref t) if t.title == "Harbor Lights"),
+        "local rows play"
+    );
+
+    // A pasted link: Enter routes to the fetch pipeline, never search.
+    let (mut app, _audio_rx) = test_app_with_cmd();
+    app.focused_list = ting::app::FocusList::Live;
+    app.live.query = "https://open.spotify.com/track/abc".into();
+    futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Enter)));
+    assert!(app.live.query.is_empty(), "the box clears after a link paste");
+    assert!(
+        app.toast.as_ref().is_some_and(|(m, _)| m.contains("fetching that link")),
+        "a link paste announces the fetch"
+    );
+}
+
+#[tokio::test]
 async fn album_cover_never_crops_at_any_panel_size() {
     // Pixel rule: the cover is fit-to-box. An oversized cached render
     // (the resize window) parks on the refit placeholder instead of
@@ -812,28 +1004,6 @@ async fn fetch_prompt_keeps_a_gap_to_the_cover_frame() {
 }
 
 #[tokio::test]
-async fn streaming_marks_an_in_flight_fetch_with_a_spinner() {
-    // I4: a fetch in progress wears a spinner (not a static ellipsis)
-    // in RECENT FETCHES, so the row visibly breathes.
-    let mut app = test_app();
-    app.view = ting::app::View::Streaming;
-    app.fetch_log.push(ting::fetch::FetchEvent::Started {
-        url: "https://example.com/hot-track".to_string(),
-    });
-    let rows = vec_for(140, 40, &mut app).await;
-    let fetch_row = rows
-        .iter()
-        .find(|r| r.contains("hot-track"))
-        .expect("the in-flight fetch shows");
-    assert!(
-        ["⠁", "⠃", "⠇", "⠦", "⠴", "⠸"]
-            .iter()
-            .any(|g| fetch_row.contains(g)),
-        "in-flight fetch must wear a spinner: {fetch_row:?}"
-    );
-}
-
-#[tokio::test]
 async fn settings_pinned_counter_counts_the_replaced_row() {
     // Pass 46: 'above' counts every hidden setting row above the
     // first VISIBLE row — a pinned header hides that row too, so the
@@ -930,7 +1100,6 @@ async fn back_is_promised_with_one_wording_everywhere() {
         ting::app::View::Discover,
         ting::app::View::Stats,
         ting::app::View::Visualizers,
-        ting::app::View::Streaming,
     ];
     for view in views {
         let mut app = test_app();
@@ -1229,97 +1398,6 @@ async fn palette_can_open_discover_and_set_sleep() {
         "sleep action armed; matches={:?}",
         ting::ui::overlays::action_matches(&app.palette_query, usize::MAX)
     );
-}
-
-#[tokio::test]
-async fn streaming_source_tabs_are_navigable() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-    let mut app = test_app();
-    app.view = ting::app::View::Streaming;
-    let press = |app: &mut ting::app::App, code: KeyCode| {
-        futures::executor::block_on(ting::ui::on_key(
-            app,
-            KeyEvent {
-                code,
-                modifiers: KeyModifiers::NONE,
-                kind: KeyEventKind::Press,
-                state: crossterm::event::KeyEventState::NONE,
-            },
-        ));
-    };
-    let rows = vec_for(120, 30, &mut app).await;
-    assert!(rows.join("\n").contains("sources:"), "source tabs rendered");
-    press(&mut app, KeyCode::Right);
-    assert_eq!(app.stream_source, 1, "right selects the next source");
-    press(&mut app, KeyCode::Enter);
-    assert!(
-        app.show_fetch_prompt,
-        "Enter starts a fetch from that source"
-    );
-}
-
-#[tokio::test]
-async fn streaming_has_its_own_frame_at_all_sizes() {
-    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
-        let mut vis = test_app();
-        vis.view = ting::app::View::Visualizers;
-        vis.audio_status = tokio::sync::watch::channel(Default::default()).1;
-        let vis_rows = vec_for(w, h, &mut vis).await;
-        let vis_text = vis_rows.join("\n");
-        assert!(
-            vis_text.contains("VISUALIZERS") && vis_text.contains("SPECTRUM"),
-            "{w}x{h} visualizers screen missing: {vis_text:?}"
-        );
-        assert!(
-            !vis_text.contains("Now Playing · Lyrics · Queue"),
-            "{w}x{h} visualizers still shows the player frame"
-        );
-
-        let mut stream = test_app();
-        stream.view = ting::app::View::Streaming;
-        stream.audio_status = tokio::sync::watch::channel(Default::default()).1;
-        stream.toast = Some(("Sound shape: bass boost".into(), std::time::Instant::now()));
-        let stream_rows = vec_for(w, h, &mut stream).await;
-        let stream_text = stream_rows.join("\n");
-        assert!(
-            stream_text.contains("sources:")
-                && stream_text.contains("RECENT FETCHES")
-                && stream_text.contains("Fetch music from a link"),
-            "{w}x{h} streaming content missing: {stream_text:?}"
-        );
-        assert!(
-            !stream_text.contains("SPECTRUM"),
-            "{w}x{h} streaming still uses the spectrum layout"
-        );
-        let spectrum_row = vis_rows
-            .iter()
-            .find(|r| r.contains("▂") || r.contains("▁") || r.contains("▃"))
-            .expect("spectrum bars");
-        assert!(
-            spectrum_row.chars().count() >= (w as usize).saturating_sub(8),
-            "{w}x{h} spectrum bars too narrow: {spectrum_row:?}"
-        );
-        assert_ne!(
-            vis_rows.join("\n"),
-            stream_text,
-            "{w}x{h} streaming looks identical to visualizers"
-        );
-        for row in stream_rows.iter() {
-            assert!(
-                row.chars().count() <= w as usize,
-                "{w}x{h} row overflows: {row:?}"
-            );
-        }
-        assert!(
-            stream_rows[0].contains("STREAMING") || stream_rows[1].contains("STREAMING"),
-            "{w}x{h} streaming header clipped"
-        );
-        let toast_idx = stream_rows
-            .iter()
-            .position(|r| r.contains("Sound shape"))
-            .expect("toast row");
-        assert!(toast_idx > 2, "{w}x{h} toast covers the header");
-    }
 }
 
 #[tokio::test]
@@ -2065,95 +2143,6 @@ async fn modal_overlays_and_toasts_fit_all_sizes() {
             assert!(
                 row.chars().count() <= w as usize,
                 "{w}x{h} row overflows: {row:?}"
-            );
-        }
-    }
-}
-
-#[tokio::test]
-async fn streaming_page_keeps_one_edge_and_whole_chips() {
-    // H6: the streaming page owns one shared left column, and the
-    // source chips never clip mid-word — narrow widths wrap whole
-    // chips onto a continuation row at the same edge.
-    for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
-        let mut app = test_app();
-        app.view = ting::app::View::Streaming;
-        let rows = vec_for(w, h, &mut app).await;
-        let label = rows
-            .iter()
-            .position(|r| r.contains("Fetch music from a link"))
-            .expect("callout");
-        let chips = rows
-            .iter()
-            .position(|r| r.contains("sources:"))
-            .expect("chip row");
-        let recent = rows
-            .iter()
-            .position(|r| r.contains("RECENT FETCHES"))
-            .expect("recent rule");
-        // Glyph columns: every content row opens on the same left edge.
-        let edge = |row: &str| row.chars().position(|c| !c.is_whitespace());
-        let callout_x = edge(&rows[label]).expect("callout edge");
-        let recent_x = edge(&rows[recent]).expect("rule edge");
-        assert_eq!(
-            callout_x, recent_x,
-            "{w}x{h} callout and rule edges differ: {callout_x} vs {recent_x}"
-        );
-        // P4: the wrapped chips keep one blank row above the callout
-        // heading, and the key hint lives in the header alone.
-        let fetch_row = rows
-            .iter()
-            .position(|r| r.contains("Fetch music"))
-            .expect("callout heading");
-        let above_is_blank = rows
-            .get(fetch_row.wrapping_sub(1))
-            .is_some_and(|r| r.trim().is_empty());
-        assert!(
-            above_is_blank,
-            "{w}x{h} chips sit on the callout heading: {:?}",
-            rows.get(fetch_row.wrapping_sub(1))
-        );
-        let footer_hints = rows[rows.len() - 3..]
-            .iter()
-            .filter(|r| r.contains("←→ source"))
-            .count();
-        assert_eq!(
-            footer_hints, 0,
-            "{w}x{h} the row under the wave repeats the header's keys"
-        );
-        assert!(
-            rows[0].contains("←→ source"),
-            "{w}x{h} header owns the keys once"
-        );
-        // Every chip is whole: no row ends inside a chip word.
-        let chip_row = rows[chips].clone();
-        assert!(
-            chip_row.contains("Video"),
-            "{w}x{h} first chip missing: {chip_row:?}"
-        );
-        let all_rows = rows.join("\n");
-        assert!(
-            all_rows.contains("Any link"),
-            "{w}x{h} last chip lost to clipping"
-        );
-        // No chip is split across rows: 'Direct files' appears whole.
-        assert!(
-            all_rows.contains("Direct files"),
-            "{w}x{h} a chip broke mid-word: {}",
-            rows.join("|")
-        );
-        // The continuation row (when one exists) shares the same edge.
-        if let Some(cont) = rows
-            .iter()
-            .skip(chips + 1)
-            .position(|r| r.contains("Any link"))
-            .map(|off| chips + 1 + off)
-        {
-            let cont_x = edge(&rows[cont]).expect("continuation edge");
-            assert_eq!(
-                callout_x.min(2),
-                cont_x,
-                "{w}x{h} continuation chips off the page edge"
             );
         }
     }
@@ -3850,10 +3839,9 @@ async fn toast_uses_one_alignment_at_every_size() {
 
 #[tokio::test]
 async fn info_block_stays_compact_at_every_size() {
-    // One style everywhere (F1): the metadata rows sit tight under the
-    // title — no spread-out spacing on tall panels — and the spare rows
-    // go to the gap above the seek bar, which itself keeps air below it
-    // before the SPECTRUM strip.
+    // The first tab is the live search: the now-playing line rides
+    // directly above the status/eq line, which sits one breath above the
+    // seek bar — no spread-out metadata block on tall panels.
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         let mut app = test_app();
         app.view = ting::app::View::Player;
@@ -3861,50 +3849,29 @@ async fn info_block_stays_compact_at_every_size() {
         let title = rows
             .iter()
             .rposition(|r| r.contains("Midnight Station"))
-            .expect("title row");
-        let artist = rows
+            .expect("title line");
+        let status = rows
             .iter()
-            .position(|r| r.trim_start().starts_with("artist"))
-            .expect("artist row");
-        let album = rows
+            .position(|r| r.trim_start().starts_with("eq"))
+            .expect("eq line");
+        let seek = rows
             .iter()
-            .position(|r| r.trim_start().starts_with("album"))
-            .expect("album row");
-        let sound = rows
+            .rposition(|r| r.contains('⣿') || r.contains('⠶') || r.contains('⠄'))
+            .expect("seek row");
+        assert!(title < status, "{w}x{h}: title above the status line");
+        assert!(status < seek, "{w}x{h}: status above the seek");
+        assert!(
+            seek - status <= 2,
+            "{w}x{h}: seek spreads off the status row ({status} -> {seek})"
+        );
+        let old_block = rows
             .iter()
-            .position(|r| r.trim_start().starts_with("sound"))
-            .expect("sound row");
-        // Tight stack: each label follows the previous one immediately,
-        // allowing only the title's flourish underline in between.
-        assert_eq!(
-            album - artist,
-            1,
-            "{w}x{h} metadata spread: album {album} artist {artist}"
-        );
-        assert!(
-            sound - album <= 2,
-            "{w}x{h} metadata spread: sound {sound} album {album}"
-        );
-        assert!(
-            artist - title <= 2,
-            "{w}x{h} title block spread: artist {artist} title {title}"
-        );
-        // J1: the seek bar rides one breath under the info block —
-        // tall panels never open a dead band between the block and
-        // the progress cluster; leftover rows fall after the seek.
-        let seek = rows.iter().position(|r| r.contains("0:45")).expect("seek");
-        assert!(
-            seek - sound <= 2,
-            "{w}x{h} seek drifts below the block: sound {sound} seek {seek}"
-        );
-        let spectrum = rows
-            .iter()
-            .position(|r| r.contains("SPECTRUM"))
-            .expect("spectrum");
-        assert!(
-            spectrum > seek + 1,
-            "{w}x{h} seek sits on the spectrum: {seek} {spectrum}"
-        );
+            .filter(|r| {
+                let t = r.trim_start();
+                t.starts_with("artist") || t.starts_with("album") || t.starts_with("sound")
+            })
+            .count();
+        assert_eq!(old_block, 0, "{w}x{h}: the old metadata block is gone");
     }
 }
 

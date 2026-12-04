@@ -11,7 +11,6 @@ pub enum View {
     Player,
     Visualizers,
     NowPlayingViz,
-    Streaming,
     Settings,
     AlbumDetail,
     ArtistDetail,
@@ -24,6 +23,97 @@ pub enum Tab {
     NowPlaying,
     Lyrics,
     Queue,
+}
+
+/// The first-tab live search: the box text, the live catalogue rows,
+/// the empty-box popular list, and per-song download progress. Owned by
+/// the UI thread; the network runs in `crate::search::search_loop`.
+#[derive(Default)]
+pub struct LiveSearch {
+    /// What is typed in the box.
+    pub query: String,
+    /// Live catalogue rows for the query (may lag a keystroke behind).
+    pub songs: Vec<crate::search::Song>,
+    /// Session popular list shown for an empty box.
+    pub popular: Vec<crate::search::Song>,
+    /// Selected row in the merged list.
+    pub sel: usize,
+    /// Bumped on every keystroke; replies for older seqs are dropped.
+    pub seq: u64,
+    /// The seq the worker has already been asked about.
+    pub sent_seq: u64,
+    /// A request is in flight (show the quiet spinner).
+    pub pending: bool,
+    /// Last catalogue failure, cleared on the next success.
+    pub error: Option<String>,
+    /// Last keystroke instant, for the debounce.
+    pub last_typed: Option<std::time::Instant>,
+    /// The popular list has been requested once.
+    pub popular_sent: bool,
+    /// Per-song download progress, keyed by catalogue id.
+    pub downloads: std::collections::HashMap<String, f32>,
+    /// Catalogue ids that finished downloading this session.
+    pub downloaded: std::collections::HashSet<String>,
+    /// The URL of the fetch currently in flight (progress maps to it).
+    pub current_url: Option<String>,
+    /// Channels into/out of the search worker (absent in bare tests).
+    pub cmd: Option<tokio::sync::mpsc::UnboundedSender<crate::search::SearchRequest>>,
+    pub ev: Option<tokio::sync::mpsc::UnboundedReceiver<crate::search::SearchEvent>>,
+}
+
+impl LiveSearch {
+    /// Mark a keystroke for the debounce clock.
+    pub fn some_typed(&mut self) {
+        self.last_typed = Some(std::time::Instant::now());
+    }
+}
+
+/// What is under the highlight in the first-tab list.
+pub enum LiveSelection {
+    Local(Track),
+    Remote(crate::search::Song),
+}
+
+impl App {
+    /// How many rows the live list shows right now.
+    pub fn live_count(&self) -> usize {
+        let source: &[crate::search::Song] = if self.live.query.trim().is_empty() {
+            &self.live.popular
+        } else {
+            &self.live.songs
+        };
+        let lib = self.library.read();
+        let rows = crate::search::merged_rows(
+            &self.live.query,
+            &lib.tracks,
+            source,
+            &self.live.downloaded,
+            6,
+        );
+        rows.len()
+    }
+
+    /// The highlighted row, cloned out for the key handler.
+    pub fn live_selected(&self) -> Option<LiveSelection> {
+        let source: &[crate::search::Song] = if self.live.query.trim().is_empty() {
+            &self.live.popular
+        } else {
+            &self.live.songs
+        };
+        let lib = self.library.read();
+        let rows = crate::search::merged_rows(
+            &self.live.query,
+            &lib.tracks,
+            source,
+            &self.live.downloaded,
+            6,
+        );
+        let sel = self.live.sel.min(rows.len().saturating_sub(1));
+        rows.get(sel).map(|r| match r {
+            crate::search::RowRef::Local(t) => LiveSelection::Local((*t).clone()),
+            crate::search::RowRef::Remote(s) => LiveSelection::Remote((*s).clone()),
+        })
+    }
 }
 
 pub struct App {
@@ -69,6 +159,8 @@ pub struct App {
     pub palette_open: bool,
     pub palette_query: String,
     pub palette_sel: usize,
+    /// First-tab live search state.
+    pub live: LiveSearch,
     pub search_open: bool,
     pub search_query: String,
     pub search_sel: usize,
@@ -96,8 +188,6 @@ pub struct App {
     pub search_labels: Vec<String>,
     /// Which generic source the quality picker is editing.
     pub source_quality_sel: usize,
-    /// Selected first-class source tab in the Streaming view.
-    pub stream_source: usize,
     pub muted: bool,
     pub sort_mode: ting_core::SortMode,
     /// When set, the library list shows only this artist's tracks.
@@ -168,10 +258,13 @@ pub struct TagEdit {
     pub field: u8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusList {
     Sidebar,
     Queue,
     FetchPrompt,
+    /// The first tab's live search box.
+    Live,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,6 +348,10 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
         fetch_cmd_rx,
         fetch_event_tx.clone(),
     ));
+    // Live search: one worker, one in-flight request; the UI debounces.
+    let (live_cmd_tx, live_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (live_ev_tx, live_ev_rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(crate::search::search_loop(live_cmd_rx, live_ev_tx));
 
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture);
     let mut terminal = ratatui::init();
@@ -287,7 +384,6 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
             search_kinds: Vec::new(),
             search_labels: Vec::new(),
             source_quality_sel: 0,
-            stream_source: 0,
             fetch_cmds: fetch_cmd_tx,
             toast: None,
             last_drawn_view: None,
@@ -311,6 +407,11 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
             palette_open: false,
             palette_query: String::new(),
             palette_sel: 0,
+            live: LiveSearch {
+                cmd: Some(live_cmd_tx),
+                ev: Some(live_ev_rx),
+                ..LiveSearch::default()
+            },
             search_open: false,
             search_query: String::new(),
             search_sel: 0,
@@ -378,6 +479,67 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
     result
 }
 
+/// Fold a search worker reply into the UI state. Replies for an older
+/// seq are dropped: the box has moved on, and an out-of-order answer
+/// must never replace fresher rows.
+fn on_live_event(app: &mut App, ev: crate::search::SearchEvent) {
+    match ev {
+        crate::search::SearchEvent::Remote { seq, songs } => {
+            if seq == app.live.seq {
+                app.live.songs = songs;
+                app.live.pending = false;
+                app.live.error = None;
+                app.live.sel = 0;
+            }
+        }
+        crate::search::SearchEvent::RemoteFailed { seq, error } => {
+            if seq == app.live.seq {
+                app.live.pending = false;
+                app.live.error = Some(error);
+            }
+        }
+        crate::search::SearchEvent::Popular { songs } => {
+            app.live.popular = songs;
+            app.live.popular_sent = true;
+        }
+        crate::search::SearchEvent::PopularFailed { error } => {
+            app.live.popular_sent = true;
+            if app.live.popular.is_empty() {
+                app.live.error = Some(error);
+            }
+        }
+    }
+}
+
+/// Keystroke debounce: one request per quiet period, cancellations are
+/// implicit (a newer seq simply supersedes the old one).
+fn pump_live_search(app: &mut App) {
+    let Some(cmd) = app.live.cmd.clone() else {
+        return;
+    };
+    // The empty-box popular list is fetched once per session, lazily.
+    if app.live.popular.is_empty() && !app.live.popular_sent {
+        app.live.popular_sent = true;
+        let _ = cmd.send(crate::search::SearchRequest {
+            seq: 0,
+            query: String::new(),
+        });
+    }
+    let due = app
+        .live
+        .last_typed
+        .map(|t| t.elapsed() >= std::time::Duration::from_millis(180))
+        .unwrap_or(false);
+    if due && app.live.seq != app.live.sent_seq {
+        app.live.sent_seq = app.live.seq;
+        app.live.pending = true;
+        let _ = cmd.send(crate::search::SearchRequest {
+            seq: app.live.seq,
+            query: app.live.query.clone(),
+        });
+    }
+}
+
 async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Result<(), String> {
     use crossterm::event::{Event, EventStream, KeyEventKind};
     use futures::StreamExt;
@@ -395,6 +557,10 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
         while let Ok(ev) = app.fetch_events.try_recv() {
             crate::fetch::on_fetch_event(&mut app, ev);
         }
+        while let Some(ev) = app.live.ev.as_mut().and_then(|rx| rx.try_recv().ok()) {
+            on_live_event(&mut app, ev);
+        }
+        pump_live_search(&mut app);
         while let Ok(report) = app.scan_reports.try_recv() {
             app.scan_warnings = report.warnings;
         }

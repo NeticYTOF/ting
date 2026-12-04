@@ -43,7 +43,6 @@ pub fn footer_hint(app: &App) -> &'static str {
             View::Stats => "S switch view · ? help · Esc back",
             View::Visualizers => "V style · c family · ? help · Esc back",
             View::NowPlayingViz => "V style · c family · SPACE pause · ? help · Esc back",
-            View::Streaming => "←→ source · F new link · ENTER fetch · Esc back",
             View::Splash => "←→ choose · ENTER open · ? help · q quit",
             View::AlbumDetail | View::ArtistDetail => "↑↓ choose · ENTER play · a queue · Esc back",
             View::Player => match app.tab {
@@ -84,7 +83,6 @@ pub fn compact_footer_hint(app: &App) -> Option<&'static str> {
             },
         },
         View::Settings => Some("↑↓ move · ←→ change · ? help"),
-        View::Streaming => Some("←→ source · ENTER fetch · Esc back"),
         _ => None,
     }
 }
@@ -287,7 +285,6 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         View::Player => player::draw(f, app),
         View::Visualizers => splash::draw_visualizers(f, app),
         View::NowPlayingViz => viznow::draw(f, app),
-        View::Streaming => splash::draw_streaming(f, app),
         View::Settings => settings_ui::draw(f, app),
         View::ArtistDetail => detail::draw(f, app),
         View::AlbumDetail => detail::draw(f, app),
@@ -553,7 +550,6 @@ pub fn toast_rect(frame: Rect, app: &App, line_count: usize, text_w: usize) -> R
         // rows right up to the chrome: one extra row of air keeps the
         // toast box clear of them (pass 41, fix 3).
         View::NowPlayingViz => 4,
-        View::Streaming => 9,
         View::Settings => 2,
         View::Stats => 3,
         View::Discover => 2,
@@ -725,8 +721,7 @@ fn draw_fetch_prompt(f: &mut ratatui::Frame, app: &App) {
         let w_box = left
             .width
             .saturating_sub(2 + seam_gap)
-            .min(60)
-            .max(8);
+            .clamp(8, 60);
         let x = 2 + (left.width.saturating_sub(2).saturating_sub(w_box + seam_gap)) / 2;
         let y = screen.y + (screen.height.saturating_sub(4)) / 3;
         Rect::new(x, y, w_box, 4)
@@ -867,18 +862,6 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                 .map(|(k, w)| hint(k, w)),
             );
         }
-        View::Streaming => {
-            lines.push(section(" streaming "));
-            lines.extend(
-                [
-                    ("← →", "choose a source tab"),
-                    ("ENTER", "start a fetch from it"),
-                    ("F", "paste a link to fetch"),
-                ]
-                .iter()
-                .map(|(k, w)| hint(k, w)),
-            );
-        }
         View::ArtistDetail | View::AlbumDetail => {
             lines.push(section(" detail "));
             lines.extend(
@@ -999,6 +982,47 @@ fn center_rect(r: Rect, w: u16, h: u16) -> Rect {
 pub fn is_fetch_url(s: &str) -> bool {
     let s = s.trim();
     s.starts_with("http://") || s.starts_with("https://")
+}
+
+/// Enter in the live box: a link fetches; a local row plays; a greyed
+/// catalogue row downloads and plays the moment it lands.
+fn live_enter(app: &mut App) {
+    let text = app.live.query.trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    if crate::search::is_link(&text) {
+        let _ = app
+            .fetch_cmds
+            .send(crate::fetch::FetchCommand::Fetch { url: text.clone() });
+        app.toast = Some((
+            "fetching that link — it lands in your library".into(),
+            std::time::Instant::now(),
+        ));
+        app.live.query.clear();
+        app.live.seq += 1;
+        return;
+    }
+    match app.live_selected() {
+        Some(crate::app::LiveSelection::Local(t)) => {
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::Play(t));
+        }
+        Some(crate::app::LiveSelection::Remote(s)) => {
+            if app.live.downloads.contains_key(&s.ytid) {
+                return;
+            }
+            app.live.downloads.insert(s.ytid.clone(), 0.0);
+            let url = s.watch_url();
+            let _ = app
+                .fetch_cmds
+                .send(crate::fetch::FetchCommand::Fetch { url });
+            app.toast = Some((
+                format!("fetching “{}” — it plays the moment it lands", s.title),
+                std::time::Instant::now(),
+            ));
+        }
+        None => {}
+    }
 }
 
 pub async fn on_key(app: &mut App, key: KeyEvent) {
@@ -1388,6 +1412,50 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         return;
     }
 
+    // First-tab live search: while the box has focus most keys are text;
+    // the list answers Up/Down/Enter and Esc backs out.
+    let live_tab = app.view == View::Player && app.tab == Tab::NowPlaying;
+    if live_tab && app.focused_list == FocusList::Live {
+        match key.code {
+            KeyCode::Esc => {
+                if app.live.query.is_empty() {
+                    app.focused_list = FocusList::Sidebar;
+                } else {
+                    app.live.query.clear();
+                    app.live.seq += 1;
+                    app.live.last_typed = Some(std::time::Instant::now());
+                }
+            }
+            KeyCode::Up => app.live.sel = app.live.sel.saturating_sub(1),
+            KeyCode::Down => {
+                let n = app.live_count();
+                if n > 0 {
+                    app.live.sel = (app.live.sel + 1).min(n - 1);
+                }
+            }
+            KeyCode::Enter => live_enter(app),
+            KeyCode::Backspace => {
+                if app.live.query.pop().is_some() {
+                    app.live.seq += 1;
+                    app.live.some_typed();
+                }
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                app.live.query.push(c);
+                app.live.seq += 1;
+                app.live.some_typed();
+            }
+            _ => {}
+        }
+        return;
+    }
+    // F focuses the box on the first tab (the box is the fetch entry
+    // point now: paste a link and press Enter).
+    if live_tab && matches!(key.code, KeyCode::Char('f') | KeyCode::Char('F')) {
+        app.focused_list = FocusList::Live;
+        return;
+    }
+
     match key.code {
         KeyCode::Tab if app.view == View::Player => {
             app.tab = match app.tab {
@@ -1487,7 +1555,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             // must keep that promise.
             if app.view == View::Splash {
                 app.should_quit = true;
-            } else if app.view == View::Visualizers || app.view == View::Streaming {
+            } else if app.view == View::Visualizers {
                 // Back from the full-screen pages is the splash nav,
                 // their home base.
                 app.view = View::Splash;
@@ -1500,9 +1568,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             }
         }
         KeyCode::Esc
-            if app.view == View::Visualizers
-                || app.view == View::Streaming
-                || app.view == View::NowPlayingViz =>
+            if app.view == View::Visualizers || app.view == View::NowPlayingViz =>
         {
             // The footer owns navigation and says "Esc back": leave the
             // full-screen pages for the splash, their home base — and
@@ -1980,19 +2046,8 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Right if app.view == View::Splash => {
             app.pill_index = (app.pill_index + 1).min(3);
         }
-        KeyCode::Left if app.view == View::Streaming => {
-            app.stream_source = app.stream_source.saturating_sub(1);
-        }
-        KeyCode::Right if app.view == View::Streaming => {
-            app.stream_source =
-                (app.stream_source + 1).min(crate::ui::splash::STREAM_SOURCES.len() - 1);
-        }
-        KeyCode::Enter if app.view == View::Streaming => {
-            app.show_fetch_prompt = true;
-            app.focused_list = FocusList::FetchPrompt;
-        }
         KeyCode::Right | KeyCode::Left
-            if matches!(app.view, View::Visualizers | View::Streaming) =>
+            if matches!(app.view, View::Visualizers) =>
         {
             crate::audio::seek_relative(
                 app,
@@ -2024,7 +2079,12 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             if app.view == View::Splash {
                 app.view = match app.pill_index {
                     1 => View::Visualizers,
-                    2 => View::Streaming,
+                    2 => {
+                        // The downloader lives in the player's first tab
+                        // now: land there with the box focused.
+                        app.focused_list = FocusList::Live;
+                        View::Player
+                    }
                     3 => View::Settings,
                     _ => View::Player,
                 };
@@ -2183,7 +2243,10 @@ async fn run_action(app: &mut App, action: &str) {
         "Volume down" => adjust_volume(app, -0.1).await,
         "Open player" => app.view = View::Player,
         "Open visualizers" => app.view = View::Visualizers,
-        "Open streaming" => app.view = View::Streaming,
+        "Open streaming" => {
+            app.view = View::Player;
+            app.focused_list = FocusList::Live;
+        }
         "Open settings" => app.view = View::Settings,
         "Open discover" => app.view = View::Discover,
         "Toggle spectrum strip" => app.show_visualizer = !app.show_visualizer,

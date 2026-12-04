@@ -8,6 +8,7 @@ pub mod library;
 pub mod lyrics_net;
 pub mod media_keys;
 pub mod presence;
+pub mod search;
 pub mod tag_edit;
 pub mod ui;
 

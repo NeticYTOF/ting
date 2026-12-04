@@ -278,6 +278,20 @@ pub fn friendly_fetch_error(error: &str) -> String {
     }
 }
 
+/// The catalogue id inside a watch link, when the URL carries one.
+fn ytid_from_url(url: &str) -> Option<String> {
+    let after = url.split_once("v=")?.1;
+    let id: String = after
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if id.is_empty() {
+        None
+    } else {
+        Some(id)
+    }
+}
+
 pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
     match ev {
         FetchEvent::Installing { pct } => {
@@ -311,7 +325,8 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
                 app.fetch_log.pop();
             }
         }
-        FetchEvent::Started { .. } => {
+        FetchEvent::Started { ref url } => {
+            app.live.current_url = Some(url.clone());
             app.fetch_log.push(ev);
             if app.fetch_log.len() > 50 {
                 app.fetch_log.remove(0);
@@ -322,6 +337,9 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
             ));
         }
         FetchEvent::Progress { pct } => {
+            if let Some(id) = app.live.current_url.as_deref().and_then(ytid_from_url) {
+                app.live.downloads.insert(id, pct);
+            }
             app.toast = Some((
                 format!("downloading… {pct:.0}% — Curl up, this won't take long"),
                 std::time::Instant::now(),
@@ -338,6 +356,10 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
                 format!("“{title}” is in your library now — enjoy"),
                 std::time::Instant::now(),
             ));
+            if let Some(id) = app.live.current_url.take().and_then(|u| ytid_from_url(&u)) {
+                app.live.downloads.remove(&id);
+                app.live.downloaded.insert(id);
+            }
             // Auto-play what just arrived when nothing is playing.
             let status = app.audio_status.borrow().clone();
             if status.now_playing.is_none() {
@@ -345,6 +367,10 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
             }
         }
         FetchEvent::Failed { ref url, ref error } => {
+            if let Some(id) = ytid_from_url(url) {
+                app.live.downloads.remove(&id);
+            }
+            app.live.current_url = None;
             // One fetch, one row (H1): a failure RETIRES the matching
             // Started row instead of stacking a second one on top.
             if let Some(pos) = app

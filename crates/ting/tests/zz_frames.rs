@@ -62,6 +62,7 @@ fn test_app_with_cmd() -> (
         palette_open: false,
         palette_query: String::new(),
         palette_sel: 0,
+        live: Default::default(),
         search_open: false,
         search_query: String::new(),
         search_sel: 0,
@@ -87,7 +88,6 @@ fn test_app_with_cmd() -> (
         search_kinds: Vec::new(),
         search_labels: Vec::new(),
         source_quality_sel: 0,
-        stream_source: 0,
         repeat: ting::audio::RepeatMode::Off,
         seekbar_held: false,
         pill_index: 0,
@@ -307,11 +307,6 @@ async fn dump_frames() {
         dump(&format!("{}_fetchprompt", tag), w, h, &mut app);
 
         let mut app = rich_app();
-        app.view = ting::app::View::Streaming;
-        app.show_fetch_prompt = true;
-        dump(&format!("{}_fetchpromptstream", tag), w, h, &mut app);
-
-        let mut app = rich_app();
         app.view = ting::app::View::Settings;
         dump(&format!("{}_settings", tag), w, h, &mut app);
         for sel in [
@@ -371,12 +366,61 @@ async fn dump_frames() {
         dump(&format!("{}_viz", tag), w, h, &mut app);
 
         let mut app = rich_app();
-        app.view = ting::app::View::Streaming;
-        dump(&format!("{}_stream", tag), w, h, &mut app);
-
-        let mut app = rich_app();
         app.visualizer = ting::ui::VisualizerKind::Waveform;
         dump(&format!("{}_playerwave", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.focused_list = ting::app::FocusList::Live;
+        app.live.query = "blinding li".into();
+        app.live.songs = vec![
+            ting::search::Song {
+                ytid: "yt1".into(),
+                title: "Blinding Lights".into(),
+                artist: "The Weeknd".into(),
+                album: "After Hours".into(),
+                duration_secs: Some(202),
+                views: Some(722_000_000),
+            },
+            ting::search::Song {
+                ytid: "yt2".into(),
+                title: "Save Your Tears".into(),
+                artist: "The Weeknd".into(),
+                album: "After Hours".into(),
+                duration_secs: Some(215),
+                views: Some(510_000_000),
+            },
+            ting::search::Song {
+                ytid: "yt3".into(),
+                title: "Take My Breath".into(),
+                artist: "The Weeknd".into(),
+                album: "Dawn FM".into(),
+                duration_secs: Some(219),
+                views: Some(120_000_000),
+            },
+        ];
+        app.live.downloads.insert("yt2".into(), 42.0);
+        dump(&format!("{}_livesearch", tag), w, h, &mut app);
+
+        let mut app = rich_app();
+        app.live.popular = vec![
+            ting::search::Song {
+                ytid: "p1".into(),
+                title: "Blinding Lights".into(),
+                artist: "The Weeknd".into(),
+                album: "After Hours".into(),
+                duration_secs: Some(202),
+                views: Some(722_000_000),
+            },
+            ting::search::Song {
+                ytid: "p2".into(),
+                title: "Shape of You".into(),
+                artist: "Ed Sheeran".into(),
+                album: "Divide".into(),
+                duration_secs: Some(233),
+                views: Some(600_000_000),
+            },
+        ];
+        dump(&format!("{}_livepopular", tag), w, h, &mut app);
 
         let mut app = rich_app();
         app.view = ting::app::View::NowPlayingViz;
