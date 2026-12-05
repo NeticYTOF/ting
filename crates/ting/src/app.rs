@@ -69,6 +69,9 @@ impl LiveSearch {
     pub fn clear_query(&mut self) {
         self.query.clear();
         self.seq += 1;
+        // The pump compares seq with sent_seq: sync them so clearing
+        // cannot leave a request queued for the empty box.
+        self.sent_seq = self.seq;
         self.pending = false;
         self.error = None;
         self.songs.clear();
@@ -598,6 +601,13 @@ fn pump_live_search(app: &mut App) {
         .unwrap_or(false);
     if due && app.live.seq != app.live.sent_seq {
         app.live.sent_seq = app.live.seq;
+        // An empty box is not a search: clearing the text must never
+        // arm a request (and a pending spinner) of its own. The popular
+        // shelf has its own one-shot request above.
+        if app.live.query.trim().is_empty() {
+            app.live.pending = false;
+            return;
+        }
         app.live.pending = true;
         let _ = cmd.send(crate::search::SearchRequest {
             seq: app.live.seq,

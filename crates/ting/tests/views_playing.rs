@@ -754,8 +754,19 @@ async fn esc_clears_the_box_then_walks_back() {
     app.view_stack = vec![ting::app::View::Splash];
     app.focused_list = FocusList::Live;
     app.live.query = "tbz".into();
+    app.live.pending = true;
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
     assert!(app.live.query.is_empty(), "first Esc clears the box");
+    assert!(!app.live.pending, "no pending state survives the clear");
+    assert_eq!(
+        app.live.sent_seq, app.live.seq,
+        "no request can be armed for the empty box"
+    );
+    let rows = vec_for(141, 41, &mut app).await;
+    assert!(
+        !rows.iter().any(|r| r.contains("searching")),
+        "no dim searching line under a cleared box"
+    );
     assert_eq!(app.view, ting::app::View::Player);
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
     assert_eq!(app.view, ting::app::View::Splash, "second Esc steps back");
@@ -1874,6 +1885,30 @@ async fn splash_and_tour_fit_three_reference_sizes() {
                     "{w}x{h} tour reaches the wordmark"
                 );
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn empty_lyrics_and_queue_keep_the_transport_and_hints() {
+    // Nothing playing: both tabs still show the seek line on the body
+    // floor and the footer hints — at the two sizes the bug was seen.
+    use ting::app::{Tab, View};
+    for (w, h) in [(141u16, 41u16), (183, 52)] {
+        for tab in [Tab::Lyrics, Tab::Queue] {
+            let mut app = test_app();
+            app.audio_status = tokio::sync::watch::channel(Default::default()).1;
+            app.view = View::Player;
+            app.tab = tab;
+            let rows = vec_for(w, h, &mut app).await;
+            assert!(
+                rows.iter().any(|r| r.contains("--:--")),
+                "{w}x{h} {tab:?}: transport line missing"
+            );
+            assert!(
+                rows.iter().any(|r| r.contains("Esc back")),
+                "{w}x{h} {tab:?}: footer hints missing"
+            );
         }
     }
 }
@@ -4328,4 +4363,5 @@ async fn inactive_tab_brackets_are_hushed() {
         );
     }
 }
+
 
