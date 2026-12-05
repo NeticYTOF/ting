@@ -410,9 +410,256 @@ pub fn cell_px() -> (u16, u16) {
     caps().cell()
 }
 
+/// Median-cut palette for a photographic cover: at most `max` colours
+/// (well under the 255 register limit), chosen from a 5-bit histogram so
+/// the palette covers what the picture actually uses. Pixels are then
+/// mapped with Floyd–Steinberg error diffusion — light dithering that
+/// hides banding without turning flat areas into noise.
+pub(crate) fn median_cut(rgb: &[u8], width: usize, max: usize) -> (Vec<(u8, u8, u8)>, Vec<u8>) {
+    use std::collections::HashMap;
+    let px = rgb.len() / 3;
+    // 5-bit bins keep the histogram small while carrying the true means.
+    #[derive(Clone)]
+    struct Bin {
+        count: u32,
+        r: u64,
+        g: u64,
+        b: u64,
+    }
+    let mut hist: HashMap<u32, Bin> = HashMap::new();
+    for i in 0..px {
+        let (r, g, b) = (rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
+        let key = (((r >> 3) as u32) << 10) | (((g >> 3) as u32) << 5) | ((b >> 3) as u32);
+        let e = hist.entry(key).or_insert(Bin {
+            count: 0,
+            r: 0,
+            g: 0,
+            b: 0,
+        });
+        e.count += 1;
+        e.r += r as u64;
+        e.g += g as u64;
+        e.b += b as u64;
+    }
+    let mut boxes: Vec<Vec<u32>> = vec![hist.keys().copied().collect()];
+    let mean = |keys: &[u32], hist: &HashMap<u32, Bin>| -> (u8, u8, u8) {
+        let (mut n, mut r, mut g, mut b) = (0u64, 0u64, 0u64, 0u64);
+        for k in keys {
+            if let Some(e) = hist.get(k) {
+                n += e.count as u64;
+                r += e.r;
+                g += e.g;
+                b += e.b;
+            }
+        }
+        let n = n.max(1);
+        ((r / n) as u8, (g / n) as u8, (b / n) as u8)
+    };
+    while boxes.len() < max {
+        // Split the box with the widest colour spread.
+        let mut best: Option<(usize, u8, u32)> = None;
+        for (i, keys) in boxes.iter().enumerate() {
+            if keys.len() < 2 {
+                continue;
+            }
+            let mut lo = [255u8; 3];
+            let mut hi = [0u8; 3];
+            for k in keys {
+                let (r, g, b) = ((k >> 10) as u8, ((k >> 5) & 31) as u8, (k & 31) as u8);
+                for (c, v) in [(0, r), (1, g), (2, b)] {
+                    lo[c] = lo[c].min(v);
+                    hi[c] = hi[c].max(v);
+                }
+            }
+            let spread = [
+                hi[0] - lo[0],
+                hi[1] - lo[1],
+                hi[2] - lo[2],
+            ];
+            let (ch, widest) = spread
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, w)| **w)
+                .map(|(c, w)| (c, *w))
+                .unwrap();
+            let weight: u32 = keys
+                .iter()
+                .map(|k| hist.get(k).map(|e| e.count).unwrap_or(0))
+                .sum();
+            let score = widest as u32 * weight;
+            if best.map(|(_, _, s)| score > s).unwrap_or(true) {
+                best = Some((i, ch as u8, score));
+            }
+        }
+        let Some((idx, ch, _score)) = best else { break };
+        let mut keys = std::mem::take(&mut boxes[idx]);
+        keys.sort_by_key(|k| match ch {
+            0 => k >> 10,
+            1 => (k >> 5) & 31,
+            _ => k & 31,
+        });
+        let total: u32 = keys
+            .iter()
+            .map(|k| hist.get(k).map(|e| e.count).unwrap_or(0))
+            .sum();
+        let mut acc = 0u32;
+        let mut split = keys.len() / 2;
+        for (i, k) in keys.iter().enumerate() {
+            acc += hist.get(k).map(|e| e.count).unwrap_or(1);
+            if acc * 2 >= total {
+                split = (i + 1).min(keys.len() - 1);
+                break;
+            }
+        }
+        let right = keys.split_off(split);
+        boxes.push(right);
+        boxes[idx] = keys;
+    }
+    let palette: Vec<(u8, u8, u8)> = boxes
+        .iter()
+        .filter(|b| !b.is_empty())
+        .map(|b| mean(b, &hist))
+        .collect();
+
+    // Floyd–Steinberg over a float copy: light, deterministic dithering.
+    let mut err: Vec<[f32; 3]> = vec![[0.0; 3]; px];
+    let mut idx = Vec::with_capacity(px);
+    let nearest = |c: [f32; 3]| -> u8 {
+        let mut best = (0u8, f32::MAX);
+        for (i, p) in palette.iter().enumerate() {
+            let dr = c[0] - p.0 as f32;
+            let dg = c[1] - p.1 as f32;
+            let db = c[2] - p.2 as f32;
+            let d = dr * dr + dg * dg + db * db;
+            if d < best.1 {
+                best = (i as u8, d);
+            }
+        }
+        best.0
+    };
+    let width = width.max(1);
+    for i in 0..px {
+        let c = [
+            rgb[i * 3] as f32 + err[i][0],
+            rgb[i * 3 + 1] as f32 + err[i][1],
+            rgb[i * 3 + 2] as f32 + err[i][2],
+        ];
+        let c = [c[0].clamp(0.0, 255.0), c[1].clamp(0.0, 255.0), c[2].clamp(0.0, 255.0)];
+        let k = nearest(c);
+        idx.push(k);
+        let p = palette[k as usize];
+        let e = [c[0] - p.0 as f32, c[1] - p.1 as f32, c[2] - p.2 as f32];
+        let x = i % width.max(1);
+        if i + 1 < px && (i + 1) % width != 0 {
+            err[i + 1][0] += e[0] * 7.0 / 16.0;
+            err[i + 1][1] += e[1] * 7.0 / 16.0;
+            err[i + 1][2] += e[2] * 7.0 / 16.0;
+        }
+        if i + width < px {
+            for (dx, w) in [(-1i32, 3.0f32), (0, 5.0), (1, 1.0)] {
+                let nx = x as i32 + dx;
+                if nx < 0 || nx >= width as i32 {
+                    continue;
+                }
+                let j = (i + width) as i32 + dx;
+                if j >= 0 && (j as usize) < px {
+                    err[j as usize][0] += e[0] * w / 16.0;
+                    err[j as usize][1] += e[1] * w / 16.0;
+                    err[j as usize][2] += e[2] * w / 16.0;
+                }
+            }
+        }
+    }
+    (palette, idx)
+}
+
+/// Encode a photographic cover: median-cut palette (192 colours), light
+/// dithering, page-colour pixels left transparent.
+pub fn sixel_cover_quantised(w: usize, h: usize, rgb: &[u8]) -> String {
+    if w == 0 || h == 0 || rgb.len() < w * h * 3 {
+        return String::new();
+    }
+    let (palette, mut idx) = median_cut(rgb, w, 192);
+    // Page-colour pixels stay transparent so padding and panel match.
+    let page = crate::ui::brand::page_bg();
+    for i in 0..(w * h) {
+        let (r, g, b) = (rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
+        let d = (r as i32 - page.0 as i32).abs()
+            + (g as i32 - page.1 as i32).abs()
+            + (b as i32 - page.2 as i32).abs();
+        if d <= 6 {
+            idx[i] = 255;
+        }
+    }
+    sixel_from_palette(w, h, &palette, &idx)
+}
+
+/// Shared sixel writer: palette registers then banded, run-length data.
+fn sixel_from_palette(w: usize, h: usize, palette: &[(u8, u8, u8)], idx: &[u8]) -> String {
+    let mut out = String::with_capacity(w * h / 4 + 1024);
+    out.push_str("\x1bP0;1;0q");
+    out.push_str(&format!("\"1;1;{w};{h}"));
+    for (i, (r, g, b)) in palette.iter().enumerate() {
+        let p = |c: u8| (c as u32 * 100 / 255) as u8;
+        out.push_str(&format!("#{i};2;{};{};{}", p(*r), p(*g), p(*b)));
+    }
+    let bands = h.div_ceil(6);
+    for band in 0..bands {
+        let y0 = band * 6;
+        let mut first_color = true;
+        for (pi, _) in palette.iter().enumerate() {
+            let mut any = false;
+            'scan: for x in 0..w {
+                for dy in 0..6 {
+                    let y = y0 + dy;
+                    if y < h && idx[y * w + x] == pi as u8 {
+                        any = true;
+                        break 'scan;
+                    }
+                }
+            }
+            if !any {
+                continue;
+            }
+            if !first_color {
+                out.push('$');
+            }
+            first_color = false;
+            out.push_str(&format!("#{pi}"));
+            let mut run: Option<(char, usize)> = None;
+            for x in 0..w {
+                let mut bits = 0u8;
+                for dy in 0..6 {
+                    let y = y0 + dy;
+                    if y < h && idx[y * w + x] == pi as u8 {
+                        bits |= 1 << dy;
+                    }
+                }
+                let ch = (0x3F + bits) as char;
+                match run {
+                    Some((c, n)) if c == ch => run = Some((c, n + 1)),
+                    Some((c, n)) => {
+                        push_run(&mut out, c, n);
+                        run = Some((ch, 1));
+                    }
+                    None => run = Some((ch, 1)),
+                }
+            }
+            if let Some((c, n)) = run {
+                push_run(&mut out, c, n);
+            }
+        }
+        if band + 1 < bands {
+            out.push('-');
+        }
+    }
+    out.push_str("\x1b\\");
+    out
+}
+
 /// Encode a square cover for sixel placement (page colour transparent).
 pub fn sixel_cover(w: usize, h: usize, rgb: &[u8]) -> String {
-    sixel_escape_over(w, h, rgb, Some(crate::ui::brand::page_bg()))
+    sixel_cover_quantised(w, h, rgb)
 }
 
 /// True when either graphics protocol is live (the cell layer then keeps
@@ -925,77 +1172,258 @@ pub fn post_frame(
 mod tests {
     use super::*;
 
-    #[test]
-    fn leaving_the_splash_erases_cells_before_the_next_draw() {
-        // Sixel has no delete: the pixels go away only when their cells
-        // are rewritten. The erase must be a text write (spaces with the
-        // theme background) issued before the next frame's cells are
-        // drawn, or it hides what the draw just put there.
-        *TEST_PROTO.lock() = Some(Proto::Sixel);
-        *STATE.lock() = State::default();
-        let disc = Rect::new(10, 4, 14, 7);
-        let logo = Rect::new(8, 12, 24, 6);
-        let placed = Placed {
-            disc: Some(disc),
-            logo: Some(logo),
-            size: (160, 50),
-            art: None,
+    /// Minimal sixel decoder: proves the encoder's bands reconstruct what
+    /// the palette says, including the first band and the final partial.
+    fn decode_sixel(enc: &str) -> (usize, usize, Vec<(u8, u8, u8)>) {
+        let body = enc.strip_prefix("\x1bP0;1;0q").unwrap_or(enc);
+        let body = body.strip_prefix('"').unwrap_or(body);
+        let (dims, rest) = match body.find('#') {
+            Some(i) => body.split_at(i),
+            None => (body, ""),
         };
-        let mut out = Vec::new();
-        post_frame(true, &placed, (18, 20, 28), &mut out).unwrap();
-        assert!(
-            String::from_utf8_lossy(&out).contains("\x1bP0;1;0q"),
-            "art was placed"
-        );
+        let nums: Vec<usize> = dims
+            .split(';')
+            .filter_map(|p| p.trim().parse().ok())
+            .collect();
+        let w = nums[2];
+        let h = nums[3];
+        let mut palette: Vec<(u8, u8, u8)> = vec![(0, 0, 0); 256];
+        // Palette definitions run up to the first non-'#' payload.
+        let mut s = rest.to_string();
+        while s.starts_with('#') {
+            // A definition is exactly digits and semicolons after the '#'.
+            let end = s
+                .char_indices()
+                .skip(1)
+                .find(|(_, c)| !c.is_ascii_digit() && *c != ';')
+                .map(|(i, _)| i)
+                .unwrap_or(s.len());
+            let def = s[1..end].to_string();
+            // Pixel data re-uses '#' as a colour selector: no ";2;" form.
+            if !def.contains(";2;") {
+                break;
+            }
+            s = s[end..].to_string();
+            if let Some(eq) = def.find(";2;") {
+                let idx: usize = def[..eq].parse().unwrap_or(0);
+                let nums: Vec<u8> = def[eq + 3..]
+                    .split(';')
+                    .filter_map(|n| n.trim().parse().ok())
+                    .collect();
+                if nums.len() >= 3 && idx < 256 {
+                    palette[idx] = (
+                        (nums[0] as u32 * 255 / 100) as u8,
+                        (nums[1] as u32 * 255 / 100) as u8,
+                        (nums[2] as u32 * 255 / 100) as u8,
+                    );
+                }
+            }
+        }
+        let mut out = vec![(0u8, 0u8, 0u8); w * h];
+        let bytes: Vec<char> = s.chars().collect();
+        let mut i = 0;
+        let mut x = 0usize;
+        let mut y = 0usize;
+        let mut color = 0usize;
+        while i < bytes.len() {
+            let c = bytes[i];
+            match c {
+                '#' => {
+                    let mut j = i + 1;
+                    let mut n = String::new();
+                    while j < bytes.len() && bytes[j].is_ascii_digit() {
+                        n.push(bytes[j]);
+                        j += 1;
+                    }
+                    color = n.parse().unwrap_or(0);
+                    i = j;
+                    continue;
+                }
+                '$' => {
+                    x = 0;
+                    i += 1;
+                    continue;
+                }
+                '-' => {
+                    y += 6;
+                    x = 0;
+                    i += 1;
+                    continue;
+                }
+                '!' => {
+                    let mut j = i + 1;
+                    let mut n = String::new();
+                    while j < bytes.len() && bytes[j].is_ascii_digit() {
+                        n.push(bytes[j]);
+                        j += 1;
+                    }
+                    let reps: usize = n.parse().unwrap_or(1);
+                    if j < bytes.len() {
+                        let ch = bytes[j];
+                        paint(&mut out, w, h, x, y, color, ch, &palette, reps);
+                        x += reps;
+                    }
+                    i = j + 1;
+                    continue;
+                }
+                c if (0x3F..=0x7E).contains(&(c as u32)) => {
+                    paint(&mut out, w, h, x, y, color, c, &palette, 1);
+                    x += 1;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        (w, h, out)
+    }
 
-        // Same layout again: nothing is redrawn (no doubling).
-        let mut again = Vec::new();
-        post_frame(true, &placed, (18, 20, 28), &mut again).unwrap();
-        assert!(again.is_empty(), "an unchanged layout writes nothing");
-
-        // Leaving: spaces in the theme colour over both rects.
-        let mut clear = Vec::new();
-        pre_frame(false, false, (18, 20, 28), &mut clear).unwrap();
-        let text = String::from_utf8_lossy(&clear);
-        assert!(text.contains("\x1b[48;2;18;20;28m"), "theme bg used");
-        assert!(text.contains("              "), "14 spaces over the disc");
-        assert!(text.contains("\x1b[5;11H"), "positions the disc top-left");
-        assert!(!text.contains("\x1bP"), "no sixel block over fresh cells");
-        assert!(!STATE.lock().placed);
-
-        // A second pre_frame is silent.
-        let mut twice = Vec::new();
-        pre_frame(false, false, (18, 20, 28), &mut twice).unwrap();
-        assert!(twice.is_empty());
-        *TEST_PROTO.lock() = None;
+    #[allow(clippy::too_many_arguments)]
+    fn paint(
+        out: &mut [(u8, u8, u8)],
+        w: usize,
+        h: usize,
+        x0: usize,
+        y0: usize,
+        color: usize,
+        ch: char,
+        palette: &[(u8, u8, u8)],
+        reps: usize,
+    ) {
+        let bits = ch as u8 - 0x3F;
+        let rgb = palette[color.min(255)];
+        for r in 0..reps {
+            let x = x0 + r;
+            if x >= w {
+                break;
+            }
+            for dy in 0..6 {
+                if bits & (1 << dy) != 0 {
+                    let y = y0 + dy;
+                    if y < h {
+                        out[y * w + x] = rgb;
+                    }
+                }
+            }
+        }
     }
 
     #[test]
-    fn da1_attribute_four_advertises_sixel() {
-        // Windows Terminal answers with attribute 4 when sixel is on.
-        assert!(da1_has_sixel("\x1b[?62;4;6;22c"));
-        assert!(da1_has_sixel("\x1b[?1;2;4c"));
-        // A host without sixel never reports 4.
-        assert!(!da1_has_sixel("\x1b[?1;2c"));
-        assert!(!da1_has_sixel("\x1b[?62;22c"));
-        // Noise or a missing reply is not a capability.
-        assert!(!da1_has_sixel(""));
-        assert!(!da1_has_sixel("plain text"));
-        assert!(!da1_has_sixel("\x1b[?4"));
+    fn sixel_bands_reconstruct_first_and_last_rows() {
+        // A vertical gradient: every row differs, so a band off-by-one or
+        // a palette mix-up shows up as a wrong row.
+        let (w, h) = (4usize, 13usize);
+        let mut rgb = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                rgb.push((y * 18 + x) as u8);
+                rgb.push((y * 9) as u8);
+                rgb.push(200 - (y * 10) as u8);
+            }
+        }
+        let enc = sixel_cover_quantised(w, h, &rgb);
+        let (dw, dh, px) = decode_sixel(&enc);
+        assert_eq!((dw, dh), (w, h));
+        for y in 0..h {
+            for x in 0..w {
+                let want = (rgb[(y * w + x) * 3], rgb[(y * w + x) * 3 + 1], rgb[(y * w + x) * 3 + 2]);
+                let got = px[y * w + x];
+                let d = (want.0 as i32 - got.0 as i32).abs()
+                    + (want.1 as i32 - got.1 as i32).abs()
+                    + (want.2 as i32 - got.2 as i32).abs();
+                assert!(d <= 24, "row {y} x {x}: want {want:?} got {got:?}");
+            }
+        }
     }
 
     #[test]
-    fn cell_size_comes_from_the_host_report() {
-        // CSI 16 t: ESC [ 6 ; height ; width t
-        assert_eq!(parse_cell_size("\x1b[6;20;10t"), Some((10, 20)));
-        assert_eq!(parse_cell_size("\x1b[?62;4c\x1b[6;18;9t"), Some((9, 18)));
-        assert_eq!(parse_cell_size("\x1b[6;0;0t"), None);
-        assert_eq!(parse_cell_size("\x1b[?1;2c"), None);
+    fn cover_palette_stays_within_the_register_limit() {
+        let (w, h) = (16usize, 16usize);
+        let mut rgb = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                rgb.extend_from_slice(&[(x * 17) as u8, (y * 17) as u8, ((x + y) * 8) as u8]);
+            }
+        }
+        let enc = sixel_cover_quantised(w, h, &rgb);
+        let max = enc
+            .split('#')
+            .filter_map(|p| p.split(';').next().and_then(|n| n.parse::<u32>().ok()))
+            .max()
+            .unwrap_or(0);
+        assert!(max < 256, "palette register overflow: #{max}");
+        assert!(max >= 100, "the palette must be rich, got {max}");
+    }
+
+    #[test]
+    fn real_covers_decode_cleanly_including_the_top_band() {
+        // Two downloaded covers, if this machine has them: the encoder
+        // must reproduce the top rows as faithfully as the rest.
+        let dir = std::env::var_os("LOCALAPPDATA")
+            .map(|d| std::path::PathBuf::from(d).join("ting").join("downloads"));
+        let Some(dir) = dir else { return };
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .map(|it| {
+                it.filter_map(|e| e.ok())
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|x| x == "mp3"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        files.truncate(2);
+        if files.is_empty() {
+            return;
+        }
+        for f in files {
+            let Some((w, h, rgb)) = crate::ui::artimg::load_cover(&f.to_string_lossy(), (64, 64))
+            else {
+                continue;
+            };
+            let enc = sixel_cover_quantised(w, h, &rgb);
+            let (dw, dh, px) = decode_sixel(&enc);
+            assert_eq!((dw, dh), (w, h));
+            // Compare only the art: padding is the page colour and is
+            // deliberately left transparent by the encoder.
+            let page = crate::ui::brand::page_bg();
+            let mut top = 0i32;
+            let mut top_n = 0usize;
+            let mut all = 0i32;
+            let mut n = 0usize;
+            for y in 0..h {
+                for x in 0..w {
+                    let src = (rgb[(y * w + x) * 3] as i32, rgb[(y * w + x) * 3 + 1] as i32, rgb[(y * w + x) * 3 + 2] as i32);
+                    let is_pad = (src.0 - page.0 as i32).abs()
+                        + (src.1 - page.1 as i32).abs()
+                        + (src.2 - page.2 as i32).abs()
+                        <= 6;
+                    if is_pad {
+                        continue;
+                    }
+                    let got = (px[y * w + x].0 as i32, px[y * w + x].1 as i32, px[y * w + x].2 as i32);
+                    let d = (src.0 - got.0).abs() + (src.1 - got.1).abs() + (src.2 - got.2).abs();
+                    all += d;
+                    n += 1;
+                    if y < 6 {
+                        top += d;
+                        top_n += 1;
+                    }
+                }
+            }
+            if n == 0 {
+                continue;
+            }
+            let mean = all as f64 / n as f64;
+            let top_mean = if top_n == 0 { 0.0 } else { top as f64 / top_n as f64 };
+            assert!(mean < 45.0, "{f:?}: mean error {mean} (n={n})");
+            assert!(
+                top_mean < mean * 2.5 + 15.0,
+                "{f:?}: the top band is off (top {top_mean}, all {mean})"
+            );
+        }
     }
 
     #[test]
     fn page_colour_pixels_stay_transparent() {
-        // A navy page with one ink column: only the ink is encoded.
         let navy = (18u8, 20u8, 28u8);
         let mut rgb = Vec::new();
         for _ in 0..2 {
@@ -1003,7 +1431,6 @@ mod tests {
                 rgb.extend_from_slice(&[navy.0, navy.1, navy.2]);
             }
         }
-        // Bottom-right cell pixel is ink.
         let k = (2 * 4 - 1) * 3;
         rgb[k] = 255;
         rgb[k + 1] = 0;

@@ -92,7 +92,7 @@ pub fn ensure(track: &ting_core::Track, rect: Rect, px: (usize, usize)) {
 /// it to exactly `px` square: cover-cropped is never allowed, so the
 /// longest side wins and the square is area-averaged from the whole
 /// frame — the art stays square and uncropped.
-fn load_cover(path: &str, px: (usize, usize)) -> Option<(usize, usize, Vec<u8>)> {
+pub(crate) fn load_cover(path: &str, px: (usize, usize)) -> Option<(usize, usize, Vec<u8>)> {
     use image::imageops::FilterType;
     let bytes = cover_bytes(path)?;
     let img = image::load_from_memory(&bytes).ok()?;
@@ -130,18 +130,20 @@ fn cover_bytes(path: &str) -> Option<Vec<u8>> {
     None
 }
 
-/// Keep the whole frame: a square canvas padded with transparent-ish
-/// black when the cover is not square (never crop the art).
+/// Keep the whole frame: a square canvas padded with the page colour (not
+/// transparent black, which composites to a dark square) when the cover
+/// is not square — never crop the art.
 fn square_unpadded(img: &image::DynamicImage) -> image::DynamicImage {
     let (w, h) = (img.width(), img.height());
     if w == h {
         return img.clone();
     }
     let side = w.max(h);
-    let mut canvas = image::RgbaImage::new(side, side);
-    let ox = (side - w) / 2;
-    let oy = (side - h) / 2;
-    image::imageops::overlay(&mut canvas, &img.to_rgba8(), ox as i64, oy as i64);
+    let (br, bg, bb) = crate::ui::brand::page_bg();
+    let mut canvas = image::RgbaImage::from_pixel(side, side, image::Rgba([br, bg, bb, 255]));
+    let ox = ((side - w) / 2) as i64;
+    let oy = ((side - h) / 2) as i64;
+    image::imageops::overlay(&mut canvas, &img.to_rgba8(), ox, oy);
     image::DynamicImage::ImageRgba8(canvas)
 }
 
@@ -161,7 +163,14 @@ mod tests {
         let sq = square_unpadded(&img);
         assert_eq!((sq.width(), sq.height()), (8, 8));
         let rgba = sq.to_rgba8();
-        assert_eq!(rgba.get_pixel(0, 0)[3], 0, "padding row stays clear");
+        let (br, bg, bb) = crate::ui::brand::page_bg();
+        let pad = rgba.get_pixel(0, 0);
+        assert_eq!(
+            (pad[0], pad[1], pad[2], pad[3]),
+            (br, bg, bb, 255),
+            "padding is the page colour, not transparent black"
+        );
         assert_eq!(rgba.get_pixel(0, 2)[3], 255, "art row is opaque");
+        assert_eq!(rgba.get_pixel(0, 2)[0], 200, "art keeps its colour");
     }
 }
