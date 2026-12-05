@@ -185,8 +185,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     .split(area);
 
     motif::header(f, rows[0], 3, "SETTINGS");
+    // One title only: the breadcrumb already names the screen, so the
+    // rule below it carries no second label.
     f.render_widget(
-        motif::dotted_rule(rows[1].width as usize, "SETTINGS"),
+        motif::dotted_rule(rows[1].width as usize, ""),
         rows[1],
     );
 

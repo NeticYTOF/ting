@@ -97,12 +97,12 @@ pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
     let w64 = w;
     // Centre-line dock (Q1): the palette's middle rides the same line
     // up and down, never sinking alone toward the floor.
-    let compact = 8u16.min(h);
-    let centre = overlay_rect(frame, w64, compact).y + compact / 2;
+    // Centred on the whole frame, every tab: the box's middle sits on
+    // the screen's middle row instead of docking on a tab-dependent band.
     let x = frame.x + frame.width.saturating_sub(w64) / 2;
-    let y = centre
-        .saturating_sub(h / 2)
-        .min(frame.bottom().saturating_sub(h));
+    let y = (frame.y + frame.height.saturating_sub(h) / 2)
+        .min(frame.bottom().saturating_sub(h))
+        .max(frame.y);
     let area = Rect::new(x, y, w64, h);
     let mut lines = vec![
         Line::from(vec![

@@ -215,6 +215,34 @@ fn walk(
     dirty
 }
 
+/// Uploader tags often carry a channel name instead of the act:
+/// "KendrickLamarVEVO" or "Kendrick Lamar - Topic". Strip the channel
+/// suffix and split the camel-cased name back into words, so the artist
+/// column reads "Kendrick Lamar" and the row never truncates into
+/// "KendrickLamar".
+fn tidy_artist(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    for suffix in [" - Topic", "- Topic", " - topic", "VEVO", "vevo"] {
+        if let Some(stripped) = s.strip_suffix(suffix) {
+            s = stripped.trim_end().to_string();
+        }
+    }
+    if s.contains(' ') {
+        return s;
+    }
+    // Camel case: insert a space wherever a lower-case letter meets an
+    // upper-case one ("KendrickLamar" → "Kendrick Lamar").
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 4);
+    for (i, c) in chars.iter().enumerate() {
+        if i > 0 && c.is_uppercase() && chars[i - 1].is_lowercase() {
+            out.push(' ');
+        }
+        out.push(*c);
+    }
+    out.trim().to_string()
+}
+
 fn read_track(path: &Path) -> Track {
     let mut track = Track::local(path.to_path_buf());
     if let Ok(tagged) = lofty::probe::Probe::open(path).and_then(|p| p.read()) {
@@ -228,7 +256,7 @@ fn read_track(path: &Path) -> Track {
             }
             if let Some(artist) = tag.artist() {
                 if !artist.is_empty() {
-                    track.artist = artist.to_string();
+                    track.artist = tidy_artist(&artist);
                 }
             }
             if let Some(album) = tag.album() {
@@ -261,5 +289,19 @@ pub fn save_cache(lib: &Library) {
         if std::fs::write(&tmp, bytes).is_ok() {
             let _ = std::fs::rename(&tmp, cache_path());
         }
+    }
+}
+
+#[cfg(test)]
+mod tidy_tests {
+    use super::tidy_artist;
+
+    #[test]
+    fn uploader_names_read_as_people() {
+        assert_eq!(tidy_artist("KendrickLamarVEVO"), "Kendrick Lamar");
+        assert_eq!(tidy_artist("Kendrick Lamar - Topic"), "Kendrick Lamar");
+        assert_eq!(tidy_artist("Kendrick Lamar"), "Kendrick Lamar");
+        assert_eq!(tidy_artist("TameImpala"), "Tame Impala");
+        assert_eq!(tidy_artist("AC/DC"), "AC/DC");
     }
 }

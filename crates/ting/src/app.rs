@@ -664,6 +664,13 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
                 state.tick();
             }
         }
+        let overlay_open = app.palette_open
+            || app.search_open
+            || app.device_chooser_open
+            || app.playlist_prompt.is_some()
+            || app.show_help
+            || app.show_fetch_prompt
+            || app.tag_edit.is_some();
         // Leaving the splash: clear its pixels at the text layer BEFORE
         // this frame's cells are drawn, so the player repaints over clean
         // ground (an erase after the draw would hide the tab labels).
@@ -672,9 +679,14 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
             let mut out = std::io::stdout();
             let art_expected = app.view == View::Player
                 && app.audio_status.borrow().now_playing.is_some();
+            if overlay_open {
+                // A dialog is about to paint over the art: forget it so
+                // the images come back when the dialog closes.
+                crate::ui::gfx::forget_all();
+            }
             let _ = crate::ui::gfx::pre_frame(
-                app.view == View::Splash,
-                art_expected,
+                app.view == View::Splash && !overlay_open,
+                art_expected && !overlay_open,
                 theme_bg,
                 &mut out,
             );
@@ -688,9 +700,10 @@ async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Resul
             let theme_bg = crate::ui::THEME.read().bg;
             let mut out = std::io::stdout();
             let _ = crate::ui::gfx::post_frame(
-                app.view == View::Splash,
+                app.view == View::Splash && !overlay_open,
                 &app.gfx,
                 theme_bg,
+                overlay_open,
                 &mut out,
             );
         }

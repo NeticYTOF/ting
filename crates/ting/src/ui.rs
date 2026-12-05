@@ -1091,7 +1091,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     }
     if app.tour_step.is_some() {
         match key.code {
-            KeyCode::Enter | KeyCode::Char(' ') => {
+            KeyCode::Char(' ') => {
                 let step = app.tour_step.unwrap_or(0) + 1;
                 if step >= 4 {
                     app.tour_step = None;
@@ -1113,9 +1113,19 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.settings.tour_seen = true;
                 let _ = app.settings.save();
             }
+            // Enter on the splash means "open the chosen view", not
+            // "next tour page": close the tour and let the key through.
+            KeyCode::Enter if app.view == View::Splash => {
+                app.tour_step = None;
+                app.tour_at = None;
+                app.settings.tour_seen = true;
+                let _ = app.settings.save();
+            }
             _ => {}
         }
-        return;
+        if !matches!(key.code, KeyCode::Enter) || app.view != View::Splash {
+            return;
+        }
     }
     if let Some(mut edit) = app.tag_edit.take() {
         match key.code {
@@ -1450,8 +1460,14 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             KeyCode::Enter => live_enter(app),
             KeyCode::Backspace => {
                 if app.live.query.pop().is_some() {
-                    app.live.seq += 1;
-                    app.live.some_typed();
+                    if app.live.query.is_empty() {
+                        // Deleting back to an empty box is the same as
+                        // clearing it: no stale "searching…" may stay.
+                        app.live.clear_query();
+                    } else {
+                        app.live.seq += 1;
+                        app.live.some_typed();
+                    }
                 }
             }
             // Transport and the palette stay usable while the box is
@@ -1581,9 +1597,16 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.goto(View::Settings);
         }
         KeyCode::Char('q') if key.modifiers.is_empty() => {
-            // q quits from any screen; text inputs take the letter first
-            // and return long before this arm.
-            app.should_quit = true;
+            // Text inputs take the letter first and return before this
+            // arm. On sub-screens q steps back like Esc; only the splash
+            // (and the player's idle root) end the session.
+            match app.view {
+                View::Splash => app.should_quit = true,
+                View::Player => app.should_quit = true,
+                _ => {
+                    let _ = app.back();
+                }
+            }
         }
         KeyCode::Esc => {
             // Overlays closed earlier in this handler; Esc walks the
@@ -2607,7 +2630,13 @@ async fn handle_settings_key(app: &mut App, key: KeyEvent) {
                 app.view = View::Splash;
             }
         }
-        KeyCode::Char('q') => app.should_quit = true,
+        // Sub-screens step back on q as well as Esc; only q at the
+        // splash ends the session.
+        KeyCode::Char('q') => {
+            if !app.go_back() {
+                app.view = View::Splash;
+            }
+        }
         KeyCode::Up => app.settings_sel = app.settings_sel.saturating_sub(1),
         KeyCode::Down => {
             if app.settings_sel + 1 < crate::ui::settings_ui::ROWS.len() {

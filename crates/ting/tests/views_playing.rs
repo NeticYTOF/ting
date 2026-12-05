@@ -570,18 +570,26 @@ async fn q_quits_everywhere_and_esc_is_the_only_back_key() {
         kind: KeyEventKind::Press,
         state: crossterm::event::KeyEventState::NONE,
     };
+    // q ends the session at the splash and on the player's idle root;
+    // on every sub-screen it steps back like Esc.
+    for view in [ting::app::View::Splash, ting::app::View::Player] {
+        let mut app = test_app();
+        app.view = view;
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
+        assert!(app.should_quit, "{view:?}: q quits the app");
+    }
     for view in [
-        ting::app::View::Splash,
-        ting::app::View::Player,
         ting::app::View::NowPlayingViz,
         ting::app::View::Settings,
         ting::app::View::Discover,
         ting::app::View::Stats,
     ] {
         let mut app = test_app();
+        app.view_stack = vec![ting::app::View::Player];
         app.view = view;
         futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
-        assert!(app.should_quit, "{view:?}: q quits the app");
+        assert!(!app.should_quit, "{view:?}: q steps back, never quits");
+        assert_eq!(app.view, ting::app::View::Player, "{view:?}: stepped back");
     }
     // Esc from the player returns to the splash; a second Esc at the root
     // does nothing at all.
@@ -798,6 +806,76 @@ async fn empty_box_keeps_transport_and_the_palette() {
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
     assert_eq!(app.live.query, "sonq");
     assert!(!app.should_quit, "q without the list focused is a letter");
+}
+
+#[tokio::test]
+async fn backspacing_to_empty_clears_the_status_row() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use ting::app::FocusList;
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    let mut app = test_app();
+    app.focused_list = FocusList::Live;
+    app.live.query = "ken".into();
+    app.live.pending = true;
+    for _ in 0..3 {
+        futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Backspace)));
+    }
+    assert!(app.live.query.is_empty());
+    assert!(!app.live.pending, "no stale searching state");
+    let rows = vec_for(140, 40, &mut app).await;
+    assert!(
+        !rows.iter().any(|r| r.contains("searching")),
+        "no stale searching line under an empty box"
+    );
+}
+
+#[tokio::test]
+async fn enter_on_the_splash_opens_the_view_in_one_press() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let key = KeyEvent {
+        code: KeyCode::Enter,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    let mut app = test_app();
+    app.view = ting::app::View::Splash;
+    app.tour_step = Some(0);
+    ting::ui::on_key(&mut app, key).await;
+    assert_eq!(
+        app.view,
+        ting::app::View::Player,
+        "first Enter opens the chosen view, not a tour page"
+    );
+    assert!(app.tour_step.is_none(), "the tour steps aside for Enter");
+}
+
+#[tokio::test]
+async fn q_and_esc_step_back_from_settings() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    let key = |code: KeyCode| KeyEvent {
+        code,
+        modifiers: KeyModifiers::NONE,
+        kind: KeyEventKind::Press,
+        state: crossterm::event::KeyEventState::NONE,
+    };
+    for code in [KeyCode::Char('q'), KeyCode::Esc] {
+        let mut app = test_app();
+        app.view_stack = vec![ting::app::View::Player];
+        app.view = ting::app::View::Settings;
+        ting::ui::on_key(&mut app, key(code)).await;
+        assert_eq!(
+            app.view,
+            ting::app::View::Player,
+            "{code:?} leaves Settings"
+        );
+        assert!(!app.should_quit, "{code:?} does not quit from Settings");
+    }
 }
 
 #[tokio::test]
@@ -1036,7 +1114,12 @@ async fn esc_and_q_walk_the_screen_stack_back() {
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Esc)));
     assert_eq!(app.view, ting::app::View::Discover, "Esc walks back one step");
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
-    assert!(app.should_quit, "q quits from Discover");
+    assert_eq!(
+        app.view,
+        ting::app::View::Player,
+        "q steps back from Discover"
+    );
+    assert!(!app.should_quit);
 
     // The showcase screen comes back to the player it grew out of.
     let mut app = test_app();
@@ -1371,11 +1454,13 @@ async fn w_opens_the_full_screen_player_and_esc_backs_out() {
         "help lists the pause key for the showcase screen"
     );
 
-    // q quits from the showcase; Esc is the way back.
+    // q steps back from the showcase, like every sub-screen.
     let mut app = test_app();
+    app.view_stack = vec![ting::app::View::Player];
     app.view = ting::app::View::NowPlayingViz;
     futures::executor::block_on(ting::ui::on_key(&mut app, key(KeyCode::Char('q'))));
-    assert!(app.should_quit, "q quits from any screen");
+    assert_eq!(app.view, ting::app::View::Player, "q steps back");
+    assert!(!app.should_quit);
 }
 
 #[tokio::test]
@@ -2464,16 +2549,17 @@ async fn every_floating_box_docks_on_one_anchor() {
         .iter()
         .rposition(|r| r.contains('╰'))
         .expect("palette bottom");
-    let family_min = tops.iter().min().unwrap();
-    let family_centre = family_min + 3; // compact box's centre line
+    // The palette centres on the whole frame (every tab, every view):
+    // its middle rides the screen's middle row.
     let palette_centre = (palette_top + palette_bottom) / 2;
+    let frame_centre = 15; // 30 rows, zero-based middle
     assert!(
-        palette_centre.abs_diff(family_centre) <= 2,
-        "palette centre {palette_centre} drifts off the family centre {family_centre}"
+        palette_centre.abs_diff(frame_centre) <= 1,
+        "palette centre {palette_centre} should sit on the frame centre {frame_centre}"
     );
     // Tall lists stop short of the floor: a breath of screen stays free.
     assert!(
-        palette_bottom <= 24,
+        palette_bottom <= 28,
         "100x30 palette runs to the floor: bottom {palette_bottom}"
     );
 }
@@ -4242,3 +4328,4 @@ async fn inactive_tab_brackets_are_hushed() {
         );
     }
 }
+

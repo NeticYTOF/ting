@@ -931,12 +931,30 @@ pub fn pre_frame(
     Ok(())
 }
 
+/// Forget what we believe is on screen without writing anything. Used
+/// when an overlay has painted over the art: the cells now hold the
+/// overlay, so the images must be placed again when it closes.
+pub fn forget_all() {
+    let mut state = STATE.lock();
+    state.placed = false;
+    state.art = None;
+    state.art_key.clear();
+}
+
 pub fn post_frame(
     visible: bool,
     placed: &Placed,
     theme_bg: (u8, u8, u8),
+    suppress: bool,
     out: &mut impl Write,
 ) -> std::io::Result<()> {
+    if suppress {
+        // An overlay owns the screen: the art cannot be drawn now, and
+        // the cells it would occupy belong to the overlay. Mark it as
+        // gone so closing the overlay repaints it.
+        forget_all();
+        return Ok(());
+    }
     let Some(proto) = active_proto() else {
         // No protocol: nothing can be drawn, and any bookkeeping about a
         // previous drawing is retired so a later frame starts clean.

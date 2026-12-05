@@ -1032,6 +1032,18 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         .borders(Borders::NONE)
         .style(Style::new().bg(BG()));
     f.render_widget(Paragraph::new(body).block(block), body_area);
+    // An empty Lyrics or Queue tab still shows the transport: the same
+    // seek line the other tabs carry, parked on the body's floor row, so
+    // the bottom of the screen is never a dead band.
+    if matches!(app.tab, Tab::Lyrics | Tab::Queue) && status.now_playing.is_none() {
+        let floor = Rect::new(
+            body_area.x,
+            body_area.bottom().saturating_sub(1),
+            body_area.width,
+            1,
+        );
+        paint_seekbar(f, &status, floor, app.muted);
+    }
     // Remember where the seek line landed so mouse clicks can seek.
     if app.tab == Tab::NowPlaying && status.now_playing.is_some() {
         app.wave_rect =
