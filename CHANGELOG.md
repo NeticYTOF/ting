@@ -4,7 +4,7 @@ All notable changes to ting are recorded here. Versions follow semantic
 versioning; unreleased work accumulates at the top until a tag is cut.
 
 
-## Unreleased — visual polish pass
+## 0.2.0 — 2026-12-06 · first public release
 
 - Full-screen visualizer reworked into distinct space-to-violet bars with
   smooth sub-cell tops, 1-column gutters, unified backgrounds and slow
