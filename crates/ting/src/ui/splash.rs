@@ -189,15 +189,23 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
     app.gfx.disc = None;
     app.gfx.logo = None;
     let right = branding_rect(area);
-    if right.height < 4 || right.width < 8 {
+    // A sliver of a screen still gets the word: the plain line below
+    // needs one row, so only a zero-height band is truly unusable.
+    if right.height == 0 || right.width < 8 {
         return area.y;
     }
     let (frame_w, frame_h) = (f.area().width, f.area().height);
-    let title_rows = wordmark_cell_rows(frame_w, frame_h);
-    if area.width < 30 || right.height < 8 {
+    let _ = frame_w;
+    // Very short frames (the layout clamps Min rows, so `right` can
+    // report a band taller than the screen) keep the plain wordmark:
+    // pixel art there would collide with the pills.
+    if area.width < 30 || right.height < 8 || f.area().height < 24 {
+        // Top of the band, not its middle: the progress row is pinned to
+        // the frame's last rows and would overwrite a centred word on a
+        // short screen.
         let plain = Rect {
             x: right.x,
-            y: right.y + right.height / 2,
+            y: right.y.min(area.bottom().saturating_sub(6)),
             width: right.width,
             height: 1,
         };
@@ -245,17 +253,41 @@ fn draw_branding(f: &mut ratatui::Frame, app: &mut App, area: Rect) -> u16 {
     // tagline and menu use. Sized to sit in scale with the text: a disc
     // about 14 cells across (7 rows of a 1:2 cell) and a wordmark about
     // 24 cells wide.
+    // Landing art is a fixed composition — a 14-cell disc (7 rows of a
+    // 1:2 cell, 140x140 device pixels on a 10x20 cell) and a 24-cell
+    // wordmark — and it may only shrink PROPORTIONALLY when the window
+    // is short. Width and height never scale apart, so the disc stays a
+    // circle and the letters keep their shape at every size.
     let frame_cx = f.area().width / 2;
-    let logo_cols = right.width.clamp(8, 24);
-    let disc_cols = 14u16.min(right.width);
-    let disc_cap = (disc_cols / 2).max(4);
+    let base_disc_rows = 7u16;
+    let base_logo_cols = right.width.min(24);
+    let base_title_rows =
+        ((base_logo_cols as f32 / 4.25).round() as u16).clamp(4, 8);
+    let fixed = gap + caption_h + ready_h + bottom_gap;
+    let budget = art_h.saturating_sub(fixed);
+    let want = base_disc_rows + base_title_rows;
+    let scale = if want == 0 {
+        1.0
+    } else {
+        (budget as f32 / want as f32).min(1.0)
+    };
     let disc_rows = if roomy {
-        art_h
-            .saturating_sub(title_rows + gap + caption_h + ready_h + bottom_gap)
-            .min(disc_cap)
+        ((base_disc_rows as f32 * scale).round() as u16).clamp(4, base_disc_rows)
     } else {
         0
     };
+    let disc_cols = if disc_rows == 0 {
+        0
+    } else {
+        (disc_rows * 2).min(right.width)
+    };
+    let title_rows = ((base_title_rows as f32 * scale).round() as u16)
+        .clamp(4, base_title_rows)
+        .min(if roomy { base_title_rows } else { frame_h / 6 });
+    let logo_cols = ((title_rows as f32 * 4.25).round() as u16)
+        .min(base_logo_cols)
+        .max(10)
+        .min(right.width);
     let total_h = disc_rows + gap + title_rows + caption_h + ready_h + bottom_gap;
     let start_y = art_top + art_h.saturating_sub(total_h) / 2;
     if disc_rows > 0 {

@@ -150,6 +150,8 @@ pub fn album_theme_on() -> bool {
 pub fn apply_theme(name: &str) {
     if let Some(t) = ting_core::theme_by_name(name) {
         *THEME.write() = t;
+        // The splash art is pixels under the text layer: a new palette repaints every cell and wipes them, so it must be placed again.
+        gfx::forget_all();
     }
 }
 
@@ -1954,6 +1956,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 let _ = app.settings.save();
                 app.toast = Some((format!("theme: {}", next.name), std::time::Instant::now()));
             }
+            crate::ui::gfx::forget_all();
         }
         KeyCode::Char('d') => {
             app.device_list = crate::audio::output_devices();
