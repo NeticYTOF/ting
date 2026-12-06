@@ -1709,6 +1709,10 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
         KeyCode::Char('c') if key.modifiers.is_empty() => {
             app.visualizer = app.visualizer.next();
             app.show_visualizer = true;
+            app.toast = Some((
+                format!("Visual: {}", app.visualizer.label()),
+                std::time::Instant::now(),
+            ));
         }
         KeyCode::Char('e') if key.modifiers.is_empty() => {
             // Cycle repeat off -> one -> all.

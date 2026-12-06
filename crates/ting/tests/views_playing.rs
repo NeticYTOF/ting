@@ -4442,3 +4442,34 @@ async fn visual_tab_is_the_spectrum_pane() {
         "the slim strip steps aside on its own tab"
     );
 }
+
+#[tokio::test]
+async fn c_cycles_the_visual_pane_itself() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ting::app::{FocusList, Tab, View};
+    let mut app = test_app();
+    app.view = View::Player;
+    app.tab = Tab::Visual;
+    app.focused_list = FocusList::Tabs;
+    let kinds = [
+        ting::ui::VisualizerKind::Waveform,
+        ting::ui::VisualizerKind::Oscilloscope,
+        ting::ui::VisualizerKind::Spectrum,
+    ];
+    for want in kinds {
+        ting::ui::on_key(&mut app, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE)).await;
+        assert_eq!(app.visualizer, want, "c moves the kind");
+        let rows = vec_for(160, 50, &mut app).await;
+        let joined = rows.join("\n");
+        assert!(
+            joined.contains(app.visualizer.label()),
+            "the pane names what it draws: {}",
+            app.visualizer.label()
+        );
+    }
+    // Waveform and oscilloscope draw a trace; the spectrum pane fills bars.
+    ting::ui::on_key(&mut app, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE)).await;
+    let wave = vec_for(160, 50, &mut app).await.join("\n");
+    assert!(wave.contains('█'), "the waveform has a drawn trace");
+}
+

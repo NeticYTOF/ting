@@ -828,9 +828,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             rows[0].height,
         ),
     );
-    if rows[0].width >= 76 {
-        let hint = "← → switch · Enter open · Tab back";
-        let hw = hint.chars().count() as u16;
+    // The hint only rides along when the four chips are done talking.
+    let chips = 42;
+    let hint = "← → switch · Enter open · Tab back";
+    let hw = hint.chars().count() as u16;
+    if rows[0].width as usize >= chips + hw as usize + 4 {
         f.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 hint,
@@ -883,7 +885,10 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                     Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
                 )));
                 head.push(Line::from(Span::styled(
-                    clip(&format!("{} · {}", t.artist, t.album), w),
+                    clip(
+                        &format!("{} · {}    {}", t.artist, t.album, app.visualizer.label()),
+                        w,
+                    ),
                     Style::new().fg(DIM()),
                 )));
             }
@@ -904,8 +909,28 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             body_area.width,
             body_area.height.saturating_sub(head_h + 1),
         );
-        if viz_area.height >= 3 {
-            crate::ui::viznow::draw_big_spectrum(f, app, viz_area);
+        if viz_area.height < 4 {
+            // Too short for a shape: fall back to the strip's one row.
+            draw_spectrum(
+                f,
+                app,
+                Rect::new(viz_area.x, viz_area.y, viz_area.width, 1),
+            );
+        } else {
+            match (app.visualizer, app.settings.viz_style.as_str()) {
+                (crate::ui::VisualizerKind::Spectrum, "wave") => {
+                    draw_trace_pane(f, app, viz_area, false)
+                }
+                (crate::ui::VisualizerKind::Spectrum, _) => {
+                    crate::ui::viznow::draw_big_spectrum(f, app, viz_area)
+                }
+                (crate::ui::VisualizerKind::Waveform, _) => {
+                    draw_trace_pane(f, app, viz_area, false)
+                }
+                (crate::ui::VisualizerKind::Oscilloscope, _) => {
+                    draw_trace_pane(f, app, viz_area, true)
+                }
+            }
         }
         return;
     }
@@ -1314,6 +1339,86 @@ pub(crate) fn paint_seekbar(
     f.render_widget(
         ratatui::widgets::Paragraph::new(seekbar_line(status, area.width as usize, muted))
             .style(Style::new().bg(BG())),
+        area,
+    );
+}
+
+/// Waveform and oscilloscope as a real trace across the pane: one lit
+/// cell per column at the signal's height, colours riding the accent
+/// gradient. The strip keeps its single row; the pane gets the room to
+/// show the shape.
+fn draw_trace_pane(f: &mut ratatui::Frame, app: &App, area: Rect, oscilloscope: bool) {
+    let status = app.audio_status.borrow().clone();
+    let live = status.now_playing.is_some() && status.playing;
+    let w = area.width as usize;
+    let h = area.height as usize;
+    if w == 0 || h == 0 {
+        return;
+    }
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f32())
+        .unwrap_or(0.0);
+    // Wrap the clock: epoch seconds are too big for f32, and adding a
+    // column offset to 2.8e9 rounds it away — the wave would come out
+    // dead flat.
+    let phase = if app.settings.reduced_motion {
+        0.0
+    } else {
+        (t * 1.6).rem_euclid(std::f32::consts::TAU)
+    };
+    let avg = status.spectrum.iter().sum::<f32>() / status.spectrum.len().max(1) as f32;
+    // Silence (or a paused track) still breathes: a flat line would look
+    // like the pane is broken.
+    let alive = live && avg > 0.01;
+    let amp = if alive {
+        (0.25 + avg * 1.7).clamp(0.25, 0.95)
+    } else {
+        0.55
+    };
+    let mut grid = vec![vec![' '; w]; h];
+    for x in 0..w {
+        let ft = x as f32 / w as f32;
+        let y = if oscilloscope {
+            let base = (ft * std::f32::consts::TAU * 2.0 + phase).sin();
+            let ripple = (ft * std::f32::consts::TAU * 13.0 + phase * 3.0).sin() * 0.18;
+            (base + ripple) * amp
+        } else {
+            let band = (x * status.spectrum.len() / w.max(1)).min(status.spectrum.len() - 1);
+            let a = if alive { status.spectrum[band] } else { 0.4 };
+            (ft * std::f32::consts::TAU * 2.0 + phase * 2.0).sin() * (0.25 + a * 1.6)
+        };
+        let cy = (h as f32 - 1.0) / 2.0;
+        let row = (cy - y * cy).round().clamp(0.0, (h - 1) as f32) as usize;
+        grid[row][x] = if oscilloscope { '─' } else { '█' };
+        if oscilloscope {
+            if row > 0 && grid[row - 1][x] == ' ' {
+                grid[row - 1][x] = '·';
+            }
+            if row + 1 < h && grid[row + 1][x] == ' ' {
+                grid[row + 1][x] = '·';
+            }
+        }
+    }
+    let bright = crate::ui::ACCENT_BRIGHT();
+    let deep = crate::ui::ACCENT_DEEP();
+    let lines: Vec<Line<'static>> = grid
+        .into_iter()
+        .map(|row| {
+            let spans: Vec<Span<'static>> = row
+                .into_iter()
+                .enumerate()
+                .map(|(x, ch)| {
+                    let frac = x as f32 / (w.max(1) - 1).max(1) as f32;
+                    let color = gradient_between(bright, deep, frac);
+                    Span::styled(ch.to_string(), Style::new().fg(color))
+                })
+                .collect();
+            Line::from(spans)
+        })
+        .collect();
+    f.render_widget(
+        Paragraph::new(lines).style(Style::new().bg(BG())),
         area,
     );
 }
