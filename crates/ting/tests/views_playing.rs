@@ -1810,9 +1810,9 @@ async fn tour_box_keeps_the_wordmark_untouched() {
             .iter()
             .filter(|r| r.chars().any(ting::ui::brand::is_ink_char))
             .count();
-        let plain = tour_rows.iter().any(|r| {
-            r.trim() == "ting" || r.chars().any(|c| "#%@+*".contains(c))
-        });
+        let plain = tour_rows
+            .iter()
+            .any(|r| r.trim() == "ting" || r.contains('•'));
         // A short frame may fall back to the plain word; either way the
         // screen keeps its identity.
         assert!(
@@ -1955,17 +1955,13 @@ async fn splash_art_is_text_sized() {
     // built from characters, with a gradient across them.
     let banner: Vec<&String> = band
         .iter()
-        .filter(|r| r.chars().any(|c| "#%@+*".contains(c)))
+        .filter(|r| r.contains('•'))
         .collect();
-    assert!(banner.len() >= 6, "the name should be a large ASCII mark");
-    assert!(
-        banner.iter().any(|r| r.contains('#')),
-        "the banner carries dither characters"
-    );
+    assert!(banner.len() >= 6, "the name should be a large dotted mark");
     // One air row separates the banner from the tagline.
     let word_end = band
         .iter()
-        .rposition(|r| r.chars().any(|c| "#%@+*".contains(c)))
+        .rposition(|r| r.contains('•'))
         .expect("banner rows");
     assert_eq!(word_end + 2, caption, "one air row above the tagline");
 }
@@ -4401,6 +4397,7 @@ async fn inactive_tab_brackets_are_hushed() {
         );
     }
 }
+
 
 
 

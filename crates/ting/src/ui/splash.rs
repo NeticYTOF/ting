@@ -138,7 +138,18 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
     let ready = app.audio_status.borrow().now_playing.is_none()
         && !app.library.read().tracks.is_empty();
 
-    let word_rows = WORD_ART_ROWS;
+    // The banner takes the width it can get: about 6.2:1.72 in letter
+    // space, doubled vertically for the 1:2 cell. It shrinks to whatever
+    // the body can actually hold — disc, gaps and tagline first.
+    let max_w = body.width.saturating_sub(4) as f32;
+    let want_rows = (max_w / (2.0 * FACE_W / FACE_H)).round() as u16;
+    let fixed = 1 + u16::from(ready) + 1 + 1 + 1; // gaps + tagline + air
+    let banner_avail = usable_h.saturating_sub(DISC_ROWS + fixed + 1);
+    let word_rows = want_rows
+        .min(banner_avail)
+        .clamp(4, WORD_DOT_MAX_ROWS);
+    let word_cols = ((word_rows as f32 * 2.0 * FACE_W / FACE_H).round() as u16)
+        .min(body.width.saturating_sub(2));
     // Design stack, in rows: disc · air · ready? · air · name · air ·
     // tagline.
     let design_h = DISC_ROWS + 1 + u16::from(ready) + 1 + word_rows + 1 + 1;
@@ -165,6 +176,17 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
     let disc_cols = (disc_rows * 2).min(DISC_COLS).min(body.width);
 
     let stack_h = disc_rows + 1 + u16::from(ready) + 1 + word_rows + 1 + 1;
+    if stack_h > usable_h {
+        // Still too tall after scaling: the plain word owns the screen.
+        let y = (top + usable_h.saturating_sub(1) / 2).min(body.bottom().saturating_sub(1));
+        f.render_widget(
+            Paragraph::new("ting")
+                .style(Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD))
+                .alignment(Alignment::Center),
+            Rect::new(body.x, y, body.width, 1),
+        );
+        return y + 1;
+    }
     let mut y = top + usable_h.saturating_sub(stack_h) / 2;
 
     // Disc.
@@ -191,7 +213,7 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
 
     // The name is a big dithered ASCII mark: block letters filled with
     // an ordered-dither ramp, so the type itself carries a gradient.
-    let art = wordmark_ascii();
+    let art = wordmark_dots(word_cols, word_rows);
     let word = Rect::new(body.x, y, body.width, word_rows);
     f.render_widget(
         Paragraph::new(
@@ -316,11 +338,10 @@ fn draw_progress(f: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-/// The name is a 7-row ASCII banner: chunky letters, solid strokes, and
-/// a three-level dither ("*" → "#" → "@") that shades the word from
-/// light on the left to heavy on the right without breaking the strokes.
-const WORD_ART_ROWS: u16 = 7;
+/// Rows of the dotted name at its tallest.
+const WORD_DOT_MAX_ROWS: u16 = 14;
 
+/// 8x8 Bayer matrix for the dot dither.
 const BAYER8: [[u8; 8]; 8] = [
     [0, 32, 8, 40, 2, 34, 10, 42],
     [48, 16, 56, 24, 50, 18, 58, 26],
@@ -332,84 +353,109 @@ const BAYER8: [[u8; 8]; 8] = [
     [63, 31, 55, 23, 61, 29, 53, 21],
 ];
 
-fn wordmark_ascii() -> Vec<String> {
-    // 7x7 glyphs, '#' = ink.
-    const T: [&str; 7] = [
-        "...#...",
-        "...#...",
-        ".#####.",
-        "...#...",
-        "...#...",
-        "...#...",
-        "...##..",
-    ];
-    const I: [&str; 7] = [
-        "..##...",
-        ".......",
-        "..##...",
-        "...#...",
-        "...#...",
-        "...#...",
-        "..###..",
-    ];
-    const N: [&str; 7] = [
-        ".......",
-        "##.###.",
-        "#..#..#",
-        "#..#..#",
-        "#..#..#",
-        "#..#..#",
-        "#..#..#",
-    ];
-    const G: [&str; 7] = [
-        ".......",
-        ".####..",
-        "#....#.",
-        "#....#.",
-        ".####..",
-        ".....#.",
-        ".####..",
-    ];
-    // Dense ramp only: every ink cell stays solid, the dither moves
-    // between these three weights.
-    const RAMP: [char; 3] = ['*', '#', '@'];
-    let glyphs = [T, I, N, G];
-    // A cell is twice as tall as wide, so each font pixel is written as
-    // two characters: square letters, strokes two cells thick.
-    let px = 2usize;
-    let glyph_w = 7 * px;
-    let gap = px;
-    let width = glyphs.len() * glyph_w + (glyphs.len() - 1) * gap;
-    let rows_n = WORD_ART_ROWS as usize;
-    let mut rows = vec![vec![' '; width]; rows_n];
-    for (gi, glyph) in glyphs.iter().enumerate() {
-        let x0 = gi * (glyph_w + gap);
-        for (y, line) in glyph.iter().enumerate() {
-            for (x, c) in line.chars().enumerate() {
-                if c != '#' {
-                    continue;
-                }
-                let col0 = x0 + x * px;
-                for dx in 0..px {
-                    let col = col0 + dx;
-                    let t = col as f32 / width.max(1) as f32;
-                    let lv = t * 1.25; // spread the three weights across the word
-                    let base = (lv.floor() as usize).min(2);
-                    let frac = lv - lv.floor();
-                    let threshold = BAYER8[y % 8][col % 8] as f32 / 64.0;
-                    let idx = if frac > threshold {
-                        (base + 1).min(2)
-                    } else {
-                        base
-                    };
-                    rows[y][col] = RAMP[idx];
+/// A wide, heavy techno face — expanded letterforms, thick monoline
+/// strokes, a slight forward lean — sampled straight onto the character
+/// grid and dithered into DOTS: no ASCII art, just halftone.
+///
+/// Letter space: x-height 1.0, ascender 1.32, descender -0.40; the face
+/// is 5.6 units wide, so it fills a wide terminal without towering.
+const FACE_W: f32 = 6.20;
+const FACE_H: f32 = 1.72;
+
+fn sdf_capsule(p: (f32, f32), a: (f32, f32), b: (f32, f32), r: f32) -> f32 {
+    let (px, py) = (p.0 - a.0, p.1 - a.1);
+    let (bx, by) = (b.0 - a.0, b.1 - a.1);
+    let len2 = bx * bx + by * by;
+    let t = if len2 > 0.0 {
+        ((px * bx + py * by) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (dx, dy) = (px - bx * t, py - by * t);
+    (dx * dx + dy * dy).sqrt() - r
+}
+
+fn sdf_circle(p: (f32, f32), c: (f32, f32), r: f32) -> f32 {
+    let (dx, dy) = (p.0 - c.0, p.1 - c.1);
+    (dx * dx + dy * dy).sqrt() - r
+}
+
+/// An arc band (the n's shoulder, the g's bowl), cut below `y_min`.
+fn sdf_arc(p: (f32, f32), c: (f32, f32), r: f32, stroke: f32, y_min: f32) -> f32 {
+    let d = sdf_circle(p, c, r).abs() - stroke * 0.5;
+    if p.1 < y_min {
+        d.max(y_min - p.1)
+    } else {
+        d
+    }
+}
+
+/// Coverage of the word at one point of letter space. Wide slots, thin
+/// but firm strokes: the letters must stay separated once dotted.
+fn face_sdf(p: (f32, f32)) -> f32 {
+    let s = 0.16;
+    // t — stem, long bar, short foot.
+    let t = sdf_capsule(p, (0.42, 0.02), (0.42, 1.30), s)
+        .min(sdf_capsule(p, (0.02, 1.02), (0.86, 1.02), s * 0.95))
+        .min(sdf_capsule(p, (0.42, 0.04), (0.72, 0.16), s * 0.9));
+    // i — stem and dot.
+    let ix = 1.58;
+    let i = sdf_capsule(p, (ix, 0.0), (ix, 1.0), s)
+        .min(sdf_circle(p, (ix, 1.32), s * 1.1));
+    // n — two stems, one continuous shoulder.
+    let nx = 2.42;
+    let n = sdf_capsule(p, (nx, 0.0), (nx, 1.0), s)
+        .min(sdf_capsule(p, (nx + 1.02, 0.0), (nx + 1.02, 0.52), s))
+        .min(sdf_arc(p, (nx + 0.51, 0.52), 0.51, s * 2.0, 0.52));
+    // g — wide bowl, stem, curled tail; the counter stays open.
+    let gx = 4.28;
+    let g = sdf_circle(p, (gx + 0.54, 0.48), 0.54)
+        .abs()
+        .min(sdf_capsule(p, (gx + 1.08, 0.86), (gx + 1.08, -0.26), s))
+        .min(sdf_capsule(p, (gx + 1.08, -0.26), (gx + 0.58, -0.38), s * 0.95))
+        .min(sdf_capsule(p, (gx + 0.58, -0.38), (gx + 0.38, -0.18), s * 0.9))
+        .min(sdf_arc(p, (gx + 0.54, 0.22), 0.54, s * 1.2, 0.22));
+    t.min(i).min(n).min(g)
+}
+
+/// The word as dots: the face sampled onto the character grid with a
+/// 2x2 supersample, then ordered-dithered — a cell lights up when its
+/// coverage beats the Bayer threshold, so edges soften into a halftone.
+fn wordmark_dots(cols: u16, rows: u16) -> Vec<String> {
+    let cols = cols.max(8) as usize;
+    let rows = rows.max(4) as usize;
+    let scale = (cols as f32 / FACE_W).min((rows * 2) as f32 / FACE_H);
+    let used_w = FACE_W * scale;
+    let used_h = FACE_H * scale;
+    let ox = (cols as f32 - used_w) * 0.5;
+    let oy = (rows as f32 * 2.0 - used_h) * 0.5;
+    // Letter-space top = ascender.
+    const ASC: f32 = 1.34;
+    let mut out = Vec::with_capacity(rows);
+    for y in 0..rows {
+        let mut line = String::with_capacity(cols);
+        for x in 0..cols {
+            let mut hits = 0u32;
+            for sy in 0..2 {
+                for sx in 0..2 {
+                    let fx = x as f32 + (sx as f32 + 0.5) / 2.0;
+                    let fy = y as f32 * 2.0 + (sy as f32 + 0.5);
+                    let lx = (fx - ox) / scale;
+                    let ly = ASC - (fy - oy) / scale;
+                    // Cyberpunk lean: shear the sample, not the canvas.
+                    let lx = lx + 0.14 * ly;
+                    if face_sdf((lx, ly)) <= 0.0 {
+                        hits += 1;
+                    }
                 }
             }
+            let coverage = hits as f32 / 4.0;
+            let threshold = BAYER8[y % 8][x % 8] as f32 / 64.0;
+            line.push(if coverage > threshold { '•' } else { ' ' });
         }
+        out.push(line.trim_end().to_string());
     }
-    rows.into_iter()
-        .map(|r| r.into_iter().collect::<String>().trim_end().to_string())
-        .collect()
+    out
 }
 
 fn mmss(secs: f64) -> String {
