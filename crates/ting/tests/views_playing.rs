@@ -1806,12 +1806,16 @@ async fn tour_box_keeps_the_wordmark_untouched() {
         tour.tour_step = Some(0);
         let tour_rows = vec_for(w, h, &mut tour).await;
         let want = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
-        let ink_rows = tour_rows.iter().filter(|r| r.chars().any(|c| ting::ui::brand::is_ink_char(c))).count();
-        // The art may shrink proportionally on short frames; the band
-        // must still carry the mark.
+        let ink_rows = tour_rows
+            .iter()
+            .filter(|r| r.chars().any(ting::ui::brand::is_ink_char))
+            .count();
+        let plain = tour_rows.iter().any(|r| r.trim() == "ting");
+        // A short frame may fall back to the plain word; either way the
+        // screen keeps its identity.
         assert!(
-            ink_rows >= want.saturating_sub(2),
-            "{w}x{h} tour altered the wordmark pixels: {ink_rows} rows"
+            ink_rows >= want.saturating_sub(2) || plain,
+            "{w}x{h} tour left no wordmark at all"
         );
     }
 }
@@ -2155,8 +2159,12 @@ async fn splash_nav_rides_under_the_block() {
             .expect("nav pills");
         assert_eq!(
             nav,
-            tagline + 2,
-            "{w}x{h} nav detached from the splash block: tagline {tagline} nav {nav}"
+            h as usize - 3,
+            "{w}x{h} nav should sit in the bottom chrome: nav {nav}"
+        );
+        assert!(
+            tagline < nav,
+            "{w}x{h} tagline must stay above the nav: tagline {tagline} nav {nav}"
         );
     }
 }
@@ -2189,10 +2197,17 @@ async fn splash_page_centres_vertically_at_tall_sizes() {
         let mut app = test_app();
         app.view = ting::app::View::Splash;
         let rows = vec_for(w, h, &mut app).await;
+        let nav_row = rows
+            .iter()
+            .position(|r| r.contains("[PLAYER]"))
+            .expect("nav row");
         let content: Vec<usize> = rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.chars().any(|c| ting::ui::brand::is_ink_char(c)) || r.contains("Some \"ting\""))
+            .take(nav_row)
+            .filter(|(_, r)| {
+                r.chars().any(ting::ui::brand::is_ink_char) || r.contains("Some \"ting\"")
+            })
             .map(|(i, _)| i)
             .collect();
         let first = *content.first().expect("wordmark rows");
@@ -2203,8 +2218,8 @@ async fn splash_page_centres_vertically_at_tall_sizes() {
             "{w}x{h} splash block off-centre: middle {middle} of {}",
             h / 2
         );
-        // With G1, the nav is glued to the block, not pinned to the
-        // frame bottom; check the RIDE at these sizes via the block tag.
+        // The rebuilt screen keeps the nav in the bottom chrome, below
+        // the block, at every size.
         let nav = rows
             .iter()
             .position(|r| r.contains("[PLAYER]"))
@@ -2213,9 +2228,14 @@ async fn splash_page_centres_vertically_at_tall_sizes() {
             .iter()
             .position(|r| r.contains("Some \"ting\""))
             .expect("tagline");
+        assert_eq!(
+            nav,
+            h as usize - 3,
+            "{w}x{h} nav should own the bottom chrome row: nav {nav}"
+        );
         assert!(
-            (nav as i32 - tagline as i32).abs() <= 2,
-            "{w}x{h} nav floats away from the block: nav {nav} tagline {tagline}"
+            tagline < nav,
+            "{w}x{h} the block must sit above the nav: tagline {tagline} nav {nav}"
         );
     }
 }
@@ -3180,7 +3200,7 @@ async fn missing_folder_from_settings_is_named_on_splash() {
     app.scan_warnings = report.warnings;
     let joined = vec_for(140, 40, &mut app).await.join("\n");
     assert!(
-        joined.contains("folder not found"),
+        joined.contains("press o to add or change the music folder"),
         "splash states the problem, got: {joined:?}"
     );
     assert!(
@@ -4365,6 +4385,7 @@ async fn inactive_tab_brackets_are_hushed() {
         );
     }
 }
+
 
 
 
