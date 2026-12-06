@@ -58,7 +58,7 @@ pub fn footer_hint(app: &App) -> &'static str {
                         "↑↓ browse · ENTER artist · G filter · Esc back · q quit"
                     }
                     crate::app::SidebarSection::RecentlyPlayed => {
-                        "space play/pause · n/b skip · ←→ seek · / search · Esc back · q quit"
+                        "space play/pause · n/b skip · ←→ tabs · Ctrl-←→ seek · / search"
                     }
                 },
             },
@@ -80,7 +80,7 @@ pub fn compact_footer_hint(app: &App) -> Option<&'static str> {
                 }
                 crate::app::SidebarSection::TopArtists => Some("↑↓ browse · ENTER artist · ? help"),
                 crate::app::SidebarSection::RecentlyPlayed => {
-                    Some("space play/pause · n/b skip · ←→ seek · ? help")
+                    Some("space play/pause · n/b skip · ←→ tabs · Ctrl-←→ seek · ? help")
                 }
             },
         },
@@ -756,7 +756,8 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
     let global: &[(&str, &str)] = if compact {
         &[
             ("SPACE n p", "play/pause/next/prev"),
-            ("← → + - = : 0", "seek · volume · speed · mute"),
+            ("← →  Ctrl← →", "tabs · seek"),
+            ("+ -  = : 0", "volume · speed · mute"),
             ("/ j ; i ^P", "search · jump · palette"),
             ("m M , .", "pill · park"),
             ("s e t z", "shuffle · repeat · sleep"),
@@ -768,7 +769,8 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
     } else {
         &[
             ("SPACE n p", "play / pause / next / prev"),
-            ("← → + -  = : 0", "seek · volume · speed · mute"),
+            ("← →  Ctrl← →", "tabs · seek"),
+            ("+ -  = : 0", "volume · speed · mute"),
             ("/", "search music, playlists, commands"),
             ("j  ; i ^P", "jump · command palette"),
             ("m M  , .", "mini / desktop pill · park"),
@@ -1438,6 +1440,28 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     // text and never hotkeys. Esc clears it, then walks back; Tab or the
     // arrows hand control to the list, where the hotkeys live again.
     let live_tab = app.view == View::Player && app.tab == Tab::NowPlaying;
+    // The strip itself: arrows switch tabs, down enters the pane.
+    if app.view == View::Player && app.focused_list == FocusList::Tabs {
+        let mut pass = false;
+        match key.code {
+            KeyCode::Left => app.tab = app.tab.prev(),
+            KeyCode::Right => app.tab = app.tab.next(),
+            KeyCode::Up => app.focused_list = FocusList::Sidebar,
+            KeyCode::Down | KeyCode::Enter | KeyCode::Tab => {
+                app.focused_list = if app.tab == Tab::NowPlaying {
+                    FocusList::Live
+                } else {
+                    FocusList::Sidebar
+                };
+            }
+            KeyCode::Esc => app.focused_list = FocusList::Sidebar,
+            _ => pass = true,
+        }
+        if !pass {
+            return;
+        }
+    }
+
     if live_tab && app.focused_list == FocusList::Live {
         let empty = app.live.query.is_empty();
         let mut pass = false;
@@ -1451,12 +1475,18 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 }
             }
             // Hand the list the keyboard; Tab on the list cycles tabs.
-            KeyCode::Tab | KeyCode::BackTab => app.focused_list = FocusList::Sidebar,
+            KeyCode::Tab => app.focused_list = FocusList::Sidebar,
+            KeyCode::BackTab => app.focused_list = FocusList::Tabs,
             KeyCode::Up => app.live.sel = app.live.sel.saturating_sub(1),
             KeyCode::Down => {
                 let n = app.live_count();
-                if n > 0 {
-                    app.live.sel = (app.live.sel + 1).min(n - 1);
+                if n > 0 && app.live.sel + 1 < n {
+                    app.live.sel += 1;
+                } else {
+                    // Past the last row the next thing up-screen is the
+                    // strip: the keyboard walks the layout instead of
+                    // trapping you in the box.
+                    app.focused_list = FocusList::Tabs;
                 }
             }
             KeyCode::Enter => live_enter(app),
@@ -1509,15 +1539,28 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
                 app.focused_list = FocusList::Live;
             }
         }
+        // Shift-Tab climbs to the strip; arrows switch it from there —
+        // and from anywhere on the player where nothing else eats them.
         KeyCode::BackTab if app.view == View::Player => {
-            app.tab = match app.tab {
-                Tab::NowPlaying => Tab::Queue,
-                Tab::Lyrics => Tab::NowPlaying,
-                Tab::Queue => Tab::Lyrics,
-            };
-            if app.tab == Tab::NowPlaying {
-                app.focused_list = FocusList::Live;
-            }
+            app.focused_list = FocusList::Tabs;
+        }
+        KeyCode::Left
+            if app.view == View::Player && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::Seek(-5.0));
+        }
+        KeyCode::Right
+            if app.view == View::Player && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            let _ = app.audio_cmd.send(crate::audio::AudioCommand::Seek(5.0));
+        }
+        KeyCode::Left if app.view == View::Player => {
+            app.tab = app.tab.prev();
+            app.focused_list = FocusList::Tabs;
+        }
+        KeyCode::Right if app.view == View::Player => {
+            app.tab = app.tab.next();
+            app.focused_list = FocusList::Tabs;
         }
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             app.should_quit = true
@@ -2868,8 +2911,16 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
                             2 => Tab::Queue,
                             _ => Tab::NowPlaying,
                         };
+                        app.focused_list = FocusList::Tabs;
                         return;
                     }
+                }
+                // A tap on the box puts the caret back in it — no key
+                // knowledge needed to start searching.
+                if is_inside(app.box_rect, me.column, me.row) {
+                    app.tab = Tab::NowPlaying;
+                    app.focused_list = FocusList::Live;
+                    return;
                 }
                 // Clicks act on the list the user is actually looking at.
                 if let Some(rect) = app.list_rect {

@@ -24,6 +24,25 @@ pub enum Tab {
     Queue,
 }
 
+impl Tab {
+    /// The tab strip order.
+    pub fn next(self) -> Tab {
+        match self {
+            Tab::NowPlaying => Tab::Lyrics,
+            Tab::Lyrics => Tab::Queue,
+            Tab::Queue => Tab::NowPlaying,
+        }
+    }
+
+    pub fn prev(self) -> Tab {
+        match self {
+            Tab::NowPlaying => Tab::Queue,
+            Tab::Lyrics => Tab::NowPlaying,
+            Tab::Queue => Tab::Lyrics,
+        }
+    }
+}
+
 /// The first-tab live search: the box text, the live catalogue rows,
 /// the empty-box popular list, and per-song download progress. Owned by
 /// the UI thread; the network runs in `crate::search::search_loop`.
@@ -236,6 +255,8 @@ pub struct App {
     /// the visualizer strip with its style-cycle corner.
     pub tab_rects: Vec<ratatui::layout::Rect>,
     pub list_rect: Option<ratatui::layout::Rect>,
+    /// The first tab's search box, for clicks and taps.
+    pub box_rect: Option<ratatui::layout::Rect>,
     pub viz_rect: Option<ratatui::layout::Rect>,
     /// Smoothed column heights and slowly falling peak caps for the
     /// full-screen visualizer.
@@ -329,6 +350,8 @@ pub enum FocusList {
     FetchPrompt,
     /// The first tab's live search box.
     Live,
+    /// The Now Playing / Lyrics / Queue strip.
+    Tabs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -445,6 +468,7 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
             wave_rect: None,
             tab_rects: Vec::new(),
             list_rect: None,
+            box_rect: None,
             viz_rect: None,
             viz_levels: Vec::new(),
             viz_peaks: Vec::new(),

@@ -79,6 +79,7 @@ fn test_app() -> App {
         wave_rect: None,
         tab_rects: Vec::new(),
         list_rect: None,
+        box_rect: None,
         viz_rect: None,
         viz_levels: Vec::new(),
         viz_peaks: Vec::new(),

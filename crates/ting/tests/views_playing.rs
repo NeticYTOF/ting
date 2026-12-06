@@ -86,6 +86,7 @@ fn test_app_with_cmd() -> (
         wave_rect: None,
         tab_rects: Vec::new(),
         list_rect: None,
+        box_rect: None,
         viz_rect: None,
         viz_levels: Vec::new(),
         viz_peaks: Vec::new(),
@@ -4387,5 +4388,33 @@ async fn inactive_tab_brackets_are_hushed() {
 
 
 
+
+
+
+#[tokio::test]
+async fn player_navigation_is_walkable() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use ting::app::{FocusList, Tab};
+    let mut app = test_app();
+    app.view = ting::app::View::Player;
+    app.tab = Tab::NowPlaying;
+    app.focused_list = FocusList::Live;
+
+    // Shift-Tab climbs to the strip; arrows switch it; down returns.
+    ting::ui::on_key(&mut app, KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)).await;
+    assert_eq!(app.focused_list, FocusList::Tabs);
+    ting::ui::on_key(&mut app, KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)).await;
+    assert_eq!(app.tab, Tab::Lyrics);
+    ting::ui::on_key(&mut app, KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)).await;
+    assert_eq!(app.tab, Tab::NowPlaying);
+    ting::ui::on_key(&mut app, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).await;
+    assert_eq!(app.focused_list, FocusList::Live);
+
+    // Walking off the end of the rows also lands on the strip (and from
+    // an empty list the first Down already does).
+    app.focused_list = FocusList::Live;
+    ting::ui::on_key(&mut app, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).await;
+    assert_eq!(app.focused_list, FocusList::Tabs);
+}
 
 

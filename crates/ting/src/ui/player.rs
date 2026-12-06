@@ -601,7 +601,9 @@ fn live_tab_lines(
             Span::styled(if focused { "▸ " } else { "  " }, Style::new().fg(accent)),
             Span::styled(
                 if focused {
-                    "type to search · paste a link"
+                    "type to search · paste a link · Tab for the list"
+                } else if w >= 58 {
+                    "Tab back to search · ←→ switch tabs · or click a tab"
                 } else {
                     "Tab back to search · paste a link"
                 },
@@ -821,6 +823,22 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
             rows[0].height,
         ),
     );
+    if rows[0].width >= 76 {
+        let hint = "← → switch · Enter open · Tab back";
+        let hw = hint.chars().count() as u16;
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                hint,
+                Style::new().fg(crate::ui::DIM_FAINT()),
+            ))),
+            Rect::new(
+                rows[0].x + rows[0].width.saturating_sub(hw + 2),
+                rows[0].y,
+                hw + 1,
+                1,
+            ),
+        );
+    }
     // Remember tab/list positions so mouse clicks and wheel scrolling act
     // on the same regions the user sees.
     app.tab_rects = (0..3)
@@ -841,6 +859,11 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         rows[1].height,
     );
     app.list_rect = Some(body_area);
+    app.box_rect = if app.tab == Tab::NowPlaying {
+        Some(Rect::new(body_area.x, body_area.y, body_area.width, 1))
+    } else {
+        None
+    };
     let mut seek_idx: Option<usize> = None;
 
     let body = match app.tab {
