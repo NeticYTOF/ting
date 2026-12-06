@@ -138,9 +138,10 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
     let ready = app.audio_status.borrow().now_playing.is_none()
         && !app.library.read().tracks.is_empty();
 
-    // Design stack, in rows: disc · air · ready? · air · "ting" · air ·
+    let word_rows = WORD_ART_ROWS;
+    // Design stack, in rows: disc · air · ready? · air · name · air ·
     // tagline.
-    let design_h = DISC_ROWS + 1 + u16::from(ready) + 1 + 1 + 1 + 1;
+    let design_h = DISC_ROWS + 1 + u16::from(ready) + 1 + word_rows + 1 + 1;
 
     if frame_w < 40 || usable_h < 12 {
         // Too small for a composition: one centred word above the menu.
@@ -163,7 +164,7 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
     let disc_rows = ((DISC_ROWS as f32 * scale).round() as u16).clamp(4, DISC_ROWS);
     let disc_cols = (disc_rows * 2).min(DISC_COLS).min(body.width);
 
-    let stack_h = disc_rows + 1 + u16::from(ready) + 1 + 1 + 1 + 1;
+    let stack_h = disc_rows + 1 + u16::from(ready) + 1 + word_rows + 1 + 1;
     let mut y = top + usable_h.saturating_sub(stack_h) / 2;
 
     // Disc.
@@ -188,16 +189,21 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
         y += 2;
     }
 
-    // The name is plain ASCII, set in the terminal's own font: no pixel
-    // wordmark, no glyph art.
-    let word = Rect::new(body.x, y, body.width, 1);
+    // The name is a big dithered ASCII mark: block letters filled with
+    // an ordered-dither ramp, so the type itself carries a gradient.
+    let art = wordmark_ascii();
+    let word = Rect::new(body.x, y, body.width, word_rows);
     f.render_widget(
-        Paragraph::new("ting")
-            .style(Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD))
-            .alignment(Alignment::Center),
+        Paragraph::new(
+            art.into_iter()
+                .map(ratatui::text::Line::from)
+                .collect::<Vec<_>>(),
+        )
+        .style(Style::new().fg(ACCENT()))
+        .alignment(Alignment::Center),
         word,
     );
-    y += 2;
+    y += word_rows + 1;
 
     // Tagline.
     let caption = "Some \"ting\" to listen to music.";
@@ -308,6 +314,102 @@ fn draw_progress(f: &mut Frame, app: &App, area: Rect) {
         Paragraph::new(line).style(Style::new().bg(BG())),
         area,
     );
+}
+
+/// The name is a 7-row ASCII banner: chunky letters, solid strokes, and
+/// a three-level dither ("*" → "#" → "@") that shades the word from
+/// light on the left to heavy on the right without breaking the strokes.
+const WORD_ART_ROWS: u16 = 7;
+
+const BAYER8: [[u8; 8]; 8] = [
+    [0, 32, 8, 40, 2, 34, 10, 42],
+    [48, 16, 56, 24, 50, 18, 58, 26],
+    [12, 44, 4, 36, 14, 46, 6, 38],
+    [60, 28, 52, 20, 62, 30, 54, 22],
+    [3, 35, 11, 43, 1, 33, 9, 41],
+    [51, 19, 59, 27, 49, 17, 57, 25],
+    [15, 47, 7, 39, 13, 45, 5, 37],
+    [63, 31, 55, 23, 61, 29, 53, 21],
+];
+
+fn wordmark_ascii() -> Vec<String> {
+    // 7x7 glyphs, '#' = ink.
+    const T: [&str; 7] = [
+        "...#...",
+        "...#...",
+        ".#####.",
+        "...#...",
+        "...#...",
+        "...#...",
+        "...##..",
+    ];
+    const I: [&str; 7] = [
+        "..##...",
+        ".......",
+        "..##...",
+        "...#...",
+        "...#...",
+        "...#...",
+        "..###..",
+    ];
+    const N: [&str; 7] = [
+        ".......",
+        "##.###.",
+        "#..#..#",
+        "#..#..#",
+        "#..#..#",
+        "#..#..#",
+        "#..#..#",
+    ];
+    const G: [&str; 7] = [
+        ".......",
+        ".####..",
+        "#....#.",
+        "#....#.",
+        ".####..",
+        ".....#.",
+        ".####..",
+    ];
+    // Dense ramp only: every ink cell stays solid, the dither moves
+    // between these three weights.
+    const RAMP: [char; 3] = ['*', '#', '@'];
+    let glyphs = [T, I, N, G];
+    // A cell is twice as tall as wide, so each font pixel is written as
+    // two characters: square letters, strokes two cells thick.
+    let px = 2usize;
+    let glyph_w = 7 * px;
+    let gap = px;
+    let width = glyphs.len() * glyph_w + (glyphs.len() - 1) * gap;
+    let rows_n = WORD_ART_ROWS as usize;
+    let mut rows = vec![vec![' '; width]; rows_n];
+    for (gi, glyph) in glyphs.iter().enumerate() {
+        let x0 = gi * (glyph_w + gap);
+        for (y, line) in glyph.iter().enumerate() {
+            for (x, c) in line.chars().enumerate() {
+                if c != '#' {
+                    continue;
+                }
+                let col0 = x0 + x * px;
+                for dx in 0..px {
+                    let col = col0 + dx;
+                    let t = col as f32 / width.max(1) as f32;
+                    let lv = t * 1.25; // spread the three weights across the word
+                    let base = (lv.floor() as usize).min(2);
+                    let frac = lv - lv.floor();
+                    let threshold = BAYER8[y % 8][col % 8] as f32 / 64.0;
+                    let idx = if frac > threshold {
+                        (base + 1).min(2)
+                    } else {
+                        base
+                    };
+                    rows[y][col] = RAMP[idx];
+                }
+            }
+        }
+    }
+    rows.into_iter()
+        .map(|r| r.into_iter().collect::<String>().trim_end().to_string())
+        .collect()
 }
 
 fn mmss(secs: f64) -> String {

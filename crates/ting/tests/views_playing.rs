@@ -1810,7 +1810,9 @@ async fn tour_box_keeps_the_wordmark_untouched() {
             .iter()
             .filter(|r| r.chars().any(ting::ui::brand::is_ink_char))
             .count();
-        let plain = tour_rows.iter().any(|r| r.trim() == "ting");
+        let plain = tour_rows.iter().any(|r| {
+            r.trim() == "ting" || r.chars().any(|c| "#%@+*".contains(c))
+        });
         // A short frame may fall back to the plain word; either way the
         // screen keeps its identity.
         assert!(
@@ -1949,17 +1951,23 @@ async fn splash_art_is_text_sized() {
         .unwrap_or(0);
     assert!(widest <= 18, "the disc stays in cell scale, widest row {widest}");
     assert!(widest >= 12, "the disc keeps its presence: {widest}");
-    // The name is a plain word, not pixels.
-    assert!(
-        rows.iter().any(|r| r.trim() == "ting"),
-        "the name should be typed in ASCII"
-    );
-    // One air row separates the name from the tagline.
-    let word = band
+    // The name is a big dithered ASCII banner, not pixels: block letters
+    // built from characters, with a gradient across them.
+    let banner: Vec<&String> = band
         .iter()
-        .position(|r| r.trim() == "ting")
-        .expect("typed name row");
-    assert_eq!(word + 2, caption, "one air row above the tagline");
+        .filter(|r| r.chars().any(|c| "#%@+*".contains(c)))
+        .collect();
+    assert!(banner.len() >= 6, "the name should be a large ASCII mark");
+    assert!(
+        banner.iter().any(|r| r.contains('#')),
+        "the banner carries dither characters"
+    );
+    // One air row separates the banner from the tagline.
+    let word_end = band
+        .iter()
+        .rposition(|r| r.chars().any(|c| "#%@+*".contains(c)))
+        .expect("banner rows");
+    assert_eq!(word_end + 2, caption, "one air row above the tagline");
 }
 
 #[tokio::test]
@@ -4393,6 +4401,8 @@ async fn inactive_tab_brackets_are_hushed() {
         );
     }
 }
+
+
 
 
 
