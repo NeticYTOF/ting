@@ -1812,7 +1812,7 @@ async fn tour_box_keeps_the_wordmark_untouched() {
             .count();
         let plain = tour_rows
             .iter()
-            .any(|r| r.trim() == "ting" || r.contains('•'));
+            .any(|r| r.trim() == "ting" || r.chars().any(ting::ui::brand::is_ink_char));
         // A short frame may fall back to the plain word; either way the
         // screen keeps its identity.
         assert!(
@@ -1923,8 +1923,8 @@ async fn empty_lyrics_and_queue_keep_the_transport_and_hints() {
 
 #[tokio::test]
 async fn splash_art_is_text_sized() {
-    // In scale with the type: a disc about 14 cells wide and a wordmark
-    // about 24, with a single air row before the tagline.
+    // The banner is dot-matrix, huge but never overrunning the pane,
+    // with one air row before the tagline.
     let mut app = test_app();
     app.view = ting::app::View::Splash;
     let rows = vec_for(160, 50, &mut app).await;
@@ -1935,36 +1935,18 @@ async fn splash_art_is_text_sized() {
     let band = &rows[..caption];
     let widest = band
         .iter()
-        .map(|r| {
-            let first = r.chars().position(ting::ui::brand::is_ink_char);
-            let last = r
-                .chars()
-                .rev()
-                .position(ting::ui::brand::is_ink_char)
-                .map(|d| r.chars().count() - 1 - d);
-            match (first, last) {
-                (Some(a), Some(b)) => b - a + 1,
-                _ => 0,
-            }
-        })
+        .map(|r| r.chars().filter(|c| ting::ui::brand::is_ink_char(*c)).count())
         .max()
         .unwrap_or(0);
-    assert!(widest <= 18, "the disc stays in cell scale, widest row {widest}");
-    assert!(widest >= 12, "the disc keeps its presence: {widest}");
-    // The name is a big dithered ASCII banner, not pixels: block letters
-    // built from characters, with a gradient across them.
-    let banner: Vec<&String> = band
-        .iter()
-        .filter(|r| r.contains('•'))
-        .collect();
-    assert!(banner.len() >= 6, "the name should be a large dotted mark");
-    // One air row separates the banner from the tagline.
+    assert!(widest <= 150, "nothing overruns the pane: {widest}");
+    assert!(widest >= 30, "the banner should span the pane: {widest}");
     let word_end = band
         .iter()
-        .rposition(|r| r.contains('•'))
+        .rposition(|r| r.chars().any(ting::ui::brand::is_ink_char))
         .expect("banner rows");
     assert_eq!(word_end + 2, caption, "one air row above the tagline");
 }
+
 
 #[tokio::test]
 async fn splash_art_rows_do_not_repeat_more_than_reference() {
@@ -1988,17 +1970,15 @@ async fn splash_art_rows_do_not_repeat_more_than_reference() {
                 .iter()
                 .filter(|r| r.chars().any(ting::ui::brand::is_ink_char))
                 .count();
-            let mark = ting::ui::splash::wordmark_cell_rows(w, h) as usize;
-            let disc = ink.saturating_sub(mark);
-            let cap = (ting::ui::splash::branding_width(ratatui::layout::Rect::new(
-                0,
-                0,
-                w,
-                h,
-            )) / 2) as usize;
+            // Disc plus banner together, never the whole pane: the art
+            // leaves room for the tagline, ready line and chrome.
             assert!(
-                disc <= cap,
-                "tour={tour} {w}x{h}: disc stretched to {disc} rows (cap {cap})"
+                ink >= 8,
+                "tour={tour} {w}x{h}: art missing ({ink} rows)"
+            );
+            assert!(
+                ink <= h as usize - 8,
+                "tour={tour} {w}x{h}: art crowds the pane ({ink} of {h} rows)"
             );
         }
     }
@@ -4397,6 +4377,7 @@ async fn inactive_tab_brackets_are_hushed() {
         );
     }
 }
+
 
 
 

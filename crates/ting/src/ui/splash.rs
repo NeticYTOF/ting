@@ -213,17 +213,16 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
 
     // The name is a big dithered ASCII mark: block letters filled with
     // an ordered-dither ramp, so the type itself carries a gradient.
-    let art = wordmark_dots(word_cols, word_rows);
-    let word = Rect::new(body.x, y, body.width, word_rows);
+    // Dots, not ASCII art: the word is rendered as braille dot-matrix
+    // from a vector face — 2x4 dots per cell, so it scales huge without
+    // breaking up, and the existing sky-to-lavender wash shades it.
+    let art = crate::ui::brand::wordmark_lines(
+        word_cols as usize * 2,
+        word_rows as usize * 4,
+    );
     f.render_widget(
-        Paragraph::new(
-            art.into_iter()
-                .map(ratatui::text::Line::from)
-                .collect::<Vec<_>>(),
-        )
-        .style(Style::new().fg(ACCENT()))
-        .alignment(Alignment::Center),
-        word,
+        Paragraph::new(art).style(Style::new().bg(BG())),
+        Rect::new(centre_x.saturating_sub(word_cols / 2), y, word_cols, word_rows),
     );
     y += word_rows + 1;
 
@@ -338,125 +337,11 @@ fn draw_progress(f: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-/// Rows of the dotted name at its tallest.
-const WORD_DOT_MAX_ROWS: u16 = 14;
-
-/// 8x8 Bayer matrix for the dot dither.
-const BAYER8: [[u8; 8]; 8] = [
-    [0, 32, 8, 40, 2, 34, 10, 42],
-    [48, 16, 56, 24, 50, 18, 58, 26],
-    [12, 44, 4, 36, 14, 46, 6, 38],
-    [60, 28, 52, 20, 62, 30, 54, 22],
-    [3, 35, 11, 43, 1, 33, 9, 41],
-    [51, 19, 59, 27, 49, 17, 57, 25],
-    [15, 47, 7, 39, 13, 45, 5, 37],
-    [63, 31, 55, 23, 61, 29, 53, 21],
-];
-
-/// A wide, heavy techno face — expanded letterforms, thick monoline
-/// strokes, a slight forward lean — sampled straight onto the character
-/// grid and dithered into DOTS: no ASCII art, just halftone.
-///
-/// Letter space: x-height 1.0, ascender 1.32, descender -0.40; the face
-/// is 5.6 units wide, so it fills a wide terminal without towering.
-const FACE_W: f32 = 6.20;
-const FACE_H: f32 = 1.72;
-
-fn sdf_capsule(p: (f32, f32), a: (f32, f32), b: (f32, f32), r: f32) -> f32 {
-    let (px, py) = (p.0 - a.0, p.1 - a.1);
-    let (bx, by) = (b.0 - a.0, b.1 - a.1);
-    let len2 = bx * bx + by * by;
-    let t = if len2 > 0.0 {
-        ((px * bx + py * by) / len2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let (dx, dy) = (px - bx * t, py - by * t);
-    (dx * dx + dy * dy).sqrt() - r
-}
-
-fn sdf_circle(p: (f32, f32), c: (f32, f32), r: f32) -> f32 {
-    let (dx, dy) = (p.0 - c.0, p.1 - c.1);
-    (dx * dx + dy * dy).sqrt() - r
-}
-
-/// An arc band (the n's shoulder, the g's bowl), cut below `y_min`.
-fn sdf_arc(p: (f32, f32), c: (f32, f32), r: f32, stroke: f32, y_min: f32) -> f32 {
-    let d = sdf_circle(p, c, r).abs() - stroke * 0.5;
-    if p.1 < y_min {
-        d.max(y_min - p.1)
-    } else {
-        d
-    }
-}
-
-/// Coverage of the word at one point of letter space. Wide slots, thin
-/// but firm strokes: the letters must stay separated once dotted.
-fn face_sdf(p: (f32, f32)) -> f32 {
-    let s = 0.16;
-    // t — stem, long bar, short foot.
-    let t = sdf_capsule(p, (0.42, 0.02), (0.42, 1.30), s)
-        .min(sdf_capsule(p, (0.02, 1.02), (0.86, 1.02), s * 0.95))
-        .min(sdf_capsule(p, (0.42, 0.04), (0.72, 0.16), s * 0.9));
-    // i — stem and dot.
-    let ix = 1.58;
-    let i = sdf_capsule(p, (ix, 0.0), (ix, 1.0), s)
-        .min(sdf_circle(p, (ix, 1.32), s * 1.1));
-    // n — two stems, one continuous shoulder.
-    let nx = 2.42;
-    let n = sdf_capsule(p, (nx, 0.0), (nx, 1.0), s)
-        .min(sdf_capsule(p, (nx + 1.02, 0.0), (nx + 1.02, 0.52), s))
-        .min(sdf_arc(p, (nx + 0.51, 0.52), 0.51, s * 2.0, 0.52));
-    // g — wide bowl, stem, curled tail; the counter stays open.
-    let gx = 4.28;
-    let g = sdf_circle(p, (gx + 0.54, 0.48), 0.54)
-        .abs()
-        .min(sdf_capsule(p, (gx + 1.08, 0.86), (gx + 1.08, -0.26), s))
-        .min(sdf_capsule(p, (gx + 1.08, -0.26), (gx + 0.58, -0.38), s * 0.95))
-        .min(sdf_capsule(p, (gx + 0.58, -0.38), (gx + 0.38, -0.18), s * 0.9))
-        .min(sdf_arc(p, (gx + 0.54, 0.22), 0.54, s * 1.2, 0.22));
-    t.min(i).min(n).min(g)
-}
-
-/// The word as dots: the face sampled onto the character grid with a
-/// 2x2 supersample, then ordered-dithered — a cell lights up when its
-/// coverage beats the Bayer threshold, so edges soften into a halftone.
-fn wordmark_dots(cols: u16, rows: u16) -> Vec<String> {
-    let cols = cols.max(8) as usize;
-    let rows = rows.max(4) as usize;
-    let scale = (cols as f32 / FACE_W).min((rows * 2) as f32 / FACE_H);
-    let used_w = FACE_W * scale;
-    let used_h = FACE_H * scale;
-    let ox = (cols as f32 - used_w) * 0.5;
-    let oy = (rows as f32 * 2.0 - used_h) * 0.5;
-    // Letter-space top = ascender.
-    const ASC: f32 = 1.34;
-    let mut out = Vec::with_capacity(rows);
-    for y in 0..rows {
-        let mut line = String::with_capacity(cols);
-        for x in 0..cols {
-            let mut hits = 0u32;
-            for sy in 0..2 {
-                for sx in 0..2 {
-                    let fx = x as f32 + (sx as f32 + 0.5) / 2.0;
-                    let fy = y as f32 * 2.0 + (sy as f32 + 0.5);
-                    let lx = (fx - ox) / scale;
-                    let ly = ASC - (fy - oy) / scale;
-                    // Cyberpunk lean: shear the sample, not the canvas.
-                    let lx = lx + 0.14 * ly;
-                    if face_sdf((lx, ly)) <= 0.0 {
-                        hits += 1;
-                    }
-                }
-            }
-            let coverage = hits as f32 / 4.0;
-            let threshold = BAYER8[y % 8][x % 8] as f32 / 64.0;
-            line.push(if coverage > threshold { '•' } else { ' ' });
-        }
-        out.push(line.trim_end().to_string());
-    }
-    out
-}
+/// Rows the dotted banner may grow to.
+const WORD_DOT_MAX_ROWS: u16 = 18;
+/// Aspect of the vector face the dots are sampled from (wide grotesk).
+const FACE_W: f32 = 4.05;
+const FACE_H: f32 = 1.74;
 
 fn mmss(secs: f64) -> String {
     let s = secs.max(0.0) as u32;
