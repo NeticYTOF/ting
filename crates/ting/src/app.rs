@@ -22,6 +22,9 @@ pub enum Tab {
     NowPlaying,
     Lyrics,
     Queue,
+    /// The spectrum that used to live only in the full-screen show,
+    /// now a pane of the player.
+    Visual,
 }
 
 impl Tab {
@@ -30,15 +33,17 @@ impl Tab {
         match self {
             Tab::NowPlaying => Tab::Lyrics,
             Tab::Lyrics => Tab::Queue,
-            Tab::Queue => Tab::NowPlaying,
+            Tab::Queue => Tab::Visual,
+            Tab::Visual => Tab::NowPlaying,
         }
     }
 
     pub fn prev(self) -> Tab {
         match self {
-            Tab::NowPlaying => Tab::Queue,
+            Tab::NowPlaying => Tab::Visual,
             Tab::Lyrics => Tab::NowPlaying,
             Tab::Queue => Tab::Lyrics,
+            Tab::Visual => Tab::Queue,
         }
     }
 }

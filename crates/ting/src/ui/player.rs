@@ -141,7 +141,11 @@ pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
         right_rows[2].width.saturating_sub(2),
         right_rows[2].height,
     );
-    draw_spectrum(f, app, spec_area);
+    // The Visual tab already is the spectrum: the slim strip under it
+    // would just say the same thing twice.
+    if app.tab != Tab::Visual {
+        draw_spectrum(f, app, spec_area);
+    }
     draw_hints(f, app, right_rows[3]);
 }
 
@@ -777,11 +781,12 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     let rows = Layout::vertical([Constraint::Length(tab_h), Constraint::Min(1)]).split(area);
     let status = app.audio_status.borrow().clone();
 
-    let titles = ["Now Playing", "Lyrics", "Queue"];
+    let titles = ["Now Playing", "Lyrics", "Queue", "Visual"];
     let tab_idx = match app.tab {
         Tab::NowPlaying => 0,
         Tab::Lyrics => 1,
         Tab::Queue => 2,
+        Tab::Visual => 3,
     };
     // Menu-pill styling carries through from the splash: the active tab is
     // an accent pill, the rest stay dim. The row starts on the same left
@@ -841,10 +846,10 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
     }
     // Remember tab/list positions so mouse clicks and wheel scrolling act
     // on the same regions the user sees.
-    app.tab_rects = (0..3)
+    app.tab_rects = (0..titles.len())
         .map(|i| {
-            let width = rows[0].width / 3;
-            Rect::new(rows[0].x + i * width, rows[0].y, width, rows[0].height)
+            let width = rows[0].width / (titles.len() as u16);
+            Rect::new(rows[0].x + i as u16 * width, rows[0].y, width, rows[0].height)
         })
         .collect();
     // The body column is inset from the panel edges; every tab shares it,
@@ -865,6 +870,45 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
         None
     };
     let mut seek_idx: Option<usize> = None;
+
+    // The visual tab: the full-screen show's big filled spectrum folded
+    // into the body column, track hunk above it.
+    if app.tab == Tab::Visual {
+        let w = body_area.width as usize;
+        let mut head: Vec<Line<'static>> = Vec::new();
+        match &status.now_playing {
+            Some(t) => {
+                head.push(Line::from(Span::styled(
+                    clip(&t.title, w),
+                    Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
+                )));
+                head.push(Line::from(Span::styled(
+                    clip(&format!("{} · {}", t.artist, t.album), w),
+                    Style::new().fg(DIM()),
+                )));
+            }
+            None => head.push(Line::from(Span::styled(
+                "nothing playing — the spectrum wakes with the first track",
+                Style::new().fg(DIM()),
+            ))),
+        }
+        head.push(Line::from(""));
+        let head_h = head.len() as u16;
+        f.render_widget(
+            Paragraph::new(head).style(Style::new().bg(BG())),
+            Rect::new(body_area.x, body_area.y, body_area.width, head_h.min(body_area.height)),
+        );
+        let viz_area = Rect::new(
+            body_area.x,
+            body_area.y + head_h,
+            body_area.width,
+            body_area.height.saturating_sub(head_h + 1),
+        );
+        if viz_area.height >= 3 {
+            crate::ui::viznow::draw_big_spectrum(f, app, viz_area);
+        }
+        return;
+    }
 
     let body = match app.tab {
         Tab::NowPlaying => {
@@ -1050,6 +1094,7 @@ fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
                 rows
             }
         }
+        Tab::Visual => Vec::new(),
     };
     let block = Block::new()
         .borders(Borders::NONE)

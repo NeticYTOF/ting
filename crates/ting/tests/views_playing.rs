@@ -430,7 +430,7 @@ async fn mouse_clicks_tabs_rows_and_scrolls_lists() {
     app.view = ting::app::View::Player;
     let mut term = Terminal::new(TestBackend::new(140, 40)).unwrap();
     term.draw(|f| ting::ui::draw(f, &mut app)).unwrap();
-    assert_eq!(app.tab_rects.len(), 3, "three tabs recorded");
+    assert_eq!(app.tab_rects.len(), 4, "four tabs recorded");
     assert!(app.list_rect.is_some(), "list rect recorded");
 
     let r = app.tab_rects[1];
@@ -4115,6 +4115,7 @@ async fn tab_cycles_player_views() {
     for want in [
         ting::app::Tab::Lyrics,
         ting::app::Tab::Queue,
+        ting::app::Tab::Visual,
         ting::app::Tab::NowPlaying,
     ] {
         ting::ui::on_key(
@@ -4138,6 +4139,7 @@ async fn tab_switch_never_shifts_the_row() {
         ting::app::Tab::NowPlaying,
         ting::app::Tab::Lyrics,
         ting::app::Tab::Queue,
+        ting::app::Tab::Visual,
     ] {
         let mut app = test_app();
         app.view = ting::app::View::Player;
@@ -4418,3 +4420,25 @@ async fn player_navigation_is_walkable() {
 }
 
 
+
+
+#[tokio::test]
+async fn visual_tab_is_the_spectrum_pane() {
+    use ting::app::{FocusList, Tab, View};
+    let mut app = test_app();
+    app.view = View::Player;
+    app.tab = Tab::Visual;
+    app.focused_list = FocusList::Tabs;
+    let rows = vec_for(160, 50, &mut app).await;
+    let joined = rows.join("\n");
+    assert!(joined.contains("[Visual]"), "the strip names the pane");
+    let tall = rows
+        .iter()
+        .filter(|r| r.chars().filter(|c| *c == '█').count() >= 8)
+        .count();
+    assert!(tall >= 6, "the pane draws a big spectrum, got {tall} rows");
+    assert!(
+        !rows.iter().any(|r| r.trim_start().starts_with("SPECTRUM")),
+        "the slim strip steps aside on its own tab"
+    );
+}

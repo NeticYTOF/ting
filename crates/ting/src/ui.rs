@@ -49,6 +49,7 @@ pub fn footer_hint(app: &App) -> &'static str {
             View::AlbumDetail | View::ArtistDetail => "↑↓ choose · ENTER play · a queue · Esc back · q quit",
             View::Player => match app.tab {
                 Tab::Queue => "J/K move · x remove · C clear · L save · Esc back · q quit",
+                Tab::Visual => "c style · space pause · ←→ tabs · Esc back · q quit",
                 Tab::Lyrics => "l refetch · Ctrl-[ ] sync · TAB view · Esc back · q quit",
                 Tab::NowPlaying => match app.selected_sidebar {
                     crate::app::SidebarSection::TopTracks => {
@@ -73,6 +74,7 @@ pub fn compact_footer_hint(app: &App) -> Option<&'static str> {
     match app.view {
         View::Player => match app.tab {
             Tab::Queue => Some("J/K move · x remove · C clear · ? help"),
+            Tab::Visual => Some("c style · space pause · ←→ tabs · ? help"),
             Tab::Lyrics => Some("l refetch · TAB view · ? help"),
             Tab::NowPlaying => match app.selected_sidebar {
                 crate::app::SidebarSection::TopTracks => {
@@ -802,6 +804,7 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                 Tab::NowPlaying => " player · now playing ",
                 Tab::Lyrics => " player · lyrics ",
                 Tab::Queue => " player · queue ",
+                Tab::Visual => " player · visual ",
             }));
             let rows: &[(&str, &str)] = match app.tab {
                 Tab::NowPlaying => &[
@@ -809,7 +812,7 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                     ("[ ]", "switch Recent / Tracks / Artists"),
                     ("ENTER", "play the selected track"),
                     ("a", "queue the selected track"),
-                    ("TAB", "Now Playing / Lyrics / Queue"),
+                    ("TAB", "next tab — Now Playing / Lyrics / Queue / Visual"),
                     ("c", "cycle visualizer kind"),
                     ("v", "toggle the visualizer strip"),
                     ("s", "smart shuffle — unheard first"),
@@ -819,9 +822,14 @@ fn draw_help(f: &mut ratatui::Frame, app: &App) {
                     ("G / B !", "filter to this artist / album · clear"),
                 ],
                 Tab::Lyrics => &[
-                    ("TAB", "Now Playing / Lyrics / Queue"),
+                    ("TAB", "next tab — Now Playing / Lyrics / Queue / Visual"),
                     ("Ctrl-[ ]", "shift sync earlier / later"),
                     ("l", "look up these lyrics again"),
+                ],
+                Tab::Visual => &[
+                    ("c", "cycle visualizer style"),
+                    ("TAB", "move on to the next tab"),
+                    ("ESC", "back"),
                 ],
                 Tab::Queue => &[
                     ("↑ ↓", "choose a queue row"),
@@ -1023,15 +1031,17 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
     if key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::CONTROL) {
         app.tab = if key.modifiers.contains(KeyModifiers::SHIFT) {
             match app.tab {
-                Tab::NowPlaying => Tab::Queue,
+                Tab::NowPlaying => Tab::Visual,
                 Tab::Lyrics => Tab::NowPlaying,
                 Tab::Queue => Tab::Lyrics,
+                Tab::Visual => Tab::Queue,
             }
         } else {
             match app.tab {
                 Tab::NowPlaying => Tab::Lyrics,
                 Tab::Lyrics => Tab::Queue,
-                Tab::Queue => Tab::NowPlaying,
+                Tab::Queue => Tab::Visual,
+                Tab::Visual => Tab::NowPlaying,
             }
         };
         if app.tab == Tab::NowPlaying {
@@ -1530,11 +1540,7 @@ pub async fn on_key(app: &mut App, key: KeyEvent) {
             app.focused_list = FocusList::Live;
         }
         KeyCode::Tab if app.view == View::Player => {
-            app.tab = match app.tab {
-                Tab::NowPlaying => Tab::Lyrics,
-                Tab::Lyrics => Tab::Queue,
-                Tab::Queue => Tab::NowPlaying,
-            };
+            app.tab = app.tab.next();
             if app.tab == Tab::NowPlaying {
                 app.focused_list = FocusList::Live;
             }
@@ -2851,7 +2857,7 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
                 match app.tab {
                     Tab::NowPlaying => app.selected_index = app.selected_index.saturating_sub(1),
                     Tab::Queue => app.queue_sel = app.queue_sel.saturating_sub(1),
-                    Tab::Lyrics => {}
+                    Tab::Lyrics | Tab::Visual => {}
                 }
                 return;
             }
@@ -2876,7 +2882,7 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
                             app.queue_sel += 1;
                         }
                     }
-                    Tab::Lyrics => {}
+                    Tab::Lyrics | Tab::Visual => {}
                 }
                 return;
             }
@@ -2946,7 +2952,7 @@ pub fn on_mouse(app: &mut App, me: crossterm::event::MouseEvent) {
                                     ));
                                 }
                             }
-                            Tab::Lyrics => {}
+                            Tab::Lyrics | Tab::Visual => {}
                         }
                         return;
                     }
