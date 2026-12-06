@@ -178,36 +178,49 @@ fn arc(p: (f32, f32), c: (f32, f32), r_outer: f32, r_inner: f32, y_min: f32) -> 
 
 /// Coverage of the four letters at one point, in letter-space units
 /// (baseline at y = 0, ascenders up, x-height 1.0).
+///
+/// This is a NEW wordmark, not the old one: a heavy rounded monoline
+/// with wide tracking — a long-barred t over a curled foot, a round dot
+/// on the i, an n built from one continuous arch, and a single-storey g
+/// whose bowl sits high and whose tail curls back under it. Stroke and
+/// spacing are deliberately heavier than the old mark so it reads at
+/// six rows of braille as well as at full pixel size.
 fn wordmark_sdf(p: (f32, f32)) -> f32 {
-    let stroke = 0.105;
-    // t: stem, crossbar near the x-height and a soft foot.
-    let t_stem = capsule(p, (0.06, 0.02), (0.06, 1.30), stroke);
-    let t_bar = capsule(p, (-0.24, 1.00), (0.40, 1.00), stroke * 0.9);
-    let t_foot = capsule(p, (0.06, 0.07), (0.30, 0.18), stroke * 0.8);
+    let stroke = 0.165;
+    // t: tall stem with a long crossbar and a rightward foot.
+    let t_stem = capsule(p, (0.22, 0.02), (0.22, 1.34), stroke);
+    let t_bar = capsule(p, (-0.16, 1.02), (0.62, 1.02), stroke);
+    let t_foot = capsule(p, (0.22, 0.06), (0.50, 0.20), stroke * 0.95);
     let t = t_stem.min(t_bar).min(t_foot);
-    // i: stem and dot, offset past the t.
-    let ix = 0.88;
+
+    // i: stem with a bigger, rounder dot, spaced well clear of the t.
+    let ix = 1.06;
     let i_stem = capsule(p, (ix, 0.0), (ix, 1.0), stroke);
-    let i_dot = circle(p, (ix, 1.28), stroke);
+    let i_dot = circle(p, (ix, 1.34), stroke * 1.15);
     let i = i_stem.min(i_dot);
-    // n: left stem, right stem and the arch over them.
-    let nx = 1.38;
+
+    // n: left stem plus one continuous shoulder that becomes the right
+    // leg — no hard corner.
+    let nx = 1.66;
     let n_left = capsule(p, (nx, 0.0), (nx, 1.0), stroke);
-    let n_right = capsule(p, (nx + 0.72, 0.0), (nx + 0.72, 0.66), stroke);
-    let n_arch = arc(p, (nx + 0.36, 0.60), 0.36 + stroke, 0.36 - stroke, 0.60);
-    let n = n_left.min(n_right).min(n_arch);
-    // g: bowl ring, right stem and the descender hook.
-    let gx = 2.55;
-    let g_bowl = circle(p, (gx + 0.36, 0.40), 0.40).abs() - stroke;
-    let g_stem = capsule(p, (gx + 0.76, 0.80), (gx + 0.76, -0.34), stroke);
-    let g_hook = capsule(p, (gx + 0.76, -0.34), (gx + 0.38, -0.34), stroke);
-    let g_tail = capsule(p, (gx + 0.38, -0.34), (gx + 0.28, -0.14), stroke * 0.9);
+    let n_arch = arc(p, (nx + 0.42, 0.58), 0.42 + stroke, 0.42 - stroke, 0.58);
+    let n_right = capsule(p, (nx + 0.84, 0.0), (nx + 0.84, 0.58), stroke);
+    let n = n_left.min(n_arch).min(n_right);
+
+    // g: high single-storey bowl, right stem, and a tail that curls
+    // left and slightly up — the mark's signature.
+    let gx = 2.98;
+    let g_bowl = circle(p, (gx + 0.44, 0.46), 0.44).abs() - stroke;
+    let g_stem = capsule(p, (gx + 0.88, 0.88), (gx + 0.88, -0.30), stroke);
+    let g_hook = capsule(p, (gx + 0.88, -0.30), (gx + 0.50, -0.40), stroke);
+    let g_tail = capsule(p, (gx + 0.50, -0.40), (gx + 0.32, -0.24), stroke * 0.95);
     let g = g_bowl.min(g_stem).min(g_hook).min(g_tail);
+
     t.min(i).min(n).min(g)
 }
 
-const WORDMARK_W: f32 = 3.74;
-const WORDMARK_H: f32 = 1.76; // ascender top (1.41) + descender bottom (0.35)
+const WORDMARK_W: f32 = 4.18;
+const WORDMARK_H: f32 = 1.86; // ascender top (1.44) + descender bottom (0.42)
 
 /// The ting wordmark at `px_w` × `px_h` pixels, ready as half-block lines.
 pub fn wordmark_lines(px_w: usize, px_h: usize) -> Vec<Line<'static>> {

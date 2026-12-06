@@ -1947,14 +1947,19 @@ async fn splash_art_is_text_sized() {
         })
         .max()
         .unwrap_or(0);
-    assert!(widest <= 26, "art stays in cell scale, widest row {widest}");
-    assert!(widest >= 20, "the wordmark keeps its presence: {widest}");
-    // A single blank row separates the mark from the tagline.
-    let last_ink = band
+    assert!(widest <= 18, "the disc stays in cell scale, widest row {widest}");
+    assert!(widest >= 12, "the disc keeps its presence: {widest}");
+    // The name is a plain word, not pixels.
+    assert!(
+        rows.iter().any(|r| r.trim() == "ting"),
+        "the name should be typed in ASCII"
+    );
+    // One air row separates the name from the tagline.
+    let word = band
         .iter()
-        .rposition(|r| r.chars().any(ting::ui::brand::is_ink_char))
-        .expect("art rows");
-    assert_eq!(last_ink + 2, caption, "one air row above the tagline");
+        .position(|r| r.trim() == "ting")
+        .expect("typed name row");
+    assert_eq!(word + 2, caption, "one air row above the tagline");
 }
 
 #[tokio::test]
@@ -2106,10 +2111,13 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
         );
 
         if w >= 160 {
-            // The pixel disc covers most of the tall frame.
-            let art_rows = rows.iter().filter(|r| r.chars().any(|c| ting::ui::brand::is_ink_char(c))).count();
+            // The disc keeps its full seven-row body on a tall frame.
+            let art_rows = rows
+                .iter()
+                .filter(|r| r.chars().any(ting::ui::brand::is_ink_char))
+                .count();
             assert!(
-                art_rows >= 12,
+                art_rows >= 6,
                 "{w}x{h} large art too small: {art_rows} rows"
             );
         }
@@ -4385,6 +4393,8 @@ async fn inactive_tab_brackets_are_hushed() {
         );
     }
 }
+
+
 
 
 

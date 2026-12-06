@@ -18,7 +18,8 @@ use ratatui::Frame;
 /// Design widths, in cells, of the landing art.
 const DISC_COLS: u16 = 14;
 const DISC_ROWS: u16 = 7;
-const MARK_COLS: u16 = 24;
+/// The wordmark is plain text now; the constant only feeds the legacy
+/// accessor used by layout tests.
 const MARK_ROWS: u16 = 6;
 
 /// Header rows (now playing / artist / type) and menu rows (pills, air,
@@ -137,9 +138,9 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
     let ready = app.audio_status.borrow().now_playing.is_none()
         && !app.library.read().tracks.is_empty();
 
-    // Design stack, in rows: disc · air · ready? · air · mark · air ·
+    // Design stack, in rows: disc · air · ready? · air · "ting" · air ·
     // tagline.
-    let design_h = DISC_ROWS + 1 + u16::from(ready) + 1 + MARK_ROWS + 1 + 1;
+    let design_h = DISC_ROWS + 1 + u16::from(ready) + 1 + 1 + 1 + 1;
 
     if frame_w < 40 || usable_h < 12 {
         // Too small for a composition: one centred word above the menu.
@@ -161,10 +162,8 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
     };
     let disc_rows = ((DISC_ROWS as f32 * scale).round() as u16).clamp(4, DISC_ROWS);
     let disc_cols = (disc_rows * 2).min(DISC_COLS).min(body.width);
-    let mark_rows = ((MARK_ROWS as f32 * scale).round() as u16).clamp(3, MARK_ROWS);
-    let mark_cols = (mark_rows * 4).min(MARK_COLS).min(body.width);
 
-    let stack_h = disc_rows + 1 + u16::from(ready) + 1 + mark_rows + 1 + 1;
+    let stack_h = disc_rows + 1 + u16::from(ready) + 1 + 1 + 1 + 1;
     let mut y = top + usable_h.saturating_sub(stack_h) / 2;
 
     // Disc.
@@ -189,15 +188,16 @@ fn draw_art_stack(f: &mut Frame, app: &mut App, body: Rect) -> u16 {
         y += 2;
     }
 
-    // Wordmark.
-    let mark = Rect::new(
-        centre_x.saturating_sub(mark_cols / 2),
-        y,
-        mark_cols,
-        mark_rows,
+    // The name is plain ASCII, set in the terminal's own font: no pixel
+    // wordmark, no glyph art.
+    let word = Rect::new(body.x, y, body.width, 1);
+    f.render_widget(
+        Paragraph::new("ting")
+            .style(Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD))
+            .alignment(Alignment::Center),
+        word,
     );
-    paint_art(f, app, mark, false);
-    y += mark_rows + 1;
+    y += 2;
 
     // Tagline.
     let caption = "Some \"ting\" to listen to music.";
