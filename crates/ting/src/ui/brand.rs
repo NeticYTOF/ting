@@ -186,41 +186,38 @@ fn arc(p: (f32, f32), c: (f32, f32), r_outer: f32, r_inner: f32, y_min: f32) -> 
 /// spacing are deliberately heavier than the old mark so it reads at
 /// six rows of braille as well as at full pixel size.
 fn wordmark_sdf(p: (f32, f32)) -> f32 {
-    let stroke = 0.165;
-    // t: tall stem with a long crossbar and a rightward foot.
-    let t_stem = capsule(p, (0.22, 0.02), (0.22, 1.34), stroke);
-    let t_bar = capsule(p, (-0.16, 1.02), (0.62, 1.02), stroke);
-    let t_foot = capsule(p, (0.22, 0.06), (0.50, 0.20), stroke * 0.95);
-    let t = t_stem.min(t_bar).min(t_foot);
+    // Thin, even strokes: the face is shown huge (18 rows), so weight
+    // comes from size, not thickness — a fat g reads as a blob.
+    let stroke = 0.10;
+    // t: stem, long bar, small foot.
+    let t = capsule(p, (0.20, 0.02), (0.20, 1.34), stroke)
+        .min(capsule(p, (-0.14, 1.02), (0.58, 1.02), stroke))
+        .min(capsule(p, (0.20, 0.04), (0.40, 0.14), stroke * 0.9));
 
-    // i: stem with a bigger, rounder dot, spaced well clear of the t.
-    let ix = 1.06;
-    let i_stem = capsule(p, (ix, 0.0), (ix, 1.0), stroke);
-    let i_dot = circle(p, (ix, 1.34), stroke * 1.15);
-    let i = i_stem.min(i_dot);
+    // i: stem and a round dot.
+    let ix = 1.00;
+    let i = capsule(p, (ix, 0.0), (ix, 1.0), stroke)
+        .min(circle(p, (ix, 1.34), stroke * 1.3));
 
-    // n: left stem plus one continuous shoulder that becomes the right
-    // leg — no hard corner.
-    let nx = 1.66;
-    let n_left = capsule(p, (nx, 0.0), (nx, 1.0), stroke);
-    let n_arch = arc(p, (nx + 0.42, 0.58), 0.42 + stroke, 0.42 - stroke, 0.58);
-    let n_right = capsule(p, (nx + 0.84, 0.0), (nx + 0.84, 0.58), stroke);
-    let n = n_left.min(n_arch).min(n_right);
+    // n: two stems with one continuous shoulder.
+    let nx = 1.58;
+    let n = capsule(p, (nx, 0.0), (nx, 1.0), stroke)
+        .min(arc(p, (nx + 0.40, 0.60), 0.40 + stroke, 0.40 - stroke, 0.60))
+        .min(capsule(p, (nx + 0.80, 0.0), (nx + 0.80, 0.60), stroke));
 
-    // g: high single-storey bowl, right stem, and a tail that curls
-    // left and slightly up — the mark's signature.
-    let gx = 2.98;
-    let g_bowl = circle(p, (gx + 0.44, 0.46), 0.44).abs() - stroke;
-    let g_stem = capsule(p, (gx + 0.88, 0.88), (gx + 0.88, -0.30), stroke);
-    let g_hook = capsule(p, (gx + 0.88, -0.30), (gx + 0.50, -0.40), stroke);
-    let g_tail = capsule(p, (gx + 0.50, -0.40), (gx + 0.32, -0.24), stroke * 0.95);
-    let g = g_bowl.min(g_stem).min(g_hook).min(g_tail);
+    // g: open single-storey bowl (a real counter, not a blob), a right
+    // stem and a tail that curls left under the bowl.
+    let gx = 2.86;
+    let g = (circle(p, (gx + 0.40, 0.52), 0.40).abs() - stroke)
+        .min(capsule(p, (gx + 0.80, 0.92), (gx + 0.80, -0.28), stroke))
+        .min(capsule(p, (gx + 0.80, -0.28), (gx + 0.44, -0.38), stroke))
+        .min(capsule(p, (gx + 0.44, -0.38), (gx + 0.28, -0.22), stroke * 0.9));
 
     t.min(i).min(n).min(g)
 }
 
-const WORDMARK_W: f32 = 4.18;
-const WORDMARK_H: f32 = 1.86; // ascender top (1.44) + descender bottom (0.42)
+const WORDMARK_W: f32 = 3.98;
+const WORDMARK_H: f32 = 1.84; // ascender top (1.44) + descender bottom (0.40)
 
 /// The ting wordmark at `px_w` × `px_h` pixels, ready as half-block lines.
 pub fn wordmark_lines(px_w: usize, px_h: usize) -> Vec<Line<'static>> {
