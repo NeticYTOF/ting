@@ -6,6 +6,12 @@ an ultra fast terminal music player with a native rust backend because apparentl
 
 dark aesthetic, glyph driven design, instant startup, cached library and a mini pill mode that shrinks the entire app into one line. because why use 100% of your screen when you can use 1%.
 
+## screenshot
+
+![ting playing on linux](docs/ting-linux.png)
+
+ting on linux: playing Flume, cover art in half blocks, live search list and spectrum strip
+
 ## features n shit
 
 - full screen music player with a sidebar, album art, now playing, lyrics, queue and a spectrum visualizer. basically spotify but it escaped into the terminal.
