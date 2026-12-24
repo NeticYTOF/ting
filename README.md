@@ -6,7 +6,7 @@ a terminal music player in rust. it plays the music you already have and it sear
 
 ![ting playing on linux](docs/ting-linux.png)
 
-thats flume on linux. recently played down the side, the cover drawn in half blocks, tabs for now playing, lyrics, queue and visual, live results underneath and the spectrum along the bottom. the whole player is that one screen.
+thats flume on linux. recently played down the side, the cover is drawn in half blocks, tabs for now playing, lyrics, queue and visual, live results underneath and the spectrum along the bottom. the whole player is that one screen.
 
 one of the themes is album mode. it pulls its colours out of whatever cover is playing and eases into the next track's colours when the song changes. no cover, or nothing usable in it, and you get the theme's own colours instead of grey.
 
@@ -16,9 +16,9 @@ fetching is ratata's job, a seperate cli of mine. ting pulls it down on the firs
 
 press m and the app collapses into a one line pill. tiny spectrum, cover glyph. comma and period move it between corners, shift m pops it out as its own always on top window. on a wayland only setup that window can't exist, so you get the in app pill and a line telling you why.
 
-playback is real playback. play, pause, next, prev, seek, volume, shuffle, queue, crossfade in settings if you want tracks bleeding into each other, speed from 0.5x to 2x, an eq with flat, bass boost, vocal, treble and late night, and d swaps the output device mid song. no audio device at all and it runs a silent clock instead of dying, so the ui still works without a sound card and you press d when you find one.
+playback is real playback. play, pause, next, prev, seek, volume, shuffle, queue, crossfade in settings if you want tracks running into each other, speed from 0.5x to 2x, an eq with flat, bass boost, vocal, treble and late night, and d swaps the output device mid song. no audio device at all and it runs a silent clock instead of dying, so the ui still works without a sound card and you press d when you find one.
 
-keys are mostly what you'd guess. space plays and pauses, n and p skip, up and down walk the lists, enter plays the row you're on, a adds it to the queue, s is a shuffle that keeps away from the songs you just heard. arrows switch tabs, ctrl plus the arrows seek five seconds. slash is search, j jumps straight to a song, semicolon or i or ctrl p is the command palette. question mark brings up the whole list, and probaly half of it i have never pressed. mouse works too, click a tab, a row or the wave to seek, scroll the lists. q quits and esc walks back a screen, neither of them yanks you out while you're typing.
+keys are mostly what you'd guess. space plays and pauses, n and p skip, up and down walk the lists, enter plays the row you're on, a adds it to the queue, s is a shuffle that keeps away from the songs you just heard. arrows switch tabs, ctrl plus the arrows seek five seconds. slash is search, j jumps straight to a song, semicolon or i or ctrl p is the command palette. question mark brings up the whole list, and probaly half of it i have never pressed. mouse works too, click a tab, a row or the wave to seek, scroll the lists. q quits and esc walks back a screen, neither of them pulls you out while you're typing.
 
 in the queue j and k move the row, x removes it, shift c clears it, shift l saves it as a playlist. shift n makes a playlist, shift p adds the current track to one, shift u undoes the last delete. ctrl e edits title and artist on the selected track, ctrl z undoes that edit.
 
