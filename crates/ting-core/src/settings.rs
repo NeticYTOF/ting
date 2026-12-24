@@ -4,8 +4,13 @@ use std::path::{Path, PathBuf};
 
 /// User settings persisted as `settings.json` next to the cache.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub music_dirs: Vec<PathBuf>,
+    /// Folders given on the command line: they stand in for `music_dirs`
+    /// for this run only and are never written to disk.
+    #[serde(skip)]
+    pub session_dirs: Vec<PathBuf>,
     pub volume: f32,
     pub visualizer: String,
     /// Full-screen visualizer drawing style.
@@ -59,7 +64,7 @@ fn default_viz_style() -> String {
     "filled".into()
 }
 fn default_theme() -> String {
-    "midnight".into()
+    crate::DEFAULT_THEME.into()
 }
 fn default_eq() -> String {
     "flat".into()
@@ -101,6 +106,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             music_dirs: default_music_dirs(),
+            session_dirs: Vec::new(),
             volume: 0.8,
             visualizer: "spectrum".into(),
             viz_style: "filled".into(),
@@ -114,7 +120,7 @@ impl Default for Settings {
             crossfade_secs: 0,
             quality: "auto".into(),
             source_qualities: std::collections::HashMap::new(),
-            theme: "midnight".into(),
+            theme: default_theme(),
             eq: "flat".into(),
             presence_url: None,
             show_art: true,
@@ -158,6 +164,9 @@ impl Settings {
             if let Ok(s) = serde_json::from_str(&text) {
                 return s;
             }
+            // Unreadable, not absent: set it aside instead of writing
+            // defaults over everything the user had chosen.
+            let _ = std::fs::rename(path, path.with_extension("json.broken"));
         }
         let s = Self::default();
         let _ = std::fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new(".")));
@@ -172,7 +181,26 @@ impl Settings {
     pub fn save(&self) -> std::io::Result<()> {
         let dir = ensure_ting_dir()?;
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(dir.join("settings.json"), text)
+        // Swap the finished file in, so a crash halfway through can never
+        // leave a truncated one behind.
+        let tmp = dir.join("settings.json.tmp");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, dir.join("settings.json"))
+    }
+
+    /// Every folder the library is made of: the ones chosen (or given on
+    /// the command line) plus ting's own downloads.
+    pub fn library_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = if self.session_dirs.is_empty() {
+            self.music_dirs.clone()
+        } else {
+            self.session_dirs.clone()
+        };
+        let downloads = ting_dir_path().join("downloads");
+        if downloads.is_dir() && !dirs.contains(&downloads) {
+            dirs.push(downloads);
+        }
+        dirs
     }
 }
 

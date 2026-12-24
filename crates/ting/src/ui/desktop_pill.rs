@@ -83,7 +83,7 @@ pub fn spawn(state: Arc<parking_lot::RwLock<PillState>>) {
     }
     std::thread::spawn(move || {
         if let Err(e) = platform_run(state) {
-            eprintln!("ting pill: {e}");
+            crate::log(&format!("desktop pill: {e}"));
         }
         RUNNING.store(false, Ordering::SeqCst);
     });

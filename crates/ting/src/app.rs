@@ -85,6 +85,8 @@ pub struct LiveSearch {
     /// Catalogue identity of the fetch that is running, consumed by the
     /// Done row so the library gets the real title, artist and album.
     pub fetch_meta: Option<crate::fetch::FetchMeta>,
+    /// Identities of downloads still waiting their turn, by link.
+    pub fetch_metas: std::collections::HashMap<String, crate::fetch::FetchMeta>,
 }
 
 impl LiveSearch {
@@ -160,42 +162,17 @@ impl App {
 
 impl App {
     /// How many rows the live list shows right now.
-    pub fn live_count(&self) -> usize {
-        let source: &[crate::search::Song] = if self.live.query.trim().is_empty() {
-            &self.live.popular
-        } else {
-            &self.live.songs
-        };
-        let lib = self.library.read();
-        let rows = crate::search::merged_rows(
-            &self.live.query,
-            &lib.tracks,
-            source,
-            &self.live.downloaded,
-            6,
-        );
-        rows.len()
+    pub fn live_count(&mut self) -> usize {
+        crate::ui::player::refresh_live(self);
+        self.fx.live_rows.len()
     }
 
     /// The highlighted row, cloned out for the key handler.
-    pub fn live_selected(&self) -> Option<LiveSelection> {
-        let source: &[crate::search::Song] = if self.live.query.trim().is_empty() {
-            &self.live.popular
-        } else {
-            &self.live.songs
-        };
-        let lib = self.library.read();
-        let rows = crate::search::merged_rows(
-            &self.live.query,
-            &lib.tracks,
-            source,
-            &self.live.downloaded,
-            6,
-        );
-        let sel = self.live.sel.min(rows.len().saturating_sub(1));
-        rows.get(sel).map(|r| match r {
-            crate::search::RowRef::Local(t) => LiveSelection::Local((*t).clone()),
-            crate::search::RowRef::Remote(s) => LiveSelection::Remote((*s).clone()),
+    pub fn live_selected(&mut self) -> Option<LiveSelection> {
+        crate::ui::player::refresh_live(self);
+        self.fx.live_rows.get(self.live.sel).map(|r| match r {
+            crate::ui::fx::LiveRow::Local(t) => LiveSelection::Local(t.clone()),
+            crate::ui::fx::LiveRow::Remote(s) => LiveSelection::Remote(s.clone()),
         })
     }
 }
@@ -205,6 +182,8 @@ pub struct App {
     pub view_before_settings: Option<View>,
     /// The screens we came from, newest last: Esc/q walk back down.
     pub view_stack: Vec<View>,
+    /// Everything the interface remembers from one frame to the next.
+    pub fx: crate::ui::fx::Fx,
     /// Where the splash parked its artwork this frame (graphics path).
     pub gfx: crate::ui::gfx::Placed,
     pub view: View,
@@ -376,7 +355,7 @@ pub async fn run() -> Result<(), String> {
 pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> {
     let mut settings = Settings::load();
     if !cli_paths.is_empty() {
-        settings.music_dirs = cli_paths
+        settings.session_dirs = cli_paths
             .into_iter()
             .map(|p| {
                 if p.is_file() {
@@ -413,18 +392,10 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
 
     // Background library scan — sends back friendly notes if anything's off.
     let lib_for_scan = library.clone();
-    let dirs = settings.music_dirs.clone();
+    let dirs = settings.library_dirs();
     let scan_sender = scan_note_tx.clone();
     tokio::task::spawn_blocking(move || {
-        let (scanned, report) = crate::library::scan_with_report(&dirs);
-        let mut guard = lib_for_scan.write();
-        let keep = std::mem::take(&mut *guard);
-        *guard = scanned;
-        guard
-            .tracks
-            .extend(keep.tracks.into_iter().filter(|t| !t.is_local()));
-        guard.bump();
-        crate::library::save_cache(&guard);
+        let report = crate::library::rescan_into(&lib_for_scan, &dirs);
         let _ = scan_sender.send(report);
     });
 
@@ -436,6 +407,11 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
     if !settings.eq.is_empty() && settings.eq != "flat" {
         let _ = audio_cmd_tx.send(crate::audio::AudioCommand::SetEq(settings.eq.clone()));
     }
+    if settings.crossfade_secs > 0 {
+        let _ = audio_cmd_tx.send(crate::audio::AudioCommand::SetCrossfade(
+            settings.crossfade_secs,
+        ));
+    }
     tokio::spawn(crate::fetch::fetch_loop(
         fetch_cmd_rx,
         fetch_event_tx.clone(),
@@ -445,8 +421,26 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
     let (live_ev_tx, live_ev_rx) = tokio::sync::mpsc::unbounded_channel();
     tokio::spawn(crate::search::search_loop(live_cmd_rx, live_ev_tx));
 
-    let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture);
-    let mut terminal = ratatui::init();
+    // Raw mode, the alternate screen and a panic hook that undoes both. The
+    // hook does not know about the mouse, so add that part.
+    drop(ratatui::try_init().map_err(|e| format!("this terminal can't show ting: {e}"))?);
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        leave_input_modes();
+        hook(info);
+    }));
+    let _ = crossterm::execute!(
+        std::io::stdout(),
+        crossterm::event::EnableMouseCapture,
+        crossterm::event::EnableBracketedPaste
+    );
+    // One large buffer: a frame reaches the terminal in a single write
+    // instead of dozens, which is most of what makes a redraw tear.
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(
+        std::io::BufWriter::with_capacity(1 << 18, std::io::stdout()),
+    ))
+    .map_err(|e| e.to_string())?;
+    let _ = terminal.clear();
     // Terminal capabilities: DA1 + parent process + env, once, before
     // the first frame so the splash can pick its protocol up front.
     crate::ui::gfx::probe_terminal();
@@ -456,6 +450,7 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
             should_quit: false,
             view_before_settings: None,
             view_stack: Vec::new(),
+            fx: crate::ui::fx::Fx::live(),
             gfx: Default::default(),
             view: View::Splash,
             tab: Tab::NowPlaying,
@@ -501,7 +496,7 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
             art_state: crate::ui::ArtState::shared(),
             peak_history: Vec::new(),
             show_visualizer: true,
-            visualizer: crate::ui::VisualizerKind::default(),
+            visualizer: crate::ui::VisualizerKind::from_name(&settings.visualizer),
             palette_open: false,
             palette_query: String::new(),
             palette_sel: 0,
@@ -572,9 +567,82 @@ pub async fn run_with(cli_paths: Vec<std::path::PathBuf>) -> Result<(), String> 
         },
     )
     .await;
-    let _ = crossterm::execute!(std::io::stdout(), crossterm::event::DisableMouseCapture);
+    drop(terminal);
+    leave_input_modes();
     ratatui::restore();
     result
+}
+
+fn leave_input_modes() {
+    let _ = crossterm::execute!(
+        std::io::stdout(),
+        crossterm::event::DisableBracketedPaste,
+        crossterm::event::DisableMouseCapture
+    );
+}
+
+type Screen =
+    ratatui::Terminal<ratatui::backend::CrosstermBackend<std::io::BufWriter<std::io::Stdout>>>;
+
+/// Ticks for the draw loop: sixty a second while something moves, four a
+/// second when nothing does. It runs on a plain thread because runtime
+/// timers can be 15.6 ms coarse, which would drop every other frame.
+struct FrameClock {
+    tick: Arc<tokio::sync::Notify>,
+    fast: Arc<std::sync::atomic::AtomicBool>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: std::thread::Thread,
+}
+
+const FRAME: std::time::Duration = std::time::Duration::from_nanos(1_000_000_000 / 60);
+
+impl FrameClock {
+    fn start() -> Self {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let tick = Arc::new(tokio::sync::Notify::new());
+        let fast = Arc::new(AtomicBool::new(true));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (t, f, s) = (tick.clone(), fast.clone(), stop.clone());
+        let handle = std::thread::spawn(move || {
+            let mut next = std::time::Instant::now();
+            while !s.load(Ordering::Relaxed) {
+                if f.load(Ordering::Relaxed) {
+                    // Aim at a schedule, not a delay, so small oversleeps
+                    // do not add up; after a stall, start afresh.
+                    next += FRAME;
+                    let now = std::time::Instant::now();
+                    match next.checked_duration_since(now) {
+                        Some(wait) => std::thread::sleep(wait),
+                        None => next = now,
+                    }
+                } else {
+                    std::thread::park_timeout(std::time::Duration::from_millis(250));
+                    next = std::time::Instant::now();
+                }
+                t.notify_one();
+            }
+        });
+        FrameClock {
+            tick,
+            fast,
+            stop,
+            thread: handle.thread().clone(),
+        }
+    }
+
+    fn set_fast(&self, on: bool) {
+        use std::sync::atomic::Ordering;
+        if self.fast.swap(on, Ordering::Relaxed) != on && on {
+            self.thread.unpark();
+        }
+    }
+}
+
+impl Drop for FrameClock {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.thread.unpark();
+    }
 }
 
 /// Fold a search worker reply into the UI state. Replies for an older
@@ -645,126 +713,222 @@ fn pump_live_search(app: &mut App) {
     }
 }
 
-async fn ui_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> Result<(), String> {
-    use crossterm::event::{Event, EventStream, KeyEventKind};
-    use futures::StreamExt;
+/// Everything that arrived since the last frame, applied in one go.
+fn drain_background(app: &mut App) {
+    // Apply the freshest audio status without blocking input.
+    if app.audio_status.has_changed().unwrap_or(false) {
+        let status = app.audio_status.borrow_and_update().clone();
+        app.muted = status.muted;
+        if status.notice.0 != app.fx.notice {
+            app.fx.notice = status.notice.0;
+            app.toast = Some((status.notice.1.clone(), std::time::Instant::now()));
+        }
+        crate::audio::on_status(app, status);
+        if app.desktop_pill_on {
+            crate::ui::sync_desktop_pill(app);
+        }
+    }
+    while let Ok(ev) = app.fetch_events.try_recv() {
+        // The download itself changes the folder; no need to announce it.
+        app.fx.quiet_rescan |= matches!(ev, FetchEvent::Done { .. });
+        crate::fetch::on_fetch_event(app, ev);
+    }
+    while let Some(ev) = app.live.ev.as_mut().and_then(|rx| rx.try_recv().ok()) {
+        on_live_event(app, ev);
+    }
+    pump_live_search(app);
+    while let Ok(report) = app.scan_reports.try_recv() {
+        app.scan_warnings = report.warnings;
+    }
 
-    let mut events = EventStream::new();
+    // The tour fades away on its own after twenty seconds.
+    if let Some(at) = app.tour_at {
+        if at.elapsed() >= std::time::Duration::from_secs(20) {
+            app.tour_step = None;
+            app.tour_at = None;
+            app.settings.tour_seen = true;
+            let _ = app.settings.save();
+        }
+    }
+
+    // Album theme: ease the lerp toward the freshly derived palette.
+    let album = *crate::ui::ALBUM_THEME.read();
+    if let Some(state) = album.filter(|s| s.enabled) {
+        state.tick();
+    }
+}
+
+/// Is anything on screen in motion?
+fn animating(app: &App) -> bool {
+    let status = app.audio_status.borrow();
+    let secs = |at: std::time::Instant| at.elapsed().as_secs_f32();
+    status.playing && status.now_playing.is_some()
+        || status.loading
+        || app.fx.moving
+        || app.live.pending
+        || app.live.seq != app.live.sent_seq
+        || !app.live.downloads.is_empty()
+        || app.fx.scrub.is_some()
+        // The first and last moments of a toast are its fades.
+        || app
+            .toast
+            .as_ref()
+            .is_some_and(|(_, at)| secs(*at) < 0.4 || secs(*at) > 3.4)
+        || (*crate::ui::ALBUM_THEME.read())
+            .is_some_and(|s| s.enabled && secs(s.started) < 0.6)
+}
+
+fn draw_frame(terminal: &mut Screen, app: &mut App) -> std::io::Result<()> {
+    use crossterm::QueueableCommand;
+    let overlay_open = app.palette_open
+        || app.search_open
+        || app.device_chooser_open
+        || app.playlist_prompt.is_some()
+        || app.show_help
+        || app.show_fetch_prompt
+        || app.tag_edit.is_some();
+    let on_splash = app.view == View::Splash && !overlay_open && !app.pill_mode;
+    let theme_bg = crate::ui::THEME.read().bg;
+    // The terminal holds the picture back until the whole frame is in, so a
+    // half-drawn screen is never seen. Unknown to a terminal: ignored.
+    terminal
+        .backend_mut()
+        .queue(crossterm::terminal::BeginSynchronizedUpdate)?;
+    // Leaving the splash: clear its pixels at the text layer BEFORE this
+    // frame's cells are drawn, so the player repaints over clean ground (an
+    // erase after the draw would hide the tab labels).
+    if overlay_open {
+        // A dialog is about to paint over the art: forget it so the images
+        // come back when the dialog closes.
+        crate::ui::gfx::forget_all();
+    }
+    // Any screen can carry a cover; it stays while the last frame of this
+    // same screen had one.
+    let art_expected = app.gfx.art.is_some()
+        && app.last_drawn_view == Some(app.view)
+        && !app.pill_mode
+        && app.audio_status.borrow().now_playing.is_some();
+    let _ = crate::ui::gfx::pre_frame(
+        on_splash,
+        art_expected && !overlay_open,
+        theme_bg,
+        terminal.backend_mut(),
+    );
+    terminal.draw(|f| crate::ui::draw(f, app))?;
+    // Graphics pass: artwork rides above the cell grid on terminals that
+    // can show real pixels (a no-op elsewhere).
+    let _ = crate::ui::gfx::post_frame(
+        on_splash,
+        &app.gfx,
+        theme_bg,
+        overlay_open,
+        terminal.backend_mut(),
+    );
+    terminal
+        .backend_mut()
+        .queue(crossterm::terminal::EndSynchronizedUpdate)?;
+    std::io::Write::flush(terminal.backend_mut())
+}
+
+async fn on_event(app: &mut App, ev: crossterm::event::Event) {
+    use crossterm::event::{Event, KeyEventKind};
+    match ev {
+        // Held keys repeat; only the release is not a keystroke.
+        Event::Key(key) if key.kind != KeyEventKind::Release => crate::ui::on_key(app, key).await,
+        Event::Mouse(me) => crate::ui::on_mouse(app, me),
+        Event::Paste(text) => crate::ui::on_paste(app, &text),
+        // A resized window has lost its pixels: place the art again.
+        Event::Resize(..) => crate::ui::gfx::forget_all(),
+        _ => {}
+    }
+}
+
+async fn ui_loop(terminal: &mut Screen, mut app: App) -> Result<(), String> {
+    use futures::{FutureExt, StreamExt};
+
+    let mut events = crossterm::event::EventStream::new();
+    let clock = FrameClock::start();
+    let mut perf = crate::ui::fx::Perf::on();
+    let (watch_tx, mut watch_rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut drawn = std::time::Instant::now();
+    let mut paced = true;
     while !app.should_quit {
-        // Apply the freshest audio status without blocking input.
-        if app.audio_status.has_changed().unwrap_or(false) {
-            let status = app.audio_status.borrow().clone();
-            crate::audio::on_status(&mut app, status);
-            if app.desktop_pill_on {
-                crate::ui::sync_desktop_pill(&app);
-            }
-        }
-        while let Ok(ev) = app.fetch_events.try_recv() {
-            crate::fetch::on_fetch_event(&mut app, ev);
-        }
-        while let Some(ev) = app.live.ev.as_mut().and_then(|rx| rx.try_recv().ok()) {
-            on_live_event(&mut app, ev);
-        }
-        pump_live_search(&mut app);
-        while let Ok(report) = app.scan_reports.try_recv() {
-            app.scan_warnings = report.warnings;
-        }
+        drain_background(&mut app);
 
-        // Folder watch: notice new files without waiting for the R key.
-        if app
-            .watch_at
-            .is_some_and(|at| at.elapsed() >= std::time::Duration::from_secs(5))
-        {
-            app.watch_at = Some(std::time::Instant::now());
-            let sig = crate::library::folder_signature(&app.settings.music_dirs);
+        // Folder watch: notice new files without waiting for the R key. The
+        // walk itself happens off this thread; a big library on a slow disk
+        // would otherwise freeze the picture every few seconds.
+        if app.watch_at.is_some_and(|at| at.elapsed().as_secs() >= 5) {
+            app.watch_at = None;
+            let dirs = app.settings.library_dirs();
+            let tx = watch_tx.clone();
+            tokio::task::spawn_blocking(move || {
+                let _ = tx.send(crate::library::folder_signature(&dirs));
+            });
+        }
+        while let Ok(sig) = watch_rx.try_recv() {
             if app.watch_sig != (0, 0) && sig != app.watch_sig {
+                let toast = app.toast.take();
+                let grew = sig.0 > app.watch_sig.0;
                 crate::ui::rescan_library(&mut app);
-                app.toast = Some((
-                    "New music appeared — adding it to your library".into(),
-                    std::time::Instant::now(),
-                ));
+                app.toast = if grew && !std::mem::take(&mut app.fx.quiet_rescan) {
+                    Some((
+                        "New music appeared — adding it to your library".into(),
+                        std::time::Instant::now(),
+                    ))
+                } else {
+                    toast
+                };
             }
             app.watch_sig = sig;
+            app.watch_at = Some(std::time::Instant::now());
         }
 
-        // The tour fades away on its own after twenty seconds.
-        if let Some(at) = app.tour_at {
-            if at.elapsed() >= std::time::Duration::from_secs(20) {
-                app.tour_step = None;
-                app.tour_at = None;
-                app.settings.tour_seen = true;
-                let _ = app.settings.save();
-            }
+        let began = std::time::Instant::now();
+        draw_frame(terminal, &mut app).map_err(|e| e.to_string())?;
+        if let Some(p) = &mut perf {
+            p.frame(began, paced);
         }
+        drawn = drawn.max(began);
+        clock.set_fast(animating(&app));
 
-        // Album theme: ease the lerp toward the freshly derived palette.
-        if let Some(state) = *crate::ui::ALBUM_THEME.read() {
-            if state.enabled {
-                state.tick();
-            }
-        }
-        let overlay_open = app.palette_open
-            || app.search_open
-            || app.device_chooser_open
-            || app.playlist_prompt.is_some()
-            || app.show_help
-            || app.show_fetch_prompt
-            || app.tag_edit.is_some();
-        // Leaving the splash: clear its pixels at the text layer BEFORE
-        // this frame's cells are drawn, so the player repaints over clean
-        // ground (an erase after the draw would hide the tab labels).
-        {
-            let theme_bg = crate::ui::THEME.read().bg;
-            let mut out = std::io::stdout();
-            let art_expected = app.view == View::Player
-                && app.audio_status.borrow().now_playing.is_some();
-            if overlay_open {
-                // A dialog is about to paint over the art: forget it so
-                // the images come back when the dialog closes.
-                crate::ui::gfx::forget_all();
-            }
-            let _ = crate::ui::gfx::pre_frame(
-                app.view == View::Splash && !overlay_open,
-                art_expected && !overlay_open,
-                theme_bg,
-                &mut out,
-            );
-        }
-        terminal
-            .draw(|f| crate::ui::draw(f, &mut app))
-            .map_err(|e| e.to_string())?;
-        // Graphics pass: the splash artwork rides above the cell grid on
-        // terminals that speak the kitty protocol (a no-op elsewhere).
-        {
-            let theme_bg = crate::ui::THEME.read().bg;
-            let mut out = std::io::stdout();
-            let _ = crate::ui::gfx::post_frame(
-                app.view == View::Splash && !overlay_open,
-                &app.gfx,
-                theme_bg,
-                overlay_open,
-                &mut out,
-            );
-        }
-
-        tokio::select! {
-            Some(Ok(ev)) = events.next() => {
-                match ev {
-                    Event::Key(key) => {
-                        if key.kind == KeyEventKind::Press {
-                            crate::ui::on_key(&mut app, key).await;
-                        }
+        loop {
+            tokio::select! {
+                biased;
+                ev = events.next() => {
+                    match ev {
+                        Some(Ok(ev)) => on_event(&mut app, ev).await,
+                        // The terminal is gone: nothing left to draw on.
+                        Some(Err(_)) | None => app.should_quit = true,
                     }
-                    Event::Mouse(me) => crate::ui::on_mouse(&mut app, me),
-                    _ => {}
+                    // Take everything already waiting, so held keys and
+                    // wheel spins never outrun the screen.
+                    while let Some(Some(Ok(ev))) = events.next().now_or_never() {
+                        on_event(&mut app, ev).await;
+                    }
+                    clock.set_fast(true);
+                    // Answer at once unless a frame just went out; the next
+                    // tick is then only a few milliseconds away.
+                    if app.should_quit || drawn.elapsed() > FRAME / 2 {
+                        paced = false;
+                        break;
+                    }
+                }
+                _ = clock.tick.notified() => {
+                    paced = true;
+                    break;
                 }
             }
-            Ok(()) = app.audio_status.changed() => {
-                let status = app.audio_status.borrow().clone();
-                crate::audio::on_status(&mut app, status);
-            }
-            else => {}
         }
+    }
+    // Volume changes on every key press: written once, on the way out.
+    let volume = app.audio_status.borrow().volume;
+    if app.audio_status.borrow().rev > 0 && (volume - app.settings.volume).abs() > 0.001 {
+        app.settings.volume = volume;
+        let _ = app.settings.save();
+    }
+    if let Some(p) = perf {
+        crate::log(&p.report());
     }
     Ok(())
 }

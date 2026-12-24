@@ -27,3 +27,16 @@ pub fn settings_row_labels() -> Vec<&'static str> {
         .map(|r| r.label())
         .collect()
 }
+
+/// One line in ting.log. The player owns the screen, so nothing may ever
+/// be printed to it: stray output lands on top of the interface.
+pub fn log(line: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(ting_core::paths::ting_dir().join("ting.log"))
+    {
+        let _ = writeln!(f, "{line}");
+    }
+}

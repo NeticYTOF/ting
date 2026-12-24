@@ -34,7 +34,7 @@ DATA:
 
 MORE:
     ting is keyboard-first and mouse-friendly: click the dotted progress
-    line to seek, roll the wheel for volume. The in-app palette (Ctrl-P,
+    line to seek, drag it to scrub, roll the wheel for volume. The in-app palette (Ctrl-P,
     ; or i) reaches every command by name.
 
 Project: https://github.com/NeticYTOF/ting
@@ -43,19 +43,24 @@ Project: https://github.com/NeticYTOF/ting
 const KEYS: &str = "\
 KEYS, EVERYWHERE
   space        play / pause
-  n / p        next / previous track
-  <- / ->      seek 5 seconds
+  n / p        next / previous track (b works too)
+  <- / ->      switch tabs; with Ctrl, seek 5 seconds
   + / -        volume up / down
   0            mute / unmute
+  = / :        faster / slower
   /            instant search
   j            jump straight to any song
   ; i Ctrl-P   command palette
   m            mini pill (in-app)      M  desktop pill
-  , .          park the pill in a corner
+  , .          park the pill in a corner (while it is up)
+  w            full-screen player
+  c / V / v    visual family / style / strip on or off
   s            smart shuffle (unheard songs first)
   e            repeat: off / one / all
   t            sleep timer: 15 / 30 / 60 / 90 min, then off
+  z            sleep at the end of this track
   d            switch the output device
+  1 2 3 4      player / discover / stats / settings
   o            settings screen
   N / P        new playlist / add playing track to a playlist
   G            filter the list to this artist (press again to clear)
@@ -68,13 +73,23 @@ KEYS, EVERYWHERE
   T            cycle theme
   E            cycle EQ preset
   g            album page for the highlighted track
+  a            queue the highlighted track
+  [ ]          recent / top tracks / top artists
+  Ctrl-E       edit tags (Ctrl-Z undoes)
+  D            discover: reasons to listen again
   ?            help (same list, plus screen-specific keys)
   q            leave the screen / quit
 
 IN THE QUEUE TAB
   up / down    choose a queue row
   J / K        move the chosen row
+  ENTER        play the chosen row now
   x            remove the chosen row
+  C / L        clear the queue / save it as a playlist
+
+IN THE LYRICS TAB
+  , .          shift the words earlier / later
+  l            look them up again
 ";
 
 fn main() {
@@ -124,7 +139,8 @@ fn main() {
         .build()
         .expect("could not start ting");
     let result = runtime.block_on(app::run_with(paths));
-    if result.is_err() {
+    if let Err(why) = result {
+        eprintln!("ting: {why}");
         std::process::exit(1);
     }
 }

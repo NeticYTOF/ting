@@ -10,13 +10,19 @@ use ting_core::Track;
 /// Load with the OUTPUT DEVICE's real rate (tempo fix): the resampler
 /// targets the device rate so playback runs at the recorded tempo.
 pub fn load_for_at(track: &Track, rate: u32) -> Option<LoadedTrack> {
+    load_unless(track, rate, &|| false)
+}
+
+/// The same, giving up early once `stale` says nobody wants it any more.
+pub fn load_unless(track: &Track, rate: u32, stale: &dyn Fn() -> bool) -> Option<LoadedTrack> {
     let path = track.path.clone()?;
-    decode_file_at(&path, rate).map(|(samples, rate)| LoadedTrack {
+    decode_unless(&path, rate, stale).map(|(samples, rate)| LoadedTrack {
         track: track.clone(),
         samples: std::sync::Arc::new(samples),
         rate,
     })
 }
+
 /// Test-visible wrapper for lyrics lookup.
 pub fn test_lyrics_for(track: &Track) -> Option<String> {
     lyrics_for(track)
@@ -267,7 +273,16 @@ fn lrc_sidecar(track: &Track) -> Option<String> {
 
 /// Decode to the given output rate — the device rate in live playback
 /// (48 kHz on the silent clock and in tests).
-pub(crate) fn decode_file_at(path: &std::path::Path, target: u32) -> Option<(Vec<f32>, u32)> {
+#[cfg(test)]
+fn decode_file_at(path: &std::path::Path, target: u32) -> Option<(Vec<f32>, u32)> {
+    decode_unless(path, target, &|| false)
+}
+
+fn decode_unless(
+    path: &std::path::Path,
+    target: u32,
+    stale: &dyn Fn() -> bool,
+) -> Option<(Vec<f32>, u32)> {
     let file = std::fs::File::open(path).ok()?;
     let mss = symphonia::core::io::MediaSourceStream::new(Box::new(file), Default::default());
     let probed = symphonia::default::get_probe()
@@ -284,27 +299,21 @@ pub(crate) fn decode_file_at(path: &std::path::Path, target: u32) -> Option<(Vec
         .make(&track_info.codec_params, &Default::default())
         .ok()?;
 
-    let src_rate = track_info.codec_params.sample_rate.unwrap_or(48_000) as f32;
-    let src_ch = track_info
-        .codec_params
-        .channels
-        .map(|c| c.count())
-        .unwrap_or(2)
-        .max(1);
-
     let mut out: Vec<f32> = Vec::new();
+    if let Some(n) = track_info.codec_params.n_frames {
+        // One allocation up front instead of doubling a huge buffer; the
+        // cap keeps a corrupt header from asking for the whole machine.
+        let src = track_info.codec_params.sample_rate.unwrap_or(target).max(1) as u64;
+        let frames = n.saturating_mul(target as u64) / src;
+        out.reserve(frames.min(target as u64 * 60 * 20) as usize * 2);
+    }
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
+    let mut resampler: Option<Resampler> = None;
 
-    loop {
-        let packet = match format.next_packet() {
-            Ok(p) => p,
-            Err(symphonia::core::errors::Error::IoError(e))
-                if e.kind() == std::io::ErrorKind::UnexpectedEof =>
-            {
-                break;
-            }
-            Err(_) => break,
-        };
+    while let Ok(packet) = format.next_packet() {
+        if stale() {
+            return None;
+        }
         if packet.track_id() != track_info.id {
             continue;
         }
@@ -313,54 +322,78 @@ pub(crate) fn decode_file_at(path: &std::path::Path, target: u32) -> Option<(Vec
             Err(symphonia::core::errors::Error::DecodeError(_)) => continue,
             Err(_) => break,
         };
-        if sample_buf.is_none() {
-            sample_buf = Some(SampleBuffer::new(
-                decoded.capacity() as u64,
-                *decoded.spec(),
-            ));
+        // Trust the decoded audio over the header for rate and channels.
+        let spec = *decoded.spec();
+        let ch = spec.channels.count().max(1);
+        let needed = decoded.capacity() * ch;
+        // Later packets may be larger than the first one.
+        if sample_buf.as_ref().is_none_or(|b| b.capacity() < needed) {
+            sample_buf = Some(SampleBuffer::new(decoded.capacity() as u64, spec));
         }
-        let mut buf = sample_buf.take().unwrap();
+        let buf = sample_buf.as_mut()?;
         buf.copy_interleaved_ref(decoded);
-        resample_into(buf.samples(), src_ch, src_rate, target, &mut out);
-        sample_buf = Some(buf);
+        resampler
+            .get_or_insert_with(|| Resampler::new(spec.rate, target))
+            .push(buf.samples(), ch, &mut out);
+    }
+    // Nothing decoded is a failure, not a track of zero length.
+    if out.is_empty() {
+        return None;
     }
     Some((out, target))
 }
 
-/// Linear-resample interleaved `src_ch` input to interleaved stereo at 48 kHz.
-fn resample_into(src: &[f32], src_ch: usize, src_rate: f32, target: u32, out: &mut Vec<f32>) {
-    let ch = src_ch.max(1);
-    let frames = src.len() / ch;
-    if frames == 0 {
-        return;
-    }
-    let target = target.max(1) as f32;
-    if (src_rate - target).abs() < 1.0 {
-        for f in 0..frames {
-            push_frame(out, src, ch, f as f32);
-        }
-        return;
-    }
-    let step = src_rate / target;
-    let out_frames = ((frames as f32 - 1.0) / step).max(0.0) as usize;
-    for i in 0..out_frames {
-        let pos = i as f32 * step;
-        push_frame(out, src, ch, pos);
-    }
+/// Linear resampler to interleaved stereo. It remembers its phase and the
+/// last frame between packets: restarting on every packet drops a sample
+/// each time, which is heard as a faint crackle and a drifting tempo.
+struct Resampler {
+    step: f64,
+    /// Next read position, in source frames counted from `last`.
+    pos: f64,
+    last: Option<(f32, f32)>,
 }
 
-fn push_frame(out: &mut Vec<f32>, src: &[f32], ch: usize, pos: f32) {
-    let i0 = pos.floor() as usize;
-    let i1 = (i0 + 1).min(src.len() / ch - 1);
-    let t = pos - i0 as f32;
-    let l = src[i0 * ch] + (src[i1 * ch] - src[i0 * ch]) * t;
-    let r = if ch >= 2 {
-        src[i0 * ch + 1] + (src[i1 * ch + 1] - src[i0 * ch + 1]) * t
-    } else {
-        l
-    };
-    out.push(l);
-    out.push(r);
+impl Resampler {
+    fn new(from: u32, to: u32) -> Self {
+        Resampler {
+            step: from.max(1) as f64 / to.max(1) as f64,
+            pos: 0.0,
+            last: None,
+        }
+    }
+
+    fn push(&mut self, src: &[f32], ch: usize, out: &mut Vec<f32>) {
+        let frames = src.len() / ch;
+        if frames == 0 {
+            return;
+        }
+        let read = |i: usize| {
+            let l = src[i * ch];
+            (l, if ch >= 2 { src[i * ch + 1] } else { l })
+        };
+        if (self.step - 1.0).abs() < 1e-9 {
+            for i in 0..frames {
+                let (l, r) = read(i);
+                out.extend_from_slice(&[l, r]);
+            }
+            return;
+        }
+        // Frame 0 is the tail of the previous packet, when there is one.
+        let lead = self.last.is_some() as usize;
+        let tail = self.last.unwrap_or((0.0, 0.0));
+        let get = |i: usize| if i < lead { tail } else { read(i - lead) };
+        let newest = frames + lead - 1;
+        while self.pos <= newest as f64 {
+            let i = self.pos as usize;
+            let t = (self.pos - i as f64) as f32;
+            let (a, b) = (get(i), get((i + 1).min(newest)));
+            out.push(a.0 + (b.0 - a.0) * t);
+            out.push(a.1 + (b.1 - a.1) * t);
+            self.pos += self.step;
+        }
+        self.pos -= newest as f64;
+        self.last = Some(get(newest));
+    }
 }
 
 #[cfg(test)]
@@ -449,5 +482,43 @@ mod tests {
         let frames = samples.len() / 2;
         let slope = frames as f64 / (44_100.0 * 1.0);
         assert!((slope - 1.0).abs() < 0.01, "tempo slope {slope} at the device rate - playback speed is off");
+    }
+
+    #[test]
+    fn resampling_is_seamless_across_packets() {
+        // The same tone in one go and in mp3-sized packets must come out
+        // identical: no lost samples and no step at the joins.
+        let tone: Vec<f32> = (0..44_100)
+            .flat_map(|i| {
+                let v = (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 44_100.0).sin();
+                [v, v]
+            })
+            .collect();
+        let (mut whole, mut parts) = (Vec::new(), Vec::new());
+        Resampler::new(44_100, 48_000).push(&tone, 2, &mut whole);
+        let mut r = Resampler::new(44_100, 48_000);
+        for packet in tone.chunks(1152 * 2) {
+            r.push(packet, 2, &mut parts);
+        }
+        assert!((parts.len() as i64 / 2 - 48_000).abs() <= 2, "{}", parts.len() / 2);
+        let step = parts
+            .chunks(2)
+            .zip(parts.chunks(2).skip(1))
+            .map(|(a, b)| (a[0] - b[0]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(step < 0.06, "a click at a packet join: {step}");
+        for (a, b) in whole.iter().zip(&parts) {
+            assert!((a - b).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_file_with_no_audio_is_a_failure() {
+        let dir = std::env::temp_dir().join("ting-decode-junk");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("junk.mp3");
+        std::fs::write(&path, b"this is not music at all").unwrap();
+        assert!(decode_file_at(&path, 48_000).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

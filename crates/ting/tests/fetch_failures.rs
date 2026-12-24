@@ -17,6 +17,7 @@ fn test_app() -> App {
         should_quit: false,
         view_before_settings: None,
         view_stack: Vec::new(),
+        fx: Default::default(),
         gfx: Default::default(),
         view: View::Player,
         tab: Tab::NowPlaying,

@@ -18,6 +18,10 @@ pub struct Slot {
 static SLOT: LazyLock<Mutex<Option<Slot>>> = LazyLock::new(|| Mutex::new(None));
 static PENDING: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
 
+/// The last cover that could not be read, so a frame loop asks once and not
+/// sixty times a second.
+static FAILED: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+
 /// A ready cover: sixel escape, raw RGB for the kitty path, pixel size.
 pub type Ready = (Rect, Arc<String>, Arc<Vec<u8>>, (usize, usize));
 
@@ -46,18 +50,21 @@ pub fn current() -> Option<(String, Rect, (usize, usize))> {
 
 /// Ask for a cover for `track` at `px` device pixels (square). Cheap to
 /// call every frame: it returns immediately when that key is done or
-/// already loading.
-pub fn ensure(track: &ting_core::Track, rect: Rect, px: (usize, usize)) {
+/// already loading. False when this track turned out to have no cover.
+pub fn ensure(track: &ting_core::Track, rect: Rect, px: (usize, usize)) -> bool {
     let key = format!("{}@{}x{}", track.id, px.0, px.1);
     if let Some(slot) = SLOT.lock().as_ref() {
         if slot.key == key && slot.px == px {
-            return;
+            return true;
         }
+    }
+    if FAILED.lock().as_deref() == Some(key.as_str()) {
+        return false;
     }
     {
         let mut pending = PENDING.lock();
         if pending.as_deref() == Some(key.as_str()) {
-            return;
+            return true;
         }
         *pending = Some(key.clone());
     }
@@ -66,26 +73,38 @@ pub fn ensure(track: &ting_core::Track, rect: Rect, px: (usize, usize)) {
         .clone()
         .or_else(|| track.path.as_ref().map(|p| p.to_string_lossy().to_string()));
     let Some(path) = path else {
-        return;
+        *PENDING.lock() = None;
+        *FAILED.lock() = Some(key);
+        return false;
     };
     let px_for_job = px;
     let key_for_job = key;
     tokio::task::spawn_blocking(move || {
         let Some((w, h, rgb)) = load_cover(&path, px_for_job) else {
-            *PENDING.lock() = None;
+            let mut pending = PENDING.lock();
+            if pending.as_deref() == Some(key_for_job.as_str()) {
+                *pending = None;
+            }
+            *FAILED.lock() = Some(key_for_job);
             return;
         };
         let sixel = crate::ui::gfx::sixel_cover(w, h, &rgb);
-        let mut slot = SLOT.lock();
-        *slot = Some(Slot {
+        // Skipped past while this one was decoding: the newer cover wins.
+        let mut pending = PENDING.lock();
+        if pending.as_deref() != Some(key_for_job.as_str()) {
+            return;
+        }
+        *pending = None;
+        drop(pending);
+        *SLOT.lock() = Some(Slot {
             rect,
             key: key_for_job,
             px: px_for_job,
             sixel: Arc::new(sixel),
             rgb: Arc::new(rgb),
         });
-        *PENDING.lock() = None;
     });
+    true
 }
 
 /// Decode a cover (image file or embedded in the media file) and resize
@@ -150,6 +169,21 @@ fn square_unpadded(img: &image::DynamicImage) -> image::DynamicImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_unreadable_cover_is_asked_for_once() {
+        let track = ting_core::Track::local("/no/such/song.mp3".into());
+        let rect = Rect::new(0, 0, 10, 5);
+        assert!(ensure(&track, rect, (100, 100)), "still looking");
+        for _ in 0..200 {
+            if !ensure(&track, rect, (100, 100)) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(!ensure(&track, rect, (100, 100)), "settled: no cover");
+        assert!(PENDING.lock().is_none());
+    }
 
     #[test]
     fn covers_are_squared_not_cropped() {

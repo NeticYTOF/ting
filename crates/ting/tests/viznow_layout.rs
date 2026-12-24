@@ -29,6 +29,7 @@ fn viz_app() -> ting::app::App {
         should_quit: false,
         view_before_settings: None,
         view_stack: Vec::new(),
+        fx: Default::default(),
         gfx: Default::default(),
         view: View::Splash,
         tab: Tab::NowPlaying,
@@ -636,7 +637,8 @@ async fn fret_bars_have_gaps_one_background_and_gradient() {
         assert_eq!(gap, 2, "bars must have exactly one gutter column");
     }
     for (start, end) in runs {
-        assert!(end - start <= 1, "bar wider than two cells: {start}..{end}");
+        // Two cells, or three where the field shares out its spare ones.
+        assert!((1..=2).contains(&(end - start)), "odd bar width: {start}..{end}");
         let mut backgrounds = std::collections::HashSet::new();
         let mut foregrounds = std::collections::HashSet::new();
         for x in start..=end {
@@ -734,12 +736,17 @@ async fn waveform_strip_marks_every_cell() {
             .iter()
             .position(|r| r.contains("WAVEFORM"))
             .unwrap_or_else(|| panic!("{w}x{h} waveform title missing"));
-        let body = rows[title_row + 1].trim_end();
-        let ink: Vec<usize> = body
-            .chars()
-            .enumerate()
-            .filter(|(_, c)| "⠄⠆⠶⠾⠿⡿⣿".contains(*c))
-            .map(|(i, _)| i)
+        // The wave grows both ways from its middle, over several rows: a
+        // column counts as inked when any of them has dots.
+        let strip = app.viz_rect.expect("strip on screen");
+        let ink: Vec<usize> = (strip.x..strip.right())
+            .filter(|x| {
+                (title_row as u16 + 1..strip.bottom()).any(|y| {
+                    let c = buffer[(*x, y)].symbol().chars().next();
+                    matches!(c, Some('\u{2801}'..='\u{28ff}'))
+                })
+            })
+            .map(usize::from)
             .collect();
         assert!(ink.len() > 10, "{w}x{h} waveform lost its bristles");
         let gaps = ink.windows(2).filter(|p| p[1] - p[0] > 1).count();

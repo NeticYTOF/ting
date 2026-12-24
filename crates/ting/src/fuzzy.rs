@@ -41,6 +41,14 @@ pub fn fuzzy_score(needle: &str, haystack: &str) -> Option<i32> {
         last_match = Some(pos);
         hay_idx = pos + 1;
     }
+    // The letters as typed, in one piece, beat the same letters scattered;
+    // best of all when the text opens with them.
+    if hay.contains(&needle) {
+        score += 4 * needle.chars().count() as i32;
+        if hay.starts_with(&needle) {
+            score += 6;
+        }
+    }
     // Prefer shorter haystacks when the match quality is similar.
     score -= hay.chars().count() as i32 / 16;
     Some(score)
@@ -74,6 +82,12 @@ mod tests {
         let spaced = fuzzy_score("ing", "noting ing").unwrap();
         assert!(whole >= spaced);
         assert!(fuzzy_score("", "anything").is_some());
+    }
+
+    #[test]
+    fn whole_words_beat_scattered_letters() {
+        let items = ["So An Integral Lie Song", "The Sail", "Sailing"];
+        assert_eq!(fuzzy_filter("sail", items, 3), [2, 1, 0]);
     }
 
     #[test]

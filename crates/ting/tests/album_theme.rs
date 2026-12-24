@@ -48,7 +48,7 @@ fn fallback_helper_enables_album_without_a_track() {
     // Leaving album mode restores a named preset and re-arms the palette
     // gate so the same cover can derive its colours again.
     let back = ting::ui::disable_album_theme();
-    assert_eq!(back, "midnight");
+    assert_eq!(back, ting_core::DEFAULT_THEME);
     assert!(!ting::ui::album_theme_on());
     assert!(
         ting::ui::ALBUM_PALETTE_TRACK.read().is_none(),
@@ -332,6 +332,7 @@ async fn real_cover_actually_recolours_the_theme() {
         should_quit: false,
         view_before_settings: None,
         view_stack: Vec::new(),
+        fx: Default::default(),
         gfx: Default::default(),
         view: View::Player,
         tab: Tab::NowPlaying,

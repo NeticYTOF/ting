@@ -26,6 +26,10 @@ pub struct Track {
     pub kind: MediaKind,
     /// Optional art hint: path to cover or a URL.
     pub art_path: Option<String>,
+    /// When the file arrived (UNIX seconds, 0 when unknown): "newest
+    /// first" and "recently added" go by this.
+    #[serde(default)]
+    pub added: u64,
 }
 
 impl Track {
@@ -47,6 +51,7 @@ impl Track {
             source_url: None,
             kind: MediaKind::Track,
             art_path: None,
+            added: 0,
         }
     }
 

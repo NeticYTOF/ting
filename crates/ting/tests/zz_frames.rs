@@ -20,6 +20,7 @@ fn test_app_with_cmd() -> (
         should_quit: false,
         view_before_settings: None,
         view_stack: Vec::new(),
+        fx: Default::default(),
         gfx: Default::default(),
         view: View::Player,
         tab: Tab::NowPlaying,
@@ -198,8 +199,8 @@ fn dump(name: &str, w: u16, h: u16, app: &mut ting::app::App) {
             bg.push(hex(cell.bg));
         }
         rows.push(format!(
-            "{{\"t\":{:?},\"f\":[{}],\"b\":[{}]}}",
-            text,
+            "{{\"t\":\"{}\",\"f\":[{}],\"b\":[{}]}}",
+            text.replace('\\', "\\\\").replace('"', "\\\""),
             fg.iter()
                 .map(|c| format!("\"{}\"", c))
                 .collect::<Vec<_>>()
@@ -217,9 +218,9 @@ fn dump(name: &str, w: u16, h: u16, app: &mut ting::app::App) {
         h,
         rows.join(",")
     );
-    let dir = "C:\\Github Code etc v2\\frames";
-    std::fs::create_dir_all(dir).unwrap();
-    std::fs::write(format!("{}\\{}.json", dir, name), json).unwrap();
+    let dir = std::env::var("TING_FRAMES").unwrap_or_else(|_| "target/frames".into());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(format!("{}/{}.json", dir, name), json).unwrap();
 }
 
 fn rich_app() -> ting::app::App {
@@ -278,6 +279,29 @@ fn rich_app() -> ting::app::App {
 
 #[tokio::test]
 async fn dump_frames() {
+    // The living themes, on the pages where they show most.
+    for look in &ting::ui::scenery::LOOKS {
+        ting::ui::apply_theme(look.name);
+        let name = |page: &str| format!("s_{}_{page}", look.name);
+        let mut app = rich_app();
+        dump(&name("player"), 140, 40, &mut app);
+        app.view = ting::app::View::NowPlayingViz;
+        dump(&name("wviz"), 140, 40, &mut app);
+        app.view = ting::app::View::Stats;
+        dump(&name("stats"), 140, 40, &mut app);
+        app.view = ting::app::View::Settings;
+        app.settings.theme = look.name.into();
+        dump(&name("settings"), 140, 40, &mut app);
+        app.view = ting::app::View::Discover;
+        dump(&name("discover"), 100, 30, &mut app);
+        app.view = ting::app::View::Player;
+        app.palette_open = true;
+        dump(&name("palette"), 140, 40, &mut app);
+        let mut app = rich_app();
+        app.view = ting::app::View::Splash;
+        dump(&name("splash"), 140, 40, &mut app);
+    }
+    ting::ui::apply_theme("midnight");
     for (w, h, tag) in [
         (140u16, 40u16, "a"),
         (100, 30, "b"),
@@ -558,8 +582,28 @@ async fn dump_frames() {
         app.pill_mode = true;
         dump(&format!("{}_pill", tag), w, h, &mut app);
 
+        // A cover on hand, in the size the panel asks for.
+        let mut app = rich_app();
+        dump(&format!("{}_cover", tag), w, h, &mut app);
+        let (_, cols, rows) = app.fx.art_request.clone().expect("the panel asks for a cover");
+        *app.art_state.lines.write() = (0..rows)
+            .map(|y| {
+                (0..cols)
+                    .map(|x| {
+                        let (y, x) = (y * 11 / rows, x * 22 / cols);
+                        let (r, g, b) = (240 - y * 14, 90 + x * 5, 70 + y * 12 + x * 2);
+                        format!("\x1b[38;2;{r};{g};{b};48;2;{};{g};{b}m▀\x1b[0m", r - 7)
+                    })
+                    .collect::<String>()
+            })
+            .collect();
+        dump(&format!("{}_cover", tag), w, h, &mut app);
+
         let mut app = rich_app();
         app.view = ting::app::View::Stats;
+        for (i, t) in app.library.read().tracks.iter().enumerate() {
+            app.play_counts.insert(t.id.clone(), 23 - 2 * i as u32);
+        }
         dump(&format!("{}_stats", tag), w, h, &mut app);
 
         let mut app = rich_app();

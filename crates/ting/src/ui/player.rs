@@ -1,1599 +1,1444 @@
-//! Main player screen (layout B): sidebar lists left, now playing right,
-//! spectrum strip bottom, vim-style key hints footer, tabbed views.
-//! Same glyph/dotted/pill language as the splash screen.
-use crate::ui::{ACCENT, BG, DIM};
+//! Main player screen (layout B): the library on the left; cover, a card
+//! about the playing track, the tabbed panes and the transport on the
+//! right; a spectrum strip and key hints along the bottom.
+//!
+//! Lists draw only the rows that are on screen and everything behind them
+//! is cached, so a frame costs the same with ten tracks or fifty thousand.
 
-use crate::app::{App, SidebarSection, Tab};
-use crate::ui::art;
-use crate::ui::motif;
+use crate::app::{App, FocusList, SidebarSection, Tab};
+use crate::audio::AudioStatus;
+use crate::ui::fx::{fade_area, scroll_to, Hit, ListKey, LiveKey, LiveRow};
+use crate::ui::look::{cells, column, fit, mix, put, scrollbar, wrap, Palette, EIGHTHS};
+use crate::ui::{art, fx, look, motif, visual};
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
-use ting_core::Track;
+use ratatui::style::{Modifier, Style};
+use ting_core::{format_mmss, SortMode, Track};
 
 pub fn player_columns(area: Rect) -> Vec<Rect> {
     // Sidebar width adapts: mid-size terminals need a wider share so
     // names fit, wide ones keep a generous column for full titles, and
     // tiny ones keep the right panel usable.
-    let left_pct = if area.width < 90 {
-        34
-    } else if area.width < 110 {
-        44
-    } else {
-        34
-    };
+    let left_pct = if (90..110).contains(&area.width) { 44 } else { 34 };
     Layout::horizontal([
         Constraint::Percentage(left_pct),
         Constraint::Percentage(100 - left_pct),
     ])
     .split(area)
-    .iter()
-    .copied()
-    .collect()
+    .to_vec()
 }
 
+/// Rows for the playing panel and for the spectrum strip at a frame height.
 pub fn player_art_heights(h: u16) -> (u16, u16) {
-    if h >= 48 {
-        (20, 3)
-    } else if h >= 32 {
-        (14, 3)
-    } else if h >= 24 {
-        (10, 3)
-    } else {
-        (6, 3)
+    match h {
+        48.. => (18, 7),
+        36.. => (13, 5),
+        28.. => (10, 4),
+        22.. => (7, 3),
+        _ => (5, 2),
     }
 }
 
-/// The fixed toast lane: the rows directly above the SPECTRUM strip,
-/// the same spot at every size, reserved so no tab's content ever
-/// paints into it.
-pub fn player_toast_lane_rows(frame_h: u16, toast_h: u16) -> std::ops::Range<u16> {
-    let (_art_h, spec_h) = player_art_heights(frame_h);
-    let spectrum_top = frame_h.saturating_sub(spec_h + 2);
-    let top = spectrum_top.saturating_sub(toast_h);
-    top..spectrum_top
+/// The same two for a window with room to stand the spectrum beside the
+/// cover, inside the playing panel: a taller panel, and more list below it.
+fn roomy_heights(h: u16) -> Option<(u16, u16)> {
+    match h {
+        48.. => Some((22, 7)),
+        36.. => Some((16, 5)),
+        28.. => Some((13, 4)),
+        _ => None,
+    }
+}
+
+/// Is there space for the spectrum next to the cover?
+pub(crate) fn roomy(h: u16, pane_w: u16) -> bool {
+    roomy_heights(h).is_some_and(|(art, _)| pane_w >= art::box_width(art - 2).max(22) + 34)
+}
+
+/// Where everything sits, top to bottom. The dock at the bottom spans the
+/// screen: what is up with the sound, the transport, the keys. It keeps its
+/// place on every tab.
+pub(crate) struct Rows {
+    pub hero: u16,
+    pub art: u16,
+    pub tabs: u16,
+    pub body: u16,
+    /// First row below the panes.
+    pub end: u16,
+    /// First row and height of the strip, when it is shown under the panes.
+    pub strip: Option<(u16, u16)>,
+    /// Height of the strip inside the playing panel; 0 when it is not there.
+    pub inset: u16,
+    pub dock: u16,
+    pub seek: u16,
+    pub hint: u16,
+}
+
+pub(crate) fn player_rows(h: u16, roomy: bool, strip: bool) -> Rows {
+    let tall = roomy_heights(h).filter(|_| roomy);
+    let (art, strip_h) = tall.unwrap_or(player_art_heights(h));
+    let inset = if strip && tall.is_some() { strip_h } else { 0 };
+    let strip = strip && tall.is_none();
+    let air = u16::from(h >= 28);
+    let hint = crate::ui::look::foot(h);
+    let seek = hint.saturating_sub(1 + u16::from(h >= 36));
+    let dock = seek.saturating_sub(1 + u16::from(h >= 36));
+    let floor = dock.saturating_sub(air);
+    let strip = strip.then(|| (floor.saturating_sub(strip_h), strip_h));
+    let hero = 1 + air;
+    let tabs = hero + art + air;
+    Rows {
+        hero,
+        art,
+        tabs,
+        body: tabs + 1 + air,
+        end: strip.map_or(floor, |(y, _)| y.saturating_sub(air)),
+        strip,
+        inset,
+        dock,
+        seek,
+        hint,
+    }
+}
+
+/// Is the strip on screen? The Visual tab already is the spectrum.
+pub(crate) fn strip_shown(app: &App) -> bool {
+    app.show_visualizer && app.tab != Tab::Visual
 }
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
-    // One-cell margin on both sides: nothing on this screen touches the
-    // terminal edge.
     let full = f.area();
-    let area = Rect::new(
-        full.x + 1,
-        full.y,
-        full.width.saturating_sub(2),
-        full.height,
-    );
-    let cols = player_columns(area);
-    let left_rows = Layout::vertical([
-        Constraint::Length(2), // header pills
-        Constraint::Min(10),   // lists
-        Constraint::Length(2), // library switcher
-    ])
-    .split(cols[0]);
-    let h = area.height;
-    let (art_h, spec_h) = player_art_heights(h);
-    let body_h = h.saturating_sub(art_h + spec_h + 2).max(1);
-    let right_rows = Layout::vertical([
-        Constraint::Length(art_h),
-        Constraint::Length(body_h),
-        Constraint::Length(spec_h),
-        Constraint::Length(2),
-    ])
-    .split(cols[1]);
-
-    fill_visible_tracks(app);
-    motif::header(f, left_rows[0], app.pill_index, "PLAYER");
-    if let Some(deadline) = app.sleep_deadline {
-        let left = deadline
-            .saturating_duration_since(std::time::Instant::now())
-            .as_secs();
-        if left == 0 {
-            app.sleep_deadline = None;
-        } else {
-            motif::header_right(
-                f,
-                Rect::new(
-                    left_rows[0].right().saturating_sub(22).max(left_rows[0].x),
-                    left_rows[0].y,
-                    22.min(right_rows[1].width),
-                    1,
-                ),
-                &format!("sleep {}:{:02}", left / 60, left % 60),
-            );
-        }
-    }
-    // Two cells off the art panel: the header rule must not run into
-    // the art frame's border.
-    let side_area = Rect::new(
-        left_rows[1].x + 1,
-        left_rows[1].y,
-        left_rows[1].width.saturating_sub(2),
-        left_rows[1].height,
-    );
-    draw_sidebar(f, app, side_area);
-    // One more cell of air at the very left so the row never reads as
-    // starting at the screen edge.
-    let switch_area = Rect::new(
-        left_rows[2].x + 1,
-        left_rows[2].y,
-        left_rows[2].width.saturating_sub(1),
-        left_rows[2].height,
-    );
-    draw_library_switcher(f, app, switch_area);
-    // The art frame dock opens on the panel's own right edge (pass 53,
-    // fix 1): one outer margin plus one col of frame inset — the same
-    // two-col margin the w screen keeps, at every width.
-    let art_area = Rect::new(
-        right_rows[0].x,
-        right_rows[0].y,
-        right_rows[0].width.saturating_sub(1),
-        right_rows[0].height,
-    );
-    art::draw_art(f, app, art_area);
-    draw_body(f, app, right_rows[1]);
-    // Keep the strip off the panel edge the way every other row is:
-    // two cells of air between the last bar and the screen margin.
-    let spec_area = Rect::new(
-        right_rows[2].x,
-        right_rows[2].y,
-        right_rows[2].width.saturating_sub(2),
-        right_rows[2].height,
-    );
-    // The Visual tab already is the spectrum: the slim strip under it
-    // would just say the same thing twice.
-    if app.tab != Tab::Visual {
-        draw_spectrum(f, app, spec_area);
-    }
-    draw_hints(f, app, right_rows[3]);
-}
-
-/// Rebuild the on-screen list for the active sidebar section. The selection
-/// index always refers to this list, so Enter plays exactly what's highlighted.
-/// Sorting and the artist/album filters apply to every section.
-pub fn fill_visible_tracks(app: &mut App) {
-    // Cache hit: same library version, sort, and filters → reuse the last
-    // computed list. This is what keeps 10k+ track libraries snappy.
-    let lib_ver = app.library.read().version;
-    let sort_d = match app.sort_mode {
-        ting_core::SortMode::Title => 0,
-        ting_core::SortMode::Artist => 1,
-        ting_core::SortMode::RecentlyAdded => 2,
-    };
-    let filt_d = {
-        let mut d = 0u8;
-        if app.filter_artist.is_some() {
-            d += 1;
-        }
-        if app.filter_album.is_some() {
-            d += 2;
-        }
-        d
-    };
-    let key = (lib_ver, sort_d, filt_d);
-    let artist_same = app.list_cache_artist == app.filter_artist;
-    let album_same = app.list_cache_album == app.filter_album;
-    if app.list_cache_key == key && artist_same && album_same && !app.list_cache.is_empty() {
-        app.visible_tracks = app.list_cache.clone();
-        if app.selected_index >= app.visible_tracks.len() {
-            app.selected_index = app.visible_tracks.len().saturating_sub(1);
-        }
+    // One-cell margin on both sides: nothing touches the terminal edge.
+    let area = Rect::new(full.x + 1, full.y, full.width.saturating_sub(2), full.height);
+    if area.width < 8 || area.height < 8 {
         return;
     }
-    let computed = match app.selected_sidebar {
-        SidebarSection::RecentlyPlayed => Vec::new(),
-        SidebarSection::TopTracks => top_tracks(app),
-        SidebarSection::TopArtists => top_artists(app),
-    };
-    // The Recent panel and the other sections source their rows from the
-    // same library snapshot. Rebuilding Recent from play history instead
-    // would trim the list to only what has played — sort and filter changes
-    // would appear to drop tracks that are still in the library.
-    let lib = app.library.read();
-    // Trust the snapshot only while it matches the library's current
-    // size AND version — a pushed-but-unbumped track still shows.
-    if app.lib_snapshot.0 != lib.version || app.lib_snapshot.1.len() != lib.tracks.len() {
-        app.lib_snapshot = (lib.version, std::sync::Arc::new(lib.tracks.clone()));
+    let status = app.audio_status.borrow().clone();
+    let p = Palette::now();
+    let cols = player_columns(area);
+    let (left, right) = (cols[0], cols[1]);
+    let pane_w = right.width.saturating_sub(2);
+    let rows = player_rows(area.height, roomy(area.height, pane_w), strip_shown(app));
+
+    fill_visible_tracks(app);
+    motif::header(f, app, "PLAYER");
+
+    // The library, on its own panel from the top bar to the dock.
+    let air = rows.hero - 1;
+    let side = Rect::new(left.x, rows.hero, left.width, rows.dock - air - rows.hero);
+    look::panel(f.buffer_mut(), side, &p);
+    if p.scenic && air > 0 {
+        // No filled panels over a scene: thin lines hold the page together.
+        let (buf, line) = (f.buffer_mut(), Style::new().fg(p.line));
+        for y in side.top()..side.bottom() {
+            put(buf, right.x, y, 1, "│", line);
+        }
+        let w = full.width as usize;
+        put(buf, full.x, rows.dock - 1, w, &"─".repeat(w), line);
     }
-    drop(lib);
-    let mut list = match app.selected_sidebar {
-        SidebarSection::RecentlyPlayed => app.lib_snapshot.1.to_vec(),
-        _ if computed.is_empty() => app.lib_snapshot.1.to_vec(),
-        _ => computed,
-    };
-    // Artist / album filters, when set.
-    if let Some(artist) = app.filter_artist.clone() {
-        list.retain(|t| t.artist == artist);
+    let inner = Rect::new(side.x + 1, side.y, side.width.saturating_sub(2), side.height);
+    draw_library_switcher(f, app, Rect::new(inner.x, inner.y, inner.width, 1), &p);
+    let list = Rect::new(inner.x, inner.y + 1 + air, inner.width, inner.height - 1 - air);
+    draw_sidebar(f, app, &status, list, &p);
+
+    // Every pane shares one left edge and one right edge.
+    let pane = |y: u16, h: u16| Rect::new(right.x + 2, y, right.width.saturating_sub(2), h);
+    let carded = draw_hero(f, app, &status, pane(rows.hero, rows.art), rows.inset, &p);
+    draw_tabs(f, app, pane(rows.tabs, 1), &p);
+
+    let body = pane(rows.body, rows.end.saturating_sub(rows.body));
+    app.list_rect = Some(body);
+    app.box_rect = None;
+    if body.height > 0 && body.width > 4 {
+        match app.tab {
+            Tab::NowPlaying => draw_live(f, app, &status, body, &p),
+            Tab::Lyrics => draw_lyrics(f, app, &status, body, &p),
+            Tab::Queue => draw_queue(f, app, &status, body, &p),
+            Tab::Visual => draw_visual(f, app, &status, body, &p),
+        }
+        let t = app.fx.tab_fade();
+        fade_area(f.buffer_mut(), body, p.bg, t);
     }
-    if let Some(album) = app.filter_album.clone() {
-        list.retain(|t| t.album == album);
+    if let Some((y, h)) = rows.strip {
+        visual::draw_strip(f, app, &status, pane(y, h));
     }
-    // Sorting.
-    match app.sort_mode {
-        ting_core::SortMode::Title => list.sort_by_key(|t| t.title.to_lowercase()),
-        ting_core::SortMode::Artist => list.sort_by(|a, b| {
-            a.artist
-                .to_lowercase()
-                .cmp(&b.artist.to_lowercase())
-                .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-        }),
-        ting_core::SortMode::RecentlyAdded => list.sort_by_key(|t| t.id.clone()),
-    }
-    app.visible_tracks = list;
-    if app.selected_index >= app.visible_tracks.len() {
-        app.selected_index = app.visible_tracks.len().saturating_sub(1);
-    }
-    app.list_cache_key = key;
-    app.list_cache_artist = app.filter_artist.clone();
-    app.list_cache_album = app.filter_album.clone();
-    app.list_cache = app.visible_tracks.clone();
+    draw_dock(f, app, &status, &rows, carded, &p);
 }
 
-fn top_tracks(app: &App) -> Vec<Track> {
-    let lib = app.library.read();
-    let mut ranked: Vec<&ting_core::Track> = lib
+/// The panel along the bottom: a line about the sound and what comes next,
+/// the transport, and the keys that matter here.
+fn draw_dock(
+    f: &mut ratatui::Frame,
+    app: &mut App,
+    status: &AudioStatus,
+    rows: &Rows,
+    carded: bool,
+    p: &Palette,
+) {
+    let full = f.area();
+    let dock = Rect::new(full.x, rows.dock, full.width, full.bottom() - rows.dock);
+    look::panel(f.buffer_mut(), dock, p);
+    let line = |y: u16| Rect::new(full.x + 2, y, full.width.saturating_sub(4), 1);
+
+    let r = line(rows.dock);
+    let w = r.width as usize;
+    let empty = app.library.read().tracks.is_empty();
+    // What comes next, or the name when the panel had no room to say it.
+    let silent = status.now_playing.is_some() && !status.audible;
+    let note = match &status.now_playing {
+        _ if silent && !empty && w < 110 => "no speakers — press d to pick one".into(),
+        _ if silent && !empty => "no speakers found yet — press d to pick a device".into(),
+        Some(t) if !carded => format!("♪ {} — {}", t.title, t.artist),
+        _ if empty => "no music yet — press o to add your folder".into(),
+        _ => match status.queue.first() {
+            Some(t) => format!("next  {} — {}", t.title, t.artist),
+            None => String::new(),
+        },
+    };
+    let buf = f.buffer_mut();
+    let note = fit(&note, if silent { w * 2 / 3 } else { w / 2 });
+    let note_w = cells(&note);
+    let left = Rect::new(r.x, r.y, (w - note_w).saturating_sub(2) as u16, 1);
+    draw_sound_line(buf, app, status, left, p);
+    let style = if silent { Style::new().fg(p.accent) } else { p.quiet() };
+    put(buf, r.right() - note_w as u16, r.y, note_w, &note, style);
+
+    paint_seekbar(f, app, status, line(rows.seek));
+    draw_hints(f, app, line(rows.hint), p);
+}
+
+// ------------------------------------------------------------- library list
+
+/// Rebuild the on-screen list for the active sidebar section when anything
+/// it depends on changed. The selection index always refers to this list,
+/// so Enter plays exactly what is highlighted.
+pub fn fill_visible_tracks(app: &mut App) {
+    let library = app.library.clone();
+    let lib = library.read();
+    let key = ListKey {
+        version: lib.version,
+        len: lib.tracks.len(),
+        sort: app.sort_mode,
+        section: app.selected_sidebar,
+        artist: app.filter_artist.clone(),
+        album: app.filter_album.clone(),
+        plays: match app.selected_sidebar {
+            SidebarSection::RecentlyPlayed => 0,
+            _ => app.play_counts.values().map(|n| *n as u64).sum(),
+        },
+    };
+    if app.fx.list_key.as_ref() == Some(&key) {
+        app.selected_index = app
+            .selected_index
+            .min(app.visible_tracks.len().saturating_sub(1));
+        return;
+    }
+    let plays = |t: &Track| app.play_counts.get(&t.id).copied().unwrap_or(0);
+    let mut list: Vec<&Track> = lib
         .tracks
         .iter()
-        .filter(|t| app.play_counts.get(&t.id).copied().unwrap_or(0) > 0)
+        .filter(|t| app.filter_artist.as_ref().is_none_or(|a| t.artist == *a))
+        .filter(|t| app.filter_album.as_ref().is_none_or(|a| t.album == *a))
         .collect();
-    ranked.sort_by(|a, b| {
-        let ca = app.play_counts.get(&a.id).copied().unwrap_or(0);
-        let cb = app.play_counts.get(&b.id).copied().unwrap_or(0);
-        cb.cmp(&ca)
-            .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-    });
-    ranked.into_iter().cloned().collect()
-}
-
-fn top_artists(app: &App) -> Vec<Track> {
-    let lib = app.library.read();
-    let mut counts: std::collections::HashMap<String, u32> = Default::default();
-    for t in lib.tracks.iter() {
-        let n = app.play_counts.get(&t.id).copied().unwrap_or(0);
-        if n > 0 && !t.artist.is_empty() {
-            *counts.entry(t.artist.clone()).or_insert(0) += n;
+    match app.selected_sidebar {
+        SidebarSection::RecentlyPlayed => sort(&mut list, app.sort_mode),
+        // The "top" lists are rankings: most played first, whatever order
+        // the library itself is in. With no plays yet, all of it shows.
+        SidebarSection::TopTracks => {
+            if list.iter().any(|t| plays(t) > 0) {
+                list.retain(|t| plays(t) > 0);
+                list.sort_by_cached_key(|t| {
+                    (std::cmp::Reverse(plays(t)), t.title.to_lowercase())
+                });
+            } else {
+                sort(&mut list, app.sort_mode);
+            }
+        }
+        // One row per artist, standing in for all their tracks.
+        SidebarSection::TopArtists => {
+            let mut by: std::collections::HashMap<&str, (u32, &Track)> = Default::default();
+            for t in list.iter().filter(|t| !t.artist.is_empty()) {
+                by.entry(&t.artist).or_insert((0, t)).0 += plays(t);
+            }
+            let mut ranked: Vec<(u32, &Track)> = by.into_values().collect();
+            if ranked.iter().any(|(n, _)| *n > 0) {
+                ranked.retain(|(n, _)| *n > 0);
+            }
+            ranked.sort_by_cached_key(|(n, t)| (std::cmp::Reverse(*n), t.artist.to_lowercase()));
+            list = ranked.into_iter().map(|(_, t)| t).collect();
         }
     }
-    let mut ranked: Vec<(String, u32)> = counts.into_iter().collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    ranked
-        .into_iter()
-        .filter_map(|(artist, _)| lib.tracks.iter().find(|t| t.artist == artist).cloned())
-        .collect()
+    // A rescan or a new sort moves rows around; the highlight stays on
+    // the track it was on, not on the number it was at.
+    let same_section = app
+        .fx
+        .list_key
+        .as_ref()
+        .is_some_and(|k| k.section == key.section);
+    let held = if same_section {
+        app.visible_tracks
+            .get(app.selected_index)
+            .and_then(|old| list.iter().position(|t| t.id == old.id))
+    } else {
+        None
+    };
+    app.visible_tracks = list.into_iter().cloned().collect();
+    app.selected_index = held
+        .unwrap_or(app.selected_index)
+        .min(app.visible_tracks.len().saturating_sub(1));
+    app.fx.list_key = Some(key);
 }
 
-fn draw_sidebar(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    // Column budget scales with the sidebar: marker 2, title grows up to
-    // 34 cells on wide terminals (that's where "Midnight Sta..." truncation
-    // bit us), artist + last-heard take the rest with a hard floor.
-    let area_w = area.width as usize;
-    let usable = area_w.saturating_sub(2); // marker columns
-                                           // Reserve room for " · just now " before clipping the artist, otherwise
-                                           // the highlighted row runs under the art frame and the time disappears.
-                                           // Narrow sidebars switch to compact labels ("now", "3m") so the
-                                           // time never eats the title column.
-    let compact_rel = area_w < 48;
-    let rel_w = if compact_rel { 7 } else { 11 };
-    let budget = usable.saturating_sub(rel_w + 4);
-    // Titles carry the screen, artists support: give the title three
-    // fifths of the budget so names stop clipping while artist cells
-    // sit idle, and nothing reserved here goes unused.
-    let title_w = (budget * 3 / 5).clamp(10, 34);
-    let sub_w = budget.saturating_sub(title_w).clamp(6, 28);
-    // One pass over history builds a lookup for this frame instead of a
-    // linear scan per visible row — the difference that keeps 10k-track
-    // lists smooth. Latest entry wins (entries are chronological).
-    let mut heard_at: std::collections::HashMap<&str, u64> =
-        std::collections::HashMap::with_capacity(app.scrobbles.entries.len());
-    for e in app.scrobbles.entries.iter() {
-        heard_at.insert(e.track_id.as_str(), e.at);
+fn sort(list: &mut [&Track], mode: SortMode) {
+    match mode {
+        SortMode::Title => list.sort_by_cached_key(|t| t.title.to_lowercase()),
+        SortMode::Artist => {
+            list.sort_by_cached_key(|t| (t.artist.to_lowercase(), t.title.to_lowercase()))
+        }
+        SortMode::RecentlyAdded => {
+            list.sort_by_cached_key(|t| (std::cmp::Reverse(t.added), t.title.to_lowercase()))
+        }
     }
-    let playing_id = app
-        .audio_status
-        .borrow()
-        .now_playing
-        .as_ref()
-        .map(|t| t.id.clone());
-    let items: Vec<ListItem> = app
-        .visible_tracks
-        .iter()
-        .enumerate()
-        .map(|(i, t)| {
-            let selected = i == app.selected_index;
-            let style = if selected {
-                Style::new()
-                    .fg(Color::Black)
-                    .bg(ACCENT())
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::new().fg(Color::Gray)
-            };
-            let title = clip(&t.title, title_w);
-            // The tag comes from live status, not history: the track
-            // playing right now always wears it (a fresh skip has no
-            // scrobble yet), and only it may say "just now" — a track
-            // heard seconds ago floors at a minute so two rows never
-            // both read as now.
-            let heard = if playing_id.as_deref() == Some(t.id.as_str()) {
-                Some("just now".to_string())
-            } else {
-                heard_at
-                    .get(t.id.as_str())
-                    .map(|at| ting_core::ScrobbleLog::relative(*at))
-                    .map(|rel| {
-                        if rel == "just now" {
-                            "1m ago".to_string()
-                        } else {
-                            rel
-                        }
-                    })
-            };
-            let heard = heard.as_deref().map(|rel| {
-                if compact_rel {
-                    match rel.strip_suffix(" ago") {
-                        Some(short) => short,
-                        None if rel == "just now" => "now",
-                        None => rel,
-                    }
-                } else {
-                    rel
-                }
-            });
-            let artist = clip(&t.artist, sub_w);
-            let sub = match heard {
-                Some(rel) => format!("{artist:<sub_w$} · {rel} "),
-                None => format!("{artist:<sub_w$}"),
-            };
-            let content_w = 2 + title_w + 2 + sub.chars().count();
-            let row_pad = area_w.saturating_sub(content_w);
-            ListItem::new(Line::from(vec![
-                Span::styled(
-                    if selected { "▶ " } else { "♪ " },
-                    if selected {
-                        Style::new().fg(Color::Black).bg(ACCENT())
-                    } else {
-                        Style::new().fg(DIM())
-                    },
-                ),
-                Span::styled(format!("{title:<title_w$}"), style),
-                Span::styled(
-                    format!("  {sub}{}", " ".repeat(row_pad)),
-                    if selected {
-                        style
-                    } else {
-                        Style::new().fg(DIM())
-                    },
-                ),
-            ]))
-        })
-        .collect();
+}
+
+fn draw_sidebar(
+    f: &mut ratatui::Frame,
+    app: &mut App,
+    status: &AudioStatus,
+    area: Rect,
+    p: &Palette,
+) {
+    if area.height < 2 || area.width < 6 {
+        return;
+    }
+    let buf = f.buffer_mut();
+    let artists = app.selected_sidebar == SidebarSection::TopArtists;
+    let ranked = app.selected_sidebar != SidebarSection::RecentlyPlayed
+        && app.play_counts.values().any(|n| *n > 0);
+    let len = app.visible_tracks.len();
     let section = match app.selected_sidebar {
         SidebarSection::RecentlyPlayed => "recently played",
         SidebarSection::TopTracks => "top tracks",
         SidebarSection::TopArtists => "top artists",
     };
-    let count = app.visible_tracks.len();
-    let head_budget = area.width.saturating_sub(3) as usize;
-    let mut head = format!(" {section} · {count} ");
+    let mut more = format!(" · {len}");
     if let Some(a) = &app.filter_artist {
-        head.push_str(&format!("· {} ", clip(a, 18)));
+        more.push_str(&format!(" · {}", fit(a, 18)));
     }
-    if let Some(al) = &app.filter_album {
-        head.push_str(&format!("· album: {} ", clip(al, 18)));
+    if let Some(a) = &app.filter_album {
+        more.push_str(&format!(" · album: {}", fit(a, 18)));
     }
-    head.push_str(&format!("· {}", app.sort_mode.label()));
-    // Playlists ride in the sidebar header as a compact count strip, but
-    // only when the sidebar is wide enough that nothing clips mid-word.
-    if area.width >= 48 {
-        let counts = app.playlists.read().with_counts();
-        if !counts.is_empty() {
-            let names: Vec<String> = counts
-                .iter()
-                .take(2)
-                .map(|(name, n)| format!("{name}({n})"))
-                .collect();
-            head.push_str(&format!(" · {n} lists", n = names.join(" ")));
+    let order = if ranked || artists { "by plays" } else { app.sort_mode.label() };
+    more.push_str(&format!(" · {order} "));
+    let w = area.width as usize;
+    let x = put(buf, area.x, area.y, w, section, p.strong());
+    let left = (area.right() - x) as usize;
+    put(buf, x, area.y, left, &fit(&more, left), p.quiet());
+
+    let list = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
+    if len == 0 {
+        let lines: &[&str] = if app.library.read().tracks.is_empty() {
+            &["your library is empty", "o  add a music folder", "F  fetch a link"]
+        } else {
+            &["nothing here", "!  show everything again"]
+        };
+        for (i, l) in lines.iter().enumerate().take(list.height.saturating_sub(1) as usize) {
+            let style = if i == 0 { p.plain() } else { p.quiet() };
+            put(buf, list.x + 2, list.y + 1 + i as u16, w.saturating_sub(2), l, style);
         }
+        return;
     }
-    head = clip(&head, head_budget.max(10));
-    let block = Block::new()
-        .borders(Borders::TOP)
-        .border_style(Style::new().fg(DIM()))
-        .title(Span::styled(
-            head,
-            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-        ));
-    let list = List::new(items).block(block);
-    let mut state = ListState::default();
-    if !app.visible_tracks.is_empty() {
-        state.select(Some(app.selected_index));
+    app.fx.refresh_heard(&app.scrobbles);
+    let room = list.height as usize;
+    let top = scroll_to(app.fx.side_top, app.selected_index, room, len);
+    app.fx.side_top = top;
+    let row_w = list.width - u16::from(len > room);
+    let focused = app.focused_list == FocusList::Sidebar && app.tab != Tab::Queue;
+    let playing = status.now_playing.as_ref();
+    // Narrow sidebars say "now" and "3m", so the time never eats the title.
+    let compact = area.width < 48;
+    let rel_w = if compact { 7 } else { 11 };
+    let budget = (row_w as usize).saturating_sub(2 + 2);
+    let title_w = if area.width < 34 {
+        // A slim list is for finding songs: names first.
+        budget * 2 / 3
+    } else {
+        (budget.saturating_sub(rel_w) * 3 / 5).clamp(8, 40)
+    };
+    let sub_w = budget.saturating_sub(title_w);
+
+    for (n, i) in (top..len.min(top + room)).enumerate() {
+        let t = &app.visible_tracks[i];
+        let y = list.y + n as u16;
+        let row = Rect::new(list.x, y, row_w, 1);
+        let selected = i == app.selected_index;
+        let current = if artists {
+            playing.is_some_and(|n| n.artist == t.artist)
+        } else {
+            playing.is_some_and(|n| n.id == t.id)
+        };
+        let band = p.band(focused);
+        let (title_ink, sub_ink) = if selected {
+            buf.set_style(row, band);
+            (band, band)
+        } else if current {
+            (p.strong(), p.quiet())
+        } else {
+            (Style::new().fg(p.soft), p.quiet())
+        };
+        let mark = if selected {
+            "▶ "
+        } else if current {
+            "♪ "
+        } else {
+            "  "
+        };
+        let mark_ink = if selected { band } else { Style::new().fg(p.accent) };
+        put(buf, row.x, y, 2, mark, mark_ink);
+        let x = row.x + 2;
+        let (title, sub) = if artists {
+            let n: u32 = app
+                .visible_tracks
+                .get(i)
+                .map(|_| artist_plays(app, &t.artist))
+                .unwrap_or(0);
+            (&t.artist, plays_label(n))
+        } else {
+            // The playing track always reads "now", even before its play
+            // is logged; anything else heard seconds ago says a minute, so
+            // two rows never both claim the present.
+            let rel = if current {
+                Some("just now".to_string())
+            } else {
+                app.fx.heard.get(&t.id).map(|at| {
+                    let rel = ting_core::ScrobbleLog::relative(*at);
+                    if rel == "just now" {
+                        "1m ago".into()
+                    } else {
+                        rel
+                    }
+                })
+            };
+            let tail = rel.map_or(String::new(), |rel| {
+                let rel = if !compact {
+                    rel.as_str()
+                } else if rel == "just now" {
+                    "now"
+                } else {
+                    rel.strip_suffix(" ago").unwrap_or(&rel)
+                };
+                format!(" · {rel} ")
+            });
+            let artist = if t.artist.is_empty() { "—" } else { &t.artist };
+            let artist = fit(artist, sub_w.saturating_sub(cells(&tail)));
+            let sub = format!("{artist}{tail}");
+            (&t.title, sub.trim_start_matches(" · ").to_string())
+        };
+        put(buf, x, y, title_w, &column(title, title_w), title_ink);
+        put(buf, x + title_w as u16 + 2, y, sub_w, &sub, sub_ink);
+        app.fx.hits.push((row, Hit::SideRow(i)));
     }
-    f.render_stateful_widget(list, area, &mut state);
+    app.fx.afterglow(buf, "side", app.selected_index, top, Rect { width: row_w, ..list }, p);
+    scrollbar(buf, list, top, len, p);
 }
 
-/// Clip to a cell budget with an ellipsis; blank becomes an em dash so
-/// columns never collapse into invisible strings.
-fn clip(s: &str, max: usize) -> String {
-    if s.trim().is_empty() {
-        return "—".into();
+fn artist_plays(app: &App, artist: &str) -> u32 {
+    // Only a screenful of these is asked for, and only on this section.
+    let lib = app.library.read();
+    lib.tracks
+        .iter()
+        .filter(|t| t.artist == artist)
+        .filter_map(|t| app.play_counts.get(&t.id))
+        .sum()
+}
+
+pub(crate) fn plays_label(n: u32) -> String {
+    match n {
+        0 => "unheard".into(),
+        1 => "1 play".into(),
+        n => format!("{n} plays"),
     }
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let t: String = s
-        .chars()
-        .take(max.saturating_sub(1))
-        .collect::<String>()
-        .trim_end()
-        .to_string();
-    format!("{t}…")
 }
 
 /// Ellipsis at a word boundary: a clipped sentence reads as clipped,
 /// never sawn off in the middle of a word.
 pub(crate) fn clip_words(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
+    if cells(s) <= max {
         return s.to_string();
     }
-    let mut out = String::new();
-    for word in s.split_whitespace() {
-        let need = word.chars().count() + usize::from(!out.is_empty());
-        // Reserve one cell for the ellipsis itself.
-        if out.chars().count() + need + 1 > max {
-            break;
-        }
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(word);
+    let first = wrap(s, max.saturating_sub(1)).swap_remove(0);
+    let whole = s
+        .strip_prefix(first.as_str())
+        .is_some_and(|rest| rest.starts_with(' '));
+    if whole {
+        format!("{first}…")
+    } else {
+        fit(s, max)
     }
-    if out.is_empty() {
-        let t: String = s
-            .chars()
-            .take(max.saturating_sub(1))
-            .collect::<String>()
-            .trim_end()
-            .to_string();
-        return format!("{t}…");
-    }
-    format!("{}…", out.trim_end())
 }
 
-fn draw_library_switcher(f: &mut ratatui::Frame, app: &App, area: Rect) {
-    // Keep this row strictly inside the left column: on narrow terminals a
-    // full "RECENT · TRACKS · ARTISTS · ←→ switch" ran into the key hints.
-    let names: &[&str] = if area.width < 30 {
-        &["R", "T", "A"]
-    } else {
-        &["RECENT", "TRACKS", "ARTISTS"]
-    };
-    let mut spans = Vec::new();
-    for (i, name) in names.iter().enumerate() {
+fn draw_library_switcher(f: &mut ratatui::Frame, app: &mut App, area: Rect, p: &Palette) {
+    let narrow = area.width < 30;
+    let names = [
+        ("RECENT", "R", SidebarSection::RecentlyPlayed),
+        ("TRACKS", "T", SidebarSection::TopTracks),
+        ("ARTISTS", "A", SidebarSection::TopArtists),
+    ];
+    let buf = f.buffer_mut();
+    let mut x = area.x;
+    for (i, (name, short, section)) in names.into_iter().enumerate() {
+        let room = |x: u16| area.right().saturating_sub(x) as usize;
         if i > 0 {
-            spans.push(Span::styled(" · ", Style::new().fg(DIM())));
+            x = put(buf, x, area.y, room(x), " · ", p.quiet());
         }
-        let active = matches!(
-            (app.selected_sidebar, i),
-            (SidebarSection::RecentlyPlayed, 0)
-                | (SidebarSection::TopTracks, 1)
-                | (SidebarSection::TopArtists, 2)
-        );
-        spans.push(Span::styled(
-            *name,
-            if active {
-                Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)
-            } else {
-                Style::new().fg(DIM())
-            },
-        ));
+        let style = if app.selected_sidebar == section { p.strong() } else { p.quiet() };
+        let from = x;
+        x = put(buf, x, area.y, room(x), if narrow { short } else { name }, style);
+        app.fx.hit(Rect::new(from, area.y, x - from, 1), Hit::Section(section));
     }
     if area.width >= 38 && !app.search_open {
-        spans.push(Span::styled("   [ ] switch", Style::new().fg(DIM())));
+        put(buf, x, area.y, 13, "   [ ] switch", Style::new().fg(p.faint));
     }
-    f.render_widget(
-        Paragraph::new(Line::from(spans)).style(Style::new().bg(BG())),
-        area,
-    );
 }
 
-/// Grey ink for catalogue rows that are not on disk yet: mid grey on
-/// every preset, clearly quieter than the white used for local tracks.
-const CATALOGUE_INK: Color = Color::Rgb(128, 134, 150);
+// ------------------------------------------------------ cover and the card
 
-/// One live-search row: locals in normal ink, catalogue rows greyed
-/// until downloaded, inline download percent on the right.
-fn live_row(app: &App, row: &crate::search::RowRef<'_>, selected: bool, w: usize) -> Line<'static> {
-    use crate::search::RowRef;
-    let playing_id = app
-        .audio_status
-        .borrow()
-        .now_playing
-        .as_ref()
-        .map(|t| t.id.clone());
-    let (glyph, title, artist, right, greyed) = match row {
-        RowRef::Local(t) => {
-            let glyph = if playing_id.as_deref() == Some(t.id.as_str()) {
-                "♪"
-            } else {
-                "·"
-            };
-            let right = if t.duration_secs > 0.5 {
-                let s = t.duration_secs as u32;
-                format!("{}:{:02}", s / 60, s % 60)
-            } else {
-                String::new()
-            };
-            (glyph, t.title.clone(), t.artist.clone(), right, false)
+/// The cover at the right, hugging its picture, and the card beside it.
+/// Narrow columns keep only the cover; returns whether the card fitted.
+/// The playing track, lit by its own colours: words on the left, cover on
+/// the right. Slim windows keep the cover and let the dock say the name.
+fn draw_hero(
+    f: &mut ratatui::Frame,
+    app: &mut App,
+    status: &AudioStatus,
+    area: Rect,
+    inset: u16,
+    p: &Palette,
+) -> bool {
+    let on = status.now_playing.is_some();
+    look::glow(f.buffer_mut(), area, (0.86, 0.5), if on { 0.34 } else { 0.14 }, p);
+    let pad = u16::from(area.height >= 9);
+    let rows = area.height - 2 * pad;
+    let want = art::box_width(rows).max(22);
+    let carded = area.width >= want + 26;
+    let (x, w) = if carded {
+        (area.right() - want - 1, want)
+    } else {
+        (area.x, area.width)
+    };
+    art::draw_art(f, app, Rect::new(x, area.y + pad, w, rows));
+    if carded {
+        let mut card = Rect::new(area.x + 2, area.y + pad, x.saturating_sub(area.x + 4), rows);
+        if inset > 0 {
+            // The sound stands on the same line as the foot of the cover.
+            let strip = Rect::new(card.x, card.bottom() - inset, card.width, inset);
+            visual::draw_strip(f, app, status, strip);
+            card.height -= inset + 1;
         }
-        RowRef::Remote(s) => {
-            let right = match app.live.downloads.get(&s.ytid) {
-                Some(p) => format!("↓ {p:.0}%"),
+        draw_card(f, app, status, card, p);
+        let t = app.fx.song_fade(status.now_playing.as_ref().map(|t| t.id.as_str()));
+        fx::fade_ink(f.buffer_mut(), card, t);
+    }
+    carded
+}
+
+fn draw_card(
+    f: &mut ratatui::Frame,
+    app: &mut App,
+    status: &AudioStatus,
+    area: Rect,
+    p: &Palette,
+) {
+    let w = area.width as usize;
+    let mut lines: Vec<(String, Style)> = Vec::new();
+    let tall = area.height >= 8;
+    let gap = || (String::new(), Style::new());
+    match &status.now_playing {
+        Some(t) => {
+            let state = if status.loading {
+                "LOADING"
+            } else if status.playing {
+                "NOW PLAYING"
+            } else {
+                "PAUSED"
+            };
+            // Three tiny bars that move with the bass, middle and treble.
+            let bars: String = [0.06, 0.3, 0.6]
+                .map(|x| {
+                    let v = crate::ui::look::sample(&status.spectrum, x);
+                    let v = if status.playing { ((v - 0.12) / 0.78).max(0.0) } else { 0.0 };
+                    EIGHTHS[((v * 7.0) as usize + 1).min(8)]
+                })
+                .concat();
+            let ink = if status.playing { p.accent } else { p.dim };
+            lines.push((
+                format!("{bars} {state}"),
+                Style::new().fg(ink).add_modifier(Modifier::BOLD),
+            ));
+            if tall {
+                lines.push(gap());
+            }
+            let bold = p.plain().add_modifier(Modifier::BOLD);
+            let mut title = wrap(&t.title, w);
+            if title.len() > 2 {
+                title[1] = fit(&format!("{} {}", title[1], title[2]), w);
+                title.truncate(2);
+            }
+            lines.extend(title.into_iter().map(|l| (l, bold)));
+            lines.push((fit(&t.artist, w), Style::new().fg(p.accent)));
+            if !t.album.is_empty() && t.album != "Local files" {
+                lines.push((fit(&t.album, w), p.calm()));
+            }
+        }
+        None if status.loading => {
+            lines.push(("LOADING".into(), p.strong()));
+            lines.push(("one moment…".into(), p.calm()));
+        }
+        None => {
+            lines.push(("nothing playing".into(), p.plain().add_modifier(Modifier::BOLD)));
+            let n = app.library.read().tracks.len();
+            if n > 0 {
+                let tracks = if n == 1 { "track" } else { "tracks" };
+                lines.push((format!("{n} {tracks} ready on this machine"), p.calm()));
+                lines.push(gap());
+                for (key, what) in [
+                    ("Tab", "go to your list"),
+                    ("ENTER", "play the highlighted one"),
+                    ("s", "shuffle · ? every key"),
+                ] {
+                    lines.push((fit(&format!("{key:<6} {what}"), w), p.calm()));
+                }
+            }
+        }
+    }
+    if let Some(t) = &status.now_playing {
+        let plays = app.play_counts.get(&t.id).copied().unwrap_or(0);
+        if tall && plays > 0 {
+            lines.push((fit(&format!("{} so far", plays_label(plays)), w), p.calm()));
+        }
+    }
+    let mut chips = Vec::new();
+    if status.repeat != crate::audio::RepeatMode::Off {
+        chips.push(format!("repeat {}", status.repeat.label()));
+    }
+    if status.shuffle {
+        chips.push("shuffle".into());
+    }
+    if app.settings.crossfade_secs > 0 {
+        chips.push(format!("crossfade {}s", app.settings.crossfade_secs));
+    }
+    let room = |lines: &Vec<_>| (area.height as usize).saturating_sub(lines.len());
+    if !chips.is_empty() && status.now_playing.is_some() && room(&lines) > 0 {
+        lines.push((fit(&chips.join(" · "), w), p.calm()));
+    }
+    if !status.queue.is_empty() && app.tab != Tab::Queue && room(&lines) >= 3 {
+        lines.push(gap());
+        lines.push((
+            format!("UP NEXT · {}", status.queue.len()),
+            p.calm().add_modifier(Modifier::BOLD),
+        ));
+        for t in status.queue.iter().take(room(&lines).min(4)) {
+            let text = format!("{} — {}", t.title, t.artist);
+            lines.push((fit(&text, w), Style::new().fg(p.soft)));
+        }
+    }
+    let buf = f.buffer_mut();
+    for (i, (text, style)) in lines.iter().enumerate().take(area.height as usize) {
+        put(buf, area.x, area.y + i as u16, w, text, *style);
+    }
+}
+
+// ------------------------------------------------------------------- tabs
+
+const TABS: [(&str, Tab); 4] = [
+    ("Now Playing", Tab::NowPlaying),
+    ("Lyrics", Tab::Lyrics),
+    ("Queue", Tab::Queue),
+    ("Visual", Tab::Visual),
+];
+
+fn draw_tabs(f: &mut ratatui::Frame, app: &mut App, area: Rect, p: &Palette) {
+    app.tab_rects = draw_chips(f.buffer_mut(), area, &TABS.map(|t| t.0), |i| {
+        let on = TABS[i].1 == app.tab;
+        (on, on && app.focused_list == FocusList::Tabs)
+    }, p);
+    for (r, (_, tab)) in app.tab_rects.iter().zip(TABS) {
+        app.fx.hits.push((*r, Hit::Tab(tab)));
+    }
+    let used = app.tab_rects.last().map_or(area.x, |r| r.right());
+    let hint = "← → switch · Enter open · Tab back";
+    let hint_w = cells(hint) as u16;
+    if used + hint_w + 4 <= area.right() {
+        let x = area.right() - hint_w;
+        put(f.buffer_mut(), x, area.y, hint_w as usize, hint, Style::new().fg(p.faint));
+    }
+}
+
+/// Tab chips. Only colours change between tabs, never widths: the chosen
+/// one is filled, the rest sit on the raised shade. `state` answers
+/// (chosen, has the keyboard).
+pub(crate) fn draw_chips(
+    buf: &mut Buffer,
+    area: Rect,
+    names: &[&str],
+    state: impl Fn(usize) -> (bool, bool),
+    p: &Palette,
+) -> Vec<Rect> {
+    let mut out = Vec::new();
+    let mut x = area.x;
+    for (i, name) in names.iter().enumerate() {
+        let from = x;
+        let (on, lit) = state(i);
+        let style = if on {
+            let fill = if lit { p.bright } else { p.accent };
+            Style::new().fg(p.on_accent).bg(fill).add_modifier(Modifier::BOLD)
+        } else {
+            p.quiet().bg(p.surface)
+        };
+        let room = area.right().saturating_sub(x) as usize;
+        x = put(buf, x, area.y, room, &format!(" {name} "), style);
+        out.push(Rect::new(from, area.y, x - from, 1));
+        x += 2;
+    }
+    out
+}
+
+// ------------------------------------------------------- the search pane
+
+/// Bring the first tab's rows up to date: your own tracks first, then the
+/// catalogue. Matching runs when the text or a source changes, not when a
+/// frame is drawn.
+pub(crate) fn refresh_live(app: &mut App) {
+    let typed = !app.live.query.trim().is_empty();
+    let library = app.library.clone();
+    let lib = library.read();
+    let source = if typed { &app.live.songs } else { &app.live.popular };
+    let key = LiveKey {
+        query: app.live.query.clone(),
+        version: lib.version,
+        counts: [
+            app.live.songs.len(),
+            app.live.popular.len(),
+            app.live.downloaded.len(),
+            lib.tracks.len(),
+        ],
+        edges: [
+            source.first().map(|s| s.ytid.clone()),
+            source.last().map(|s| s.ytid.clone()),
+        ],
+    };
+    if app.fx.live_key.as_ref() != Some(&key) {
+        // With nothing from the catalogue, the library gets the room.
+        let locals = if source.is_empty() { 60 } else { 6 };
+        app.fx.live_rows = crate::search::merged_rows(
+            &app.live.query,
+            &lib.tracks,
+            source,
+            &app.live.downloaded,
+            locals,
+        )
+        .into_iter()
+        .map(|r| match r {
+            crate::search::RowRef::Local(t) => LiveRow::Local(t.clone()),
+            crate::search::RowRef::Remote(s) => LiveRow::Remote(s.clone()),
+        })
+        .collect();
+        if !typed && app.fx.live_rows.is_empty() {
+            // Nothing asked for and nothing from outside: your own music,
+            // most played first, then whatever is newest.
+            let mut own: Vec<&Track> = lib.tracks.iter().collect();
+            own.sort_by_cached_key(|t| {
+                let plays = app.play_counts.get(&t.id).copied().unwrap_or(0);
+                std::cmp::Reverse((plays, t.added))
+            });
+            let own = own.into_iter().take(20);
+            app.fx.live_rows = own.map(|t| LiveRow::Local(t.clone())).collect();
+        }
+        app.fx.live_key = Some(key);
+    }
+    app.live.sel = app.live.sel.min(app.fx.live_rows.len().saturating_sub(1));
+}
+
+fn draw_live(
+    f: &mut ratatui::Frame,
+    app: &mut App,
+    status: &AudioStatus,
+    area: Rect,
+    p: &Palette,
+) {
+    refresh_live(app);
+    let focused = app.focused_list == FocusList::Live;
+    let w = area.width as usize;
+    let typed = !app.live.query.trim().is_empty();
+    let buf = f.buffer_mut();
+
+    // The box reads as a field you type into.
+    let field = Rect::new(area.x, area.y, area.width, 1);
+    app.box_rect = Some(field);
+    app.fx.hits.push((field, Hit::SearchBox));
+    buf.set_style(field, Style::new().bg(if focused { p.rest } else { p.surface }));
+    let lit = focused || !app.live.query.is_empty();
+    let mark = if lit { "▸ " } else { "  " };
+    let x = put(buf, area.x, area.y, w, mark, Style::new().fg(p.accent));
+    let room = w.saturating_sub(3);
+    let x = if app.live.query.is_empty() {
+        let hint = if focused {
+            "type to search · paste a link · Tab for the list"
+        } else {
+            "Tab back to search · paste a link"
+        };
+        if focused {
+            put(buf, x, area.y, 1, "▏", Style::new().fg(p.accent));
+        }
+        put(buf, x + 1, area.y, room, &fit(hint, room), p.quiet())
+    } else {
+        // Keep the end in view: that is where the typing happens.
+        let mut shown = app.live.query.as_str();
+        while cells(shown) > room {
+            let mut it = shown.chars();
+            it.next();
+            shown = it.as_str();
+        }
+        put(buf, x, area.y, room, shown, p.plain())
+    };
+    if focused && !app.live.query.is_empty() {
+        put(buf, x, area.y, 1, "▏", Style::new().fg(p.accent));
+    }
+    if area.height < 2 {
+        return;
+    }
+
+    let rows = std::mem::take(&mut app.fx.live_rows);
+    let locals = rows.iter().filter(|r| matches!(r, LiveRow::Local(_))).count();
+    let (text, style) = if app.live.error.is_some() {
+        ("couldn't reach the catalogue — your library still works".into(), p.quiet())
+    } else if app.live.pending {
+        (format!("{} searching…", spinner(app)), p.quiet())
+    } else if typed && rows.is_empty() {
+        ("nothing matched — try fewer words".into(), p.quiet())
+    } else if typed {
+        let remote = rows.len() - locals;
+        let mine = if locals > 0 { format!("{locals} on this machine") } else { String::new() };
+        let theirs = if remote > 0 { format!("{remote} to fetch") } else { String::new() };
+        let sep = if locals > 0 && remote > 0 { " · " } else { "" };
+        (format!("{mine}{sep}{theirs}"), Style::new().fg(p.faint))
+    } else if locals > 0 {
+        ("JUMP BACK IN".into(), p.quiet().add_modifier(Modifier::BOLD))
+    } else if !rows.is_empty() {
+        ("POPULAR RIGHT NOW".into(), p.quiet().add_modifier(Modifier::BOLD))
+    } else {
+        (String::new(), Style::new())
+    };
+    let airy = area.height >= 11;
+    put(buf, area.x, area.y + 1 + u16::from(airy), w, &fit(&text, w), style);
+
+    let gap = if airy { 3 } else { 2 };
+    let list = Rect::new(area.x, area.y + gap, area.width, area.height - gap);
+    let room = list.height as usize;
+    let top = scroll_to(app.fx.live_top, app.live.sel, room, rows.len());
+    app.fx.live_top = top;
+    let row_w = area.width - u16::from(rows.len() > room);
+    let playing = status.now_playing.as_ref().map(|t| t.id.as_str());
+    for (n, (i, row)) in rows.iter().enumerate().skip(top).take(room).enumerate() {
+        let r = Rect::new(list.x, list.y + n as u16, row_w, 1);
+        let selected = i == app.live.sel;
+        draw_live_row(buf, app, row, playing, r, selected, focused, p);
+        app.fx.hits.push((r, Hit::LiveRow(i)));
+    }
+    app.fx.afterglow(buf, "live", app.live.sel, top, Rect { width: row_w, ..list }, p);
+    scrollbar(buf, list, top, rows.len(), p);
+    app.fx.live_rows = rows;
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_live_row(
+    buf: &mut Buffer,
+    app: &App,
+    row: &LiveRow,
+    playing: Option<&str>,
+    r: Rect,
+    selected: bool,
+    focused: bool,
+    p: &Palette,
+) {
+    let mut pct = None;
+    let (glyph, title, artist, right, ink) = match row {
+        LiveRow::Local(t) => {
+            let on = playing == Some(t.id.as_str());
+            let time = if t.duration_secs > 0.5 { format_mmss(t.duration_secs) } else { "".into() };
+            let ink = if on { p.accent } else { p.ink };
+            (if on { "♪" } else { "·" }, &t.title, &t.artist, time, ink)
+        }
+        LiveRow::Remote(s) => {
+            pct = app.live.downloads.get(&s.ytid).copied();
+            let right = match pct {
+                Some(pct) => format!("↓ {pct:.0}%"),
                 None => s.duration_label(),
             };
-            ("⤓", s.title.clone(), s.artist.clone(), right, true)
+            // Not on this machine yet: clearly quieter than what is.
+            ("⤓", &s.title, &s.artist, right, mix(p.ink, p.bg, 0.45))
         }
     };
-    let style = if selected {
-        Style::new()
-            .fg(Color::Black)
-            .bg(ACCENT())
-            .add_modifier(Modifier::BOLD)
-    } else if greyed {
-        // Not the theme dim: the contrast preset's dim is near-white and
-        // leaves catalogue rows indistinguishable from local ones.
-        Style::new().fg(CATALOGUE_INK)
-    } else {
-        Style::new().fg(Color::White)
-    };
-    let left_full = format!("{glyph} {title}  ·  {artist}");
-    let label_w = w.saturating_sub(right.chars().count() + 2);
-    let left = clip(&left_full, label_w);
-    let pad = label_w.saturating_sub(left.chars().count());
-    Line::from(vec![
-        Span::styled(left, style),
-        Span::styled(" ".repeat(pad + 2), style),
-        Span::styled(right, style),
-    ])
+    let mut style = Style::new().fg(ink);
+    let mut sub = p.quiet();
+    if selected {
+        style = p.band(focused);
+        sub = style.remove_modifier(Modifier::BOLD);
+        buf.set_style(r, style);
+    } else if let Some(pct) = pct {
+        // The row itself fills up as the download comes in.
+        let w = (r.width as f32 * (pct / 100.0).clamp(0.0, 1.0)) as u16;
+        buf.set_style(Rect::new(r.x, r.y, w, 1), Style::new().bg(p.rest));
+    }
+    let w = r.width as usize;
+    let right_w = cells(&right).max(6);
+    let text_w = w.saturating_sub(2 + right_w + 2);
+    let artist_w = if w >= 44 { text_w * 2 / 5 } else { text_w / 3 };
+    let title_w = text_w.saturating_sub(artist_w + 2);
+    put(buf, r.x, r.y, 2, glyph, if selected { style } else { sub });
+    put(buf, r.x + 2, r.y, title_w, &fit(title, title_w), style);
+    let x = r.x + (2 + title_w + 2) as u16;
+    put(buf, x, r.y, artist_w, &fit(artist, artist_w), sub);
+    let x = r.right() - (cells(&right) as u16 + 1).min(r.width);
+    put(buf, x, r.y, right_w, &right, sub);
 }
 
-fn live_spinner() -> char {
-    let tick = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() / 160)
-        .unwrap_or(0) as usize;
-    "⠁⠃⠇⠦⠴⠸⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-        .chars()
-        .nth(tick % 16)
-        .unwrap_or('…')
+fn spinner(app: &App) -> char {
+    const TURN: [char; 8] = ['⣾', '⣽', '⣻', '⢿', '⡿', '⣟', '⣯', '⣷'];
+    TURN[(app.fx.clock() * 10.0) as usize % TURN.len()]
 }
 
-/// The live-search tab body: box, status, windowed list, one meta line,
-/// the seek bar. Returns the seek row index for click-to-seek.
-fn live_tab_lines(
-    app: &App,
-    status: &crate::audio::AudioStatus,
-    w: usize,
-    h: usize,
-) -> (Vec<Line<'static>>, Option<usize>) {
-    use crate::app::FocusList;
-    let focused = app.focused_list == FocusList::Live;
-    let dim = DIM();
-    let accent = ACCENT();
-
-    let lib = app.library.read();
-    let source: &[crate::search::Song] = if app.live.query.trim().is_empty() {
-        &app.live.popular
-    } else {
-        &app.live.songs
-    };
-    let rows = crate::search::merged_rows(
-        &app.live.query,
-        &lib.tracks,
-        source,
-        &app.live.downloaded,
-        6,
-    );
-    let n = rows.len();
-    let sel = if n == 0 { 0 } else { app.live.sel.min(n - 1) };
-
-    let mut out: Vec<Line<'static>> = Vec::new();
-    // The box.
-    let caret = if focused { "▏" } else { "" };
-    out.push(if app.live.query.is_empty() {
-        Line::from(vec![
-            Span::styled(if focused { "▸ " } else { "  " }, Style::new().fg(accent)),
-            Span::styled(
-                if focused {
-                    "type to search · paste a link · Tab for the list"
-                } else if w >= 58 {
-                    "Tab back to search · ←→ switch tabs · or click a tab"
-                } else {
-                    "Tab back to search · paste a link"
-                },
-                Style::new().fg(dim),
-            ),
-            Span::styled(caret, Style::new().fg(accent)),
-        ])
-    } else {
-        Line::from(vec![
-            Span::styled("▸ ", Style::new().fg(accent)),
-            Span::styled(
-                clip(&app.live.query, w.saturating_sub(3)),
-                Style::new().fg(Color::White),
-            ),
-            Span::styled(caret, Style::new().fg(accent)),
-        ])
-    });
-
-    // One status row when it has something to say; blank row otherwise so
-    // the layout never jumps between states.
-    let quiet_empty = !app.live.query.trim().is_empty() && n == 0 && !app.live.pending;
-    if app.live.error.is_some() || app.live.pending || quiet_empty {
-        let line = if app.live.error.is_some() {
-            Line::from(Span::styled(
-                "couldn't reach the catalogue — your library still works",
-                Style::new().fg(dim),
-            ))
-        } else if app.live.pending {
-            let tick = live_spinner();
-            Line::from(Span::styled(format!(" {tick} searching…"), Style::new().fg(dim)))
-        } else {
-            Line::from(Span::styled(
-                " nothing matched — try fewer words",
-                Style::new().fg(dim),
-            ))
-        };
-        out.push(line);
-    } else {
-        out.push(Line::from(""));
-    }
-
-    if app.live.query.trim().is_empty() && !rows.is_empty() {
-        out.push(Line::from(Span::styled(
-            "POPULAR RIGHT NOW",
-            Style::new().fg(dim).add_modifier(Modifier::BOLD),
-        )));
-    }
-
-    // Windowed list: the selection stays visible; the title and status
-    // rows plus the seek (and the speakers note when it shows) keep
-    // their seats at the bottom.
-    let speakers_note = status.now_playing.is_some() && !status.audible;
-    let reserve = if speakers_note { 5 } else { 4 };
-    let list_room = h.saturating_sub(out.len() + reserve).max(1);
-    let start = if n <= list_room {
-        0
-    } else {
-        let half = list_room / 2;
-        sel.saturating_sub(half).min(n - list_room)
-    };
-    let mut shown = 0usize;
-    for (idx, row) in rows.iter().enumerate().skip(start).take(list_room) {
-        out.push(live_row(app, row, idx == sel, w));
-        shown += 1;
-    }
-    // The band never sits empty (dead-band fix): when the query's matches
-    // run out, the popular shelf continues the list as a dim "keep
-    // browsing" section — real players keep the column full.
-    let mut room_left = list_room.saturating_sub(shown);
-    if room_left > 1 && !app.live.popular.is_empty() {
-        use crate::search::RowRef;
-        let already: std::collections::HashSet<&str> = rows
-            .iter()
-            .filter_map(|r| match r {
-                RowRef::Remote(s) => Some(s.ytid.as_str()),
-                RowRef::Local(_) => None,
-            })
-            .collect();
-        out.push(Line::from(Span::styled(
-            "POPULAR RIGHT NOW",
-            Style::new().fg(dim).add_modifier(Modifier::BOLD),
-        )));
-        room_left -= 1;
-        for song in app
-            .live
-            .popular
-            .iter()
-            .filter(|s| {
-                !already.contains(s.ytid.as_str())
-                    && !app.live.downloaded.contains(&s.ytid)
-            })
-            .take(room_left)
-        {
-            out.push(live_row(app, &RowRef::Remote(song), false, w));
-        }
-    }
-    while out.len() < h.saturating_sub(reserve) {
-        out.push(Line::from(""));
-    }
-
-    // Now-playing line: the track, named — the tab is the player's home.
-    let meta = if let Some(t) = &status.now_playing {
-        format!("♪ {} — {} · {}", t.title, t.artist, t.album)
-    } else if app.library.read().tracks.is_empty() {
-        "no music yet — press o to add your folder · F to search".to_string()
-    } else {
-        "local tracks play instantly · catalogue rows fetch first".to_string()
-    };
-    out.push(Line::from(Span::styled(
-        clip(&meta, w),
-        Style::new().fg(Color::White),
-    )));
-
-    // Status rows: the eq/theme line (speed and sleep tails included;
-    // narrow widths drop the theme segment whole) and, when nothing is
-    // audible, its own speakers note — the one phrase that tells you
-    // which key to press.
-    let sleep = if status.sleep_at_end {
-        " · zzz at track end".to_string()
+/// `eq bass boost · theme tide · zzz 12m · 1.50x`: the theme drops out
+/// whole when the line is tight, never clipped.
+fn draw_sound_line(buf: &mut Buffer, app: &App, status: &AudioStatus, r: Rect, p: &Palette) {
+    let mut tail = String::new();
+    if status.sleep_at_end {
+        tail.push_str(" · zzz at track end");
     } else if let Some(d) = app.sleep_deadline {
-        let mins = d
-            .saturating_duration_since(std::time::Instant::now())
-            .as_secs()
-            / 60
-            + 1;
-        format!(" · zzz {mins}m")
-    } else {
-        String::new()
-    };
-    let speed = if status.speed > 0.0 && (status.speed - 1.0).abs() > 0.01 {
-        format!(" · {:.2}x", status.speed)
-    } else {
-        String::new()
-    };
-    let tail = format!("{sleep}{speed}");
-    let eq_text = format!(
-        "{} · theme {}",
-        app.settings.eq,
-        crate::ui::THEME.read().name
-    );
-    let budget = w.saturating_sub(7 + tail.chars().count() + 4);
-    let shown = if eq_text.chars().count() <= budget {
-        eq_text
-    } else if app.settings.eq.chars().count() <= budget {
-        app.settings.eq.clone()
-    } else {
-        clip_words(&app.settings.eq, budget)
-    };
-    let status_line = Line::from(vec![
-        Span::styled("eq ", Style::new().fg(dim)),
-        Span::styled(shown, Style::new().fg(Color::Gray)),
-        Span::styled(tail, Style::new().fg(accent)),
-    ]);
-    out.push(status_line);
-    if speakers_note {
-        out.push(Line::from(Span::styled(
-            clip_words("no speakers found yet — press d to pick a device", w),
-            Style::new().fg(dim),
-        )));
+        let secs = d.saturating_duration_since(std::time::Instant::now()).as_secs();
+        tail.push_str(&format!(" · zzz {}m", secs / 60 + 1));
     }
-    let seek_at = out.len();
-    out.push(seekbar_line(status, w, app.muted));
-    while out.len() < h {
-        out.push(Line::from(""));
+    if status.speed > 0.0 && (status.speed - 1.0).abs() > 0.01 {
+        tail.push_str(&format!(" · {:.2}x", status.speed));
     }
-    (out, Some(seek_at))
+    let w = r.width as usize;
+    let budget = w.saturating_sub(11 + cells(&tail));
+    let eq = &app.settings.eq;
+    let whole = format!("{eq} · theme {}", crate::ui::THEME.read().name);
+    let shown = if cells(&whole) <= budget { whole } else { clip_words(eq, budget) };
+    let faint = Style::new().fg(p.faint);
+    let x = put(buf, r.x, r.y, w, "eq ", faint);
+    let x = put(buf, x, r.y, budget, &shown, p.quiet());
+    put(buf, x, r.y, w.saturating_sub((x - r.x) as usize), &tail, Style::new().fg(p.accent));
 }
 
-fn draw_body(f: &mut ratatui::Frame, app: &mut App, area: Rect) {
-    let tab_h = if area.height < 32 { 2 } else { 4 };
-    let rows = Layout::vertical([Constraint::Length(tab_h), Constraint::Min(1)]).split(area);
-    let status = app.audio_status.borrow().clone();
+// ----------------------------------------------------------------- lyrics
 
-    let titles = ["Now Playing", "Lyrics", "Queue", "Visual"];
-    let tab_idx = match app.tab {
-        Tab::NowPlaying => 0,
-        Tab::Lyrics => 1,
-        Tab::Queue => 2,
-        Tab::Visual => 3,
-    };
-    // Menu-pill styling carries through from the splash: the active tab is
-    // an accent pill, the rest stay dim. The row starts on the same left
-    // edge as the body below it.
-    let mut spans = Vec::new();
-    for (i, title) in titles.iter().enumerate() {
-        if i > 0 {
-            spans.push(Span::raw("  "));
-        }
-        if i == tab_idx {
-            spans.push(Span::styled(
-                format!("[{title}]"),
-                Style::new()
-                    .fg(Color::Black)
-                    .bg(ACCENT())
-                    .add_modifier(Modifier::BOLD),
-            ));
-        } else {
-            // Same brackets, same width as the active chip (F3's look),
-            // but the brackets themselves drop to faint ink so the quiet
-            // tabs read as scaffolding, not shouting chips next to the
-            // filled pill.
-            let faint = Style::new().fg(crate::ui::DIM_FAINT());
-            spans.push(Span::styled("[", faint));
-            spans.push(Span::styled(*title, Style::new().fg(DIM())));
-            spans.push(Span::styled("]", faint));
+/// Read the playing track's words once: from the file, or from what the
+/// lookup brought back.
+fn refresh_lyrics(app: &mut App, track: &Track) {
+    if app.fx.lyrics.track != track.id {
+        app.fx.lyrics = Default::default();
+        app.fx.lyrics.track = track.id.clone();
+        if let Some(raw) = crate::audio::decode::lyrics_for(track) {
+            read_lyrics(&mut app.fx.lyrics, &raw);
+            app.fx.lyrics.from_file = true;
         }
     }
-    f.render_widget(
-        Paragraph::new("").style(Style::new().bg(crate::ui::BG())),
-        rows[0],
-    );
-    f.render_widget(
-        Paragraph::new(Line::from(spans)),
-        Rect::new(
-            rows[0].x + 2,
-            rows[0].y,
-            rows[0].width.saturating_sub(2),
-            rows[0].height,
-        ),
-    );
-    // The hint only rides along when the four chips are done talking.
-    let chips = 42;
-    let hint = "← → switch · Enter open · Tab back";
-    let hw = hint.chars().count() as u16;
-    if rows[0].width as usize >= chips + hw as usize + 4 {
-        f.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                hint,
-                Style::new().fg(crate::ui::DIM_FAINT()),
-            ))),
-            Rect::new(
-                rows[0].x + rows[0].width.saturating_sub(hw + 2),
-                rows[0].y,
-                hw + 1,
-                1,
-            ),
-        );
-    }
-    // Remember tab/list positions so mouse clicks and wheel scrolling act
-    // on the same regions the user sees.
-    app.tab_rects = (0..titles.len())
-        .map(|i| {
-            let width = rows[0].width / (titles.len() as u16);
-            Rect::new(rows[0].x + i as u16 * width, rows[0].y, width, rows[0].height)
-        })
-        .collect();
-    // The body column is inset from the panel edges; every tab shares it,
-    // so titles, lists, rules and the seek bar start and end together.
-    // The right inset is one column (pass-58 recheck): the seek row's
-    // meter-and-transport tail rides flush with the panel's edge, the
-    // same two-col screen margin the full-screen visualizer keeps.
-    let body_area = Rect::new(
-        rows[1].x + 2,
-        rows[1].y,
-        rows[1].width.saturating_sub(3),
-        rows[1].height,
-    );
-    app.list_rect = Some(body_area);
-    app.box_rect = if app.tab == Tab::NowPlaying {
-        Some(Rect::new(body_area.x, body_area.y, body_area.width, 1))
-    } else {
-        None
-    };
-    let mut seek_idx: Option<usize> = None;
-
-    // The visual tab: the full-screen show's big filled spectrum folded
-    // into the body column, track hunk above it.
-    if app.tab == Tab::Visual {
-        let w = body_area.width as usize;
-        let mut head: Vec<Line<'static>> = Vec::new();
-        match &status.now_playing {
-            Some(t) => {
-                head.push(Line::from(Span::styled(
-                    clip(&t.title, w),
-                    Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-                )));
-                head.push(Line::from(Span::styled(
-                    clip(
-                        &format!("{} · {}    {}", t.artist, t.album, app.visualizer.label()),
-                        w,
-                    ),
-                    Style::new().fg(DIM()),
-                )));
-            }
-            None => head.push(Line::from(Span::styled(
-                "nothing playing — the spectrum wakes with the first track",
-                Style::new().fg(DIM()),
-            ))),
-        }
-        head.push(Line::from(""));
-        let head_h = head.len() as u16;
-        f.render_widget(
-            Paragraph::new(head).style(Style::new().bg(BG())),
-            Rect::new(body_area.x, body_area.y, body_area.width, head_h.min(body_area.height)),
-        );
-        let viz_area = Rect::new(
-            body_area.x,
-            body_area.y + head_h,
-            body_area.width,
-            body_area.height.saturating_sub(head_h + 1),
-        );
-        if viz_area.height < 4 {
-            // Too short for a shape: fall back to the strip's one row.
-            draw_spectrum(
-                f,
-                app,
-                Rect::new(viz_area.x, viz_area.y, viz_area.width, 1),
-            );
-        } else {
-            match (app.visualizer, app.settings.viz_style.as_str()) {
-                (crate::ui::VisualizerKind::Spectrum, "wave") => {
-                    draw_trace_pane(f, app, viz_area, false)
-                }
-                (crate::ui::VisualizerKind::Spectrum, _) => {
-                    crate::ui::viznow::draw_big_spectrum(f, app, viz_area)
-                }
-                (crate::ui::VisualizerKind::Waveform, _) => {
-                    draw_trace_pane(f, app, viz_area, false)
-                }
-                (crate::ui::VisualizerKind::Oscilloscope, _) => {
-                    draw_trace_pane(f, app, viz_area, true)
-                }
-            }
-        }
+    let ly = &mut app.fx.lyrics;
+    if ly.from_file || !ly.timed.is_empty() || !ly.plain.is_empty() {
         return;
     }
-
-    let body = match app.tab {
-        Tab::NowPlaying => {
-            // The first tab IS the player's search: a live box on top,
-            // local matches first, catalogue rows greyed under them, the
-            // seek bar anchored at the bottom (pass-58 rules keep).
-            let w = body_area.width as usize;
-            let lane_top = player_toast_lane_rows(f.area().height, 3);
-            let available_at = lane_top.start.saturating_sub(body_area.y).max(3) as usize;
-            let h = available_at.min(body_area.height as usize);
-            let (out, seek_at) = live_tab_lines(app, &status, w, h);
-            seek_idx = seek_at;
-            out
+    if let Some(hit) = app.lyrics_shared.read().get(&track.id) {
+        // The answer is in, good or not: a later refetch may ask again.
+        app.lyrics_pending.remove(&track.id);
+        if let Some(raw) = hit.synced.as_deref().or(hit.plain.as_deref()) {
+            read_lyrics(ly, raw);
         }
-        Tab::Lyrics => {
-            // Clamp the lyric window so its last row stops above the
-            // fixed toast lane: lyrics never run into the toast's home.
-            let lane_top = player_toast_lane_rows(f.area().height, 3).start;
-            let floor = lane_top.saturating_sub(body_area.y).saturating_sub(1) as usize;
-            let budget = body_area.height.saturating_sub(1).min(floor.max(1) as u16) as usize;
-            if let Some(t) = &status.now_playing {
-                let elapsed = status.elapsed_secs;
-                // A finished fetch no longer counts as pending, so a
-                // later refetch key can start a fresh lookup.
-                if app.lyrics_shared.read().contains_key(&t.id) {
-                    app.lyrics_pending.remove(&t.id);
-                }
-                match crate::audio::decode::lyrics_for(t) {
-                    Some(raw) => synced_lyrics(
-                        &raw,
-                        elapsed + app.lyrics_offset as f64,
-                        budget,
-                        body_area.width as usize,
-                    ),
-                    None => {
-                        let cached = app.lyrics_shared.read().get(&t.id).cloned();
-                        match cached {
-                            Some(hit) if hit.synced.is_some() || hit.plain.is_some() => {
-                                let raw =
-                                    hit.synced.as_deref().or(hit.plain.as_deref()).unwrap_or("");
-                                synced_lyrics(
-                                    raw,
-                                    elapsed + app.lyrics_offset as f64,
-                                    budget,
-                                    body_area.width as usize,
-                                )
-                            }
-                            Some(_) => vec![
-                                Line::from(""),
-                                Line::from(Span::styled(
-                                    "no lyrics turned up for this one",
-                                    Style::new().fg(ACCENT()),
-                                )),
-                                Line::from(Span::styled(
-                                    "checked the file and online — some songs just play without words",
-                                    Style::new().fg(DIM()),
-                                )),
-                                Line::from(Span::styled(
-                                    "Press l to try again · the next track may bring them",
-                                    Style::new().fg(DIM()),
-                                )),
-                            ],
-                            None => {
-                                if !app.lyrics_pending.contains(&t.id) {
-                                    spawn_lyrics_fetch(app, &t.title, &t.artist, &t.id);
-                                }
-                                vec![
-                                    Line::from(""),
-                                    Line::from(Span::styled(
-                                        format!("looking up lyrics for “{}”…", t.title),
-                                        Style::new().fg(ACCENT()),
-                                    )),
-                                    Line::from(Span::styled(
-                                        "they'll appear here the moment they arrive",
-                                        Style::new().fg(DIM()),
-                                    )),
-                                ]
-                            }
-                        }
-                    }
-                }
-            } else {
-                vec![
-                    Line::from(""),
-                    Line::from(Span::styled(
-                        "lyrics go here while you listen",
-                        Style::new().fg(ACCENT()),
-                    )),
-                    Line::from(Span::styled(
-                        "pick a track and the current line glows blue",
-                        Style::new().fg(DIM()),
-                    )),
-                ]
-            }
-        }
-        Tab::Queue => {
-            if status.queue.is_empty() {
-                vec![
-                    Line::from(""),
-                    Line::from(Span::styled(
-                        "your queue is empty",
-                        Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-                    )),
-                    Line::from(Span::styled(
-                        "press a on any track to line it up next",
-                        Style::new().fg(DIM()),
-                    )),
-                    Line::from(Span::styled(
-                        "s smart shuffle · e repeat",
-                        Style::new().fg(DIM()),
-                    )),
-                ]
-            } else {
-                let sel = app.queue_sel.min(status.queue.len().saturating_sub(1));
-                // Up-next preview sits above the list glows the next row.
-                let mut rows: Vec<Line> = Vec::new();
-                if let Some(next) = status.queue.first() {
-                    let artist_part = format!(" — {}", next.artist);
-                    // Clip the title with an ellipsis inside the remaining
-                    // budget so the line never hard-truncates mid-word.
-                    let t_budget =
-                        (body_area.width as usize).saturating_sub(11 + artist_part.chars().count());
-                    rows.push(Line::from(vec![
-                        Span::styled(
-                            "up next  ",
-                            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-                        ),
-                        Span::styled(clip(&next.title, t_budget), Style::new().fg(Color::Gray)),
-                        Span::styled(artist_part, Style::new().fg(DIM())),
-                    ]));
-                    rows.push(Line::from(""));
-                }
-                // Queue rows hold an extra inset on the right: the
-                // selection band and artist column end before the panel
-                // border instead of running into it.
-                let row_w = body_area.width.saturating_sub(2) as usize;
-                let title_w = 36.min(row_w.saturating_sub(26).max(12));
-                let artist_w = 18.min(row_w.saturating_sub(title_w + 8).max(8));
-                rows.extend(status.queue.iter().enumerate().map(|(i, t)| {
-                    let selected = i == sel;
-                    let next_up = i == 0;
-                    // Clip one short of the column so a max-length title
-                    // still leaves a gap before the artist column.
-                    let queue_title: String =
-                        format!("{:<title_w$}", clip(&t.title, title_w.saturating_sub(1)));
-                    let queue_artist: String = format!("{:<artist_w$}", clip(&t.artist, artist_w));
-                    let style = if selected {
-                        Style::new()
-                            .fg(Color::Black)
-                            .bg(ACCENT())
-                            .add_modifier(Modifier::BOLD)
-                    } else if next_up {
-                        Style::new().fg(ACCENT())
-                    } else {
-                        Style::new().fg(Color::Gray)
-                    };
-                    let marker = if selected {
-                        "▶ "
-                    } else if next_up {
-                        "♪ "
-                    } else {
-                        "  "
-                    };
-                    // Fill the row so the selection band runs to the same
-                    // right edge on every row, artist included.
-                    let used = 2 + 3 + title_w + artist_w;
-                    let pad = row_w.saturating_sub(used);
-                    let sub_style = if selected {
-                        style
-                    } else {
-                        Style::new().fg(DIM())
-                    };
-                    Line::from(vec![
-                        Span::styled(
-                            marker,
-                            Style::new().fg(if selected { Color::Black } else { DIM() }),
-                        ),
-                        Span::styled(format!("{:<3}", i + 1), style),
-                        Span::styled(queue_title, style),
-                        Span::styled(format!("{queue_artist}{}", " ".repeat(pad)), sub_style),
-                    ])
-                }));
-                rows
-            }
-        }
-        Tab::Visual => Vec::new(),
-    };
-    let block = Block::new()
-        .borders(Borders::NONE)
-        .style(Style::new().bg(BG()));
-    // Lyrics and Queue keep the transport on their floor row — playing or
-    // not — so those tabs never end in a dead band: the body gives up one
-    // row for it and the seek line spans the same width as every other
-    // tab's.
-    let (body_rect, floor) = if matches!(app.tab, Tab::Lyrics | Tab::Queue) {
-        let floor = Rect::new(
-            body_area.x,
-            body_area.bottom().saturating_sub(1),
-            body_area.width,
-            1,
-        );
-        let body_rect = Rect::new(
-            body_area.x,
-            body_area.y,
-            body_area.width,
-            body_area.height.saturating_sub(1).max(1),
-        );
-        (body_rect, Some(floor))
-    } else {
-        (body_area, None)
-    };
-    f.render_widget(Paragraph::new(body).block(block), body_rect);
-    if let Some(floor) = floor {
-        paint_seekbar(f, &status, floor, app.muted);
-    }
-    // Remember where the seek line landed so mouse clicks can seek.
-    if app.tab == Tab::NowPlaying && status.now_playing.is_some() {
-        app.wave_rect =
-            seek_idx.map(|i| Rect::new(body_area.x, body_area.y + i as u16, body_area.width, 1));
     }
 }
 
-/// Render lyrics with time tags: the current line is highlighted; before the
-/// first tag everything is shown plain. Plain text falls back to as-is.
-fn synced_lyrics(raw: &str, elapsed: f64, budget: usize, width: usize) -> Vec<Line<'static>> {
-    // Text starts after the 2-cell marker; clip with an ellipsis instead of
-    // hard-truncating at the panel edge.
-    let text_w = width.saturating_sub(2);
-    let timed = parse_lrc(raw);
-    if timed.is_empty() {
-        return raw
+fn read_lyrics(into: &mut crate::ui::fx::Lyrics, raw: &str) {
+    into.timed = parse_lrc(raw);
+    if into.timed.is_empty() {
+        into.plain = raw
             .lines()
-            .map(|l| Line::from(Span::styled(clip(l, text_w), Style::new().fg(Color::Gray))))
+            .map(|l| l.trim().to_string())
+            .skip_while(|l| l.is_empty())
             .collect();
     }
-    // Index of the active line: last tag <= elapsed.
-    let mut active = None;
-    for (i, (t, _)) in timed.iter().enumerate() {
-        if *t <= elapsed + 0.25 {
-            active = Some(i);
-        }
-    }
-    let mut out = Vec::with_capacity(11);
-    out.push(Line::from(Span::styled(
-        "♪ synced lyrics",
-        Style::new().fg(DIM()),
-    )));
-    // Center a short window on the active line so the highlight stays visible.
-    let total = timed.len();
-    let window = budget.saturating_sub(3).clamp(2, 7).min(total);
-    let start = active
-        .map(|i| i.saturating_sub(window / 2))
-        .unwrap_or(0)
-        .min(total.saturating_sub(window));
-    let end = (start + window).min(total);
-    if start > 0 {
-        out.push(Line::from(Span::styled(
-            "  ↑ earlier lines",
-            Style::new().fg(DIM()),
-        )));
-    }
-    for (i, (_, text)) in timed.iter().enumerate().take(end).skip(start) {
-        let is_active = active == Some(i);
-        let style = if is_active {
-            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD)
-        } else {
-            Style::new().fg(Color::Rgb(120, 128, 150))
-        };
-        let marker = if is_active { "▶ " } else { "  " };
-        out.push(Line::from(vec![
-            Span::styled(marker.to_string(), Style::new().fg(ACCENT())),
-            Span::styled(clip(text, text_w), style),
-        ]));
-    }
-    if end < total {
-        out.push(Line::from(Span::styled(
-            "  ↓ more coming up",
-            Style::new().fg(DIM()),
-        )));
-    }
-    out
 }
 
-/// Extract `(seconds, text)` pairs from `[mm:ss(.xx)]` tags, in order.
-fn parse_lrc(raw: &str) -> Vec<(f64, String)> {
-    let mut out = Vec::new();
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        let Some(rest) = trimmed.strip_prefix('[') else {
-            continue;
-        };
-        let Some(close) = rest.find(']') else {
-            continue;
-        };
-        let stamp = &rest[..close];
-        let text = rest[close + 1..].trim().to_string();
-        let Some((m, s)) = stamp.split_once(':') else {
-            continue;
-        };
-        let (Ok(m), Ok(s)) = (m.trim().parse::<f64>(), s.trim().parse::<f64>()) else {
-            continue;
-        };
-        out.push((m * 60.0 + s, text));
-    }
-    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    out
-}
-/// The one seek bar: wave, volume meter, percent, transport. Shared by the
-/// player body, the visualizer screen and the splash so no second gauge
-/// is ever hand-rolled out of box-drawing glyphs.
-pub(crate) fn seekbar_line(
-    status: &crate::audio::AudioStatus,
-    width: usize,
-    muted: bool,
-) -> Line<'static> {
-    let pct = if status.total_secs > 0.0 {
-        (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    // The transport glyphs outrank strip air (pass 50, fix 1): they
-    // ride along from 44 columns wide, and only truly cramped bars
-    // drop them — the volume meter comes with them.
-    let compact = width < 40;
-    // The flex spacer below lands the right group on the edge
-    // regardless (pass 39). The wave eats what the right group leaves
-    // after itself — no dead gap between the times and the meter
-    // (pass 53, fix 2).
-    let wave_width = width.saturating_sub(if compact { 12 } else { 25 });
-    // motif::wave nets 22 for its own time labels and guard — feed it
-    // the budget plus that cut so the rendered brick run really spans
-    // wave_width cells (pass 53, fix 2: no dead air before the meter).
-    let wave = motif::wave(
-        pct,
-        status.playing,
-        wave_width + 6,
-        status.total_secs,
-        status.elapsed_secs,
-    );
-    // The wave carries its own lead space; the row opens at its pane's
-    // first column, so trim it and bank the freed column into the mid
-    // air so the row still fills the pane's last cell (pass 50, fix 2).
-    let wave = wave.trim_start().to_string();
-    let segs_total = if width >= 50 { 8 } else { 4 };
-    let segs = ((status.volume * segs_total as f32).ceil() as usize).min(segs_total);
-    let mut meter = String::from("[");
-    for i in 0..segs_total {
-        meter.push(if i < segs { '▪' } else { '⋅' });
-    }
-    meter.push(']');
-    let vol_label = if muted {
-        " MUTE".to_string()
-    } else {
-        // Tight everywhere (pass 53): the freed cell banks into the
-        // row's tail so the transport kisses the panel edge.
-        format!("{:>3}%", (status.volume * 100.0) as u32)
-    };
-    let play_pause = if status.playing { "▶" } else { "⏸" };
-    let transport = if compact {
-        String::new()
-    } else {
-        format!("   ⏮  {play_pause}  ⏭ ")
-    };
-    // Wide transport glyphs cost two cells in real terminals (pass 58,
-    // item 1): account the row in CELLS so the ink truly reaches the
-    // pane's right edge and the screen margin matches the w screen —
-    // narrow backends clip only the trailing pad.
-    let cell_w = |s: &str| {
-        s.chars()
-            .map(|c| if matches!(c, '⏮' | '⏭' | '⏸') { 2 } else { 1 })
-            .sum::<usize>()
-    };
-    let wave_len = cell_w(&wave);
-    let meter_len = cell_w(&meter) + cell_w(&vol_label);
-    let used = wave_len + meter_len + cell_w(&transport);
-    // Flex the dead middle (pass 39, fix 2): whatever the wave
-    // under-consumed becomes air between the wave and the volume
-    // cluster, so the right group lands exactly on the panel's right
-    // edge — the shared bar fills its row everywhere it paints.
-    let mid_air = width.saturating_sub(used);
-    Line::from(vec![
-        Span::styled(wave, Style::new().fg(ACCENT())),
-        Span::styled(" ".repeat(mid_air), Style::new().fg(DIM())),
-        Span::styled(format!("{meter}{vol_label}"), Style::new().fg(DIM())),
-        Span::styled(
-            transport.to_string(),
-            Style::new().fg(if status.playing { ACCENT() } else { DIM() }),
-        ),
-    ])
-}
-
-/// Paint the shared seek bar into one row of a frame. The screen itself
-/// owns placement; this only draws the bar.
-pub(crate) fn paint_seekbar(
+fn draw_lyrics(
     f: &mut ratatui::Frame,
-    status: &crate::audio::AudioStatus,
+    app: &mut App,
+    status: &AudioStatus,
     area: Rect,
-    muted: bool,
+    p: &Palette,
 ) {
-    if area.width < 10 || area.height == 0 {
-        return;
-    }
-    f.render_widget(
-        ratatui::widgets::Paragraph::new(seekbar_line(status, area.width as usize, muted))
-            .style(Style::new().bg(BG())),
-        area,
-    );
-}
-
-/// Waveform and oscilloscope as a real trace across the pane: one lit
-/// cell per column at the signal's height, colours riding the accent
-/// gradient. The strip keeps its single row; the pane gets the room to
-/// show the shape.
-fn draw_trace_pane(f: &mut ratatui::Frame, app: &App, area: Rect, oscilloscope: bool) {
-    let status = app.audio_status.borrow().clone();
-    let live = status.now_playing.is_some() && status.playing;
     let w = area.width as usize;
-    let h = area.height as usize;
-    if w == 0 || h == 0 {
-        return;
-    }
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f32())
-        .unwrap_or(0.0);
-    // Wrap the clock: epoch seconds are too big for f32, and adding a
-    // column offset to 2.8e9 rounds it away — the wave would come out
-    // dead flat.
-    let phase = if app.settings.reduced_motion {
-        0.0
-    } else {
-        (t * 1.6).rem_euclid(std::f32::consts::TAU)
-    };
-    let avg = status.spectrum.iter().sum::<f32>() / status.spectrum.len().max(1) as f32;
-    // Silence (or a paused track) still breathes: a flat line would look
-    // like the pane is broken.
-    let alive = live && avg > 0.01;
-    let amp = if alive {
-        (0.25 + avg * 1.7).clamp(0.25, 0.95)
-    } else {
-        0.55
-    };
-    let mut grid = vec![vec![' '; w]; h];
-    for x in 0..w {
-        let ft = x as f32 / w as f32;
-        let y = if oscilloscope {
-            let base = (ft * std::f32::consts::TAU * 2.0 + phase).sin();
-            let ripple = (ft * std::f32::consts::TAU * 13.0 + phase * 3.0).sin() * 0.18;
-            (base + ripple) * amp
-        } else {
-            let band = (x * status.spectrum.len() / w.max(1)).min(status.spectrum.len() - 1);
-            let a = if alive { status.spectrum[band] } else { 0.4 };
-            (ft * std::f32::consts::TAU * 2.0 + phase * 2.0).sin() * (0.25 + a * 1.6)
-        };
-        let cy = (h as f32 - 1.0) / 2.0;
-        let row = (cy - y * cy).round().clamp(0.0, (h - 1) as f32) as usize;
-        grid[row][x] = if oscilloscope { '─' } else { '█' };
-        if oscilloscope {
-            if row > 0 && grid[row - 1][x] == ' ' {
-                grid[row - 1][x] = '·';
-            }
-            if row + 1 < h && grid[row + 1][x] == ' ' {
-                grid[row + 1][x] = '·';
-            }
-        }
-    }
-    let bright = crate::ui::ACCENT_BRIGHT();
-    let deep = crate::ui::ACCENT_DEEP();
-    let lines: Vec<Line<'static>> = grid
-        .into_iter()
-        .map(|row| {
-            let spans: Vec<Span<'static>> = row
-                .into_iter()
-                .enumerate()
-                .map(|(x, ch)| {
-                    let frac = x as f32 / (w.max(1) - 1).max(1) as f32;
-                    let color = gradient_between(bright, deep, frac);
-                    Span::styled(ch.to_string(), Style::new().fg(color))
-                })
-                .collect();
-            Line::from(spans)
-        })
-        .collect();
-    f.render_widget(
-        Paragraph::new(lines).style(Style::new().bg(BG())),
-        area,
-    );
-}
-
-fn draw_spectrum(f: &mut ratatui::Frame, app: &App, area: Rect) {
-    if !app.show_visualizer {
-        return;
-    }
-    let status = app.audio_status.borrow().clone();
-    let kind = app.visualizer;
-    let live = status.now_playing.is_some() && status.playing;
-    let cells = area.width as usize;
-    let mut spans: Vec<Span<'static>> = Vec::with_capacity(cells);
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f32())
-        .unwrap_or(0.0);
-    let breath = if app.settings.reduced_motion {
-        0.5
-    } else {
-        ((t * std::f32::consts::TAU / 6.0).sin() + 1.0) * 0.5
-    };
-    match kind {
-        crate::ui::VisualizerKind::Spectrum => {
-            let blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-            // One glyph per cell across the whole strip: no stranded right
-            // third, and quiet bands sit on a dim block baseline instead of
-            // thin underscores ragged against the filled blocks.
-            for i in 0..cells {
-                let band = i * status.spectrum.len() / cells.max(1);
-                let b = status.spectrum[band.min(status.spectrum.len().saturating_sub(1))];
-                let level = if live {
-                    (b * 7.0).round() as usize
-                } else {
-                    let hill = ((i as f32 * 0.7).sin() + ((i as f32 * 0.31) + t).cos()) * 0.5;
-                    ((hill * 0.5 + 0.5) * (1.0 + breath)).round() as usize
-                };
-                let frac = if cells <= 1 {
-                    0.0
-                } else {
-                    i as f32 / (cells - 1) as f32
-                };
-                // The gradient rides the live accent: bright at the top
-                // of each bar, deep at the base, so album palettes tint
-                // the spectrum instead of a fixed cool wash.
-                let bright = crate::ui::ACCENT_BRIGHT();
-                let deep = crate::ui::ACCENT_DEEP();
-                if level == 0 {
-                    spans.push(Span::styled("▂", Style::new().fg(DIM())));
-                    continue;
+    let note = |f: &mut ratatui::Frame, head: String, rest: &[&str]| {
+        let mut y = area.y + 1.min(area.height - 1);
+        let accent = Style::new().fg(p.accent);
+        for (i, l) in std::iter::once(head.as_str()).chain(rest.iter().copied()).enumerate() {
+            for row in wrap(l, w) {
+                if y < area.bottom() {
+                    let style = if i == 0 { accent } else { p.quiet() };
+                    put(f.buffer_mut(), area.x, y, w, &row, style);
+                    y += 1;
                 }
-                let bar = blocks[level.min(7)];
-                let height_frac = level as f32 / 7.0;
-                let horizontal = gradient_between(bright, deep, frac);
-                let color = gradient_between(horizontal, bright, height_frac * 0.5);
-                spans.push(Span::styled(bar.to_string(), Style::new().fg(color)));
             }
         }
-        crate::ui::VisualizerKind::Waveform => {
-            let dots = ['⠄', '⠆', '⠶', '⠾', '⠿', '⡿', '⣿'];
-            // One mark per cell (I3): the strip reads as a wave, not a
-            // dotted row of colons — every column carries a bristle.
-            let band_cols = cells.min(status.spectrum.len() * 2).max(1);
-            for i in 0..band_cols {
-                let b = status.spectrum[i / 2];
-                let (amp, glyph_i) = if live {
-                    (b, i as f32 * 2.0 / band_cols as f32)
-                } else {
-                    let sway = ((i as f32 * 0.35) + t * 2.0).sin();
-                    (((sway * 0.5 + 0.5) * (0.4 + breath * 0.6)), i as f32)
-                };
-                let level = if live {
-                    (amp * 6.0).round() as usize
-                } else {
-                    (amp * 2.5).round() as usize
-                };
-                let frac = glyph_i / band_cols.max(1) as f32;
-                let color =
-                    gradient_between(crate::ui::ACCENT_BRIGHT(), crate::ui::ACCENT_DEEP(), frac);
-                spans.push(Span::styled(
-                    dots[level.min(6)].to_string(),
-                    Style::new().fg(color),
-                ));
-            }
-        }
-        crate::ui::VisualizerKind::Oscilloscope => {
-            let w = cells;
-            for x in 0..w {
-                let ft = x as f32 / w.max(1) as f32;
-                let phase = ft * std::f32::consts::TAU;
-                let (amp, freq) = if live {
-                    (
-                        status.spectrum.iter().sum::<f32>() / status.spectrum.len() as f32,
-                        3.0,
-                    )
-                } else {
-                    (0.18 + breath * 0.22, 1.0)
-                };
-                let v = (amp * (phase * freq + t).sin() * 4.0).round() as i32;
-                let ch = match v {
-                    3.. => '▄',
-                    2 => '▂',
-                    1 => '▁',
-                    -1 => '▔',
-                    -2 => '▒',
-                    -3.. => '▀',
-                    _ => '─',
-                };
-                let color =
-                    gradient_between(crate::ui::ACCENT_BRIGHT(), crate::ui::ACCENT_DEEP(), ft);
-                spans.push(Span::styled(ch.to_string(), Style::new().fg(color)));
-            }
-        }
-    }
-    let block = Block::new()
-        .borders(Borders::TOP)
-        .border_style(Style::new().fg(DIM()))
-        .title(Span::styled(
-            format!(" {} ", kind.label()),
-            Style::new().fg(DIM()),
-        ));
-    f.render_widget(Paragraph::new(Line::from(spans)).block(block), area);
-}
-
-fn gradient_between(a: Color, b: Color, f: f32) -> Color {
-    let f = f.clamp(0.0, 1.0);
-    if let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (a, b) {
-        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * f).round() as u8;
-        Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
-    } else {
-        a
-    }
-}
-
-fn draw_hints(f: &mut ratatui::Frame, app: &App, area: Rect) {
-    let hint = crate::ui::footer_hint(app);
-    // Switch to the compact set before resorting to an ellipsis: a hint row
-    // that ends mid-word teaches nothing.
-    let hint = if hint.chars().count() > area.width as usize {
-        crate::ui::compact_footer_hint(app).unwrap_or(hint)
-    } else {
-        hint
     };
-    let hint = clip(hint, area.width as usize);
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(hint, Style::new().fg(DIM()))))
-            .style(Style::new().bg(BG())),
-        area,
-    );
+    let Some(track) = status.now_playing.as_ref() else {
+        return note(
+            f,
+            "lyrics go here while you listen".into(),
+            &["pick a track and the line being sung lights up"],
+        );
+    };
+    refresh_lyrics(app, track);
+    if app.fx.lyrics.timed.is_empty() && app.fx.lyrics.plain.is_empty() {
+        if app.lyrics_shared.read().contains_key(&track.id) {
+            return note(
+                f,
+                "no lyrics turned up for this one".into(),
+                &[
+                    "checked the file and online — some songs just play without words",
+                    "Press l to try again · the next track may bring them",
+                ],
+            );
+        }
+        if !app.lyrics_pending.contains(&track.id) {
+            spawn_lyrics_fetch(app, &track.title, &track.artist, &track.id);
+        }
+        return note(
+            f,
+            format!("looking up lyrics for “{}”…", track.title),
+            &["they'll appear here the moment they arrive"],
+        );
+    }
+
+    let offset = app.lyrics_offset as f64;
+    let now = status.elapsed_secs + offset;
+    let App { fx, .. } = app;
+    let ly = &fx.lyrics;
+    let synced = !ly.timed.is_empty();
+    let head = match (synced, app.lyrics_offset) {
+        (true, 0) => "♪ synced lyrics · click a line to go there".to_string(),
+        (true, n) => format!("♪ synced lyrics · {}{}s", if n > 0 { "+" } else { "" }, n),
+        (false, _) => "♪ lyrics".into(),
+    };
+    let buf = f.buffer_mut();
+    put(buf, area.x, area.y, w, &fit(&head, w), Style::new().fg(p.faint));
+    let list = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
+    let room = list.height as usize;
+    if room == 0 {
+        return;
+    }
+
+    // Lay every line out at this width, long ones over several rows, and
+    // find the row the singing is at.
+    let text_w = w.saturating_sub(3).max(4);
+    let active = ly.timed.iter().rposition(|(t, _)| *t <= now + 0.25);
+    let mut rows: Vec<(usize, bool, String)> = Vec::new();
+    let mut at = 0;
+    let lines: Vec<&str> = if synced {
+        ly.timed.iter().map(|(_, l)| l.as_str()).collect()
+    } else {
+        ly.plain.iter().map(|l| l.as_str()).collect()
+    };
+    for (i, l) in lines.iter().enumerate() {
+        if active == Some(i) {
+            at = rows.len();
+        }
+        let l = if l.is_empty() && synced { "♪" } else { l };
+        for (k, row) in wrap(l, text_w).into_iter().enumerate() {
+            rows.push((i, k == 0, row));
+        }
+    }
+    let most = rows.len().saturating_sub(room);
+    let top = if synced {
+        at.saturating_sub(room * 2 / 5).min(most)
+    } else {
+        // No times to go by: drift through the words with the song.
+        let t = (status.elapsed_secs / status.total_secs.max(1.0)).clamp(0.0, 1.0);
+        (most as f64 * t).round() as usize
+    };
+    for (n, (i, first, text)) in rows.iter().enumerate().skip(top).take(room) {
+        let y = list.y + (n - top) as u16;
+        let on = synced && active == Some(*i);
+        let style = if on {
+            p.strong()
+        } else if synced {
+            // The further from the voice, the deeper into the page.
+            let far = (n as f32 - at as f32).abs() / room.max(6) as f32;
+            Style::new().fg(mix(p.soft, p.bg, (0.18 + far).min(0.68)))
+        } else {
+            Style::new().fg(p.soft)
+        };
+        if on && *first {
+            put(buf, list.x, y, 2, "▶ ", Style::new().fg(p.accent));
+        }
+        put(buf, list.x + 2, y, text_w, text, style);
+        if synced {
+            let to = (ly.timed[*i].0 - offset).max(0.0);
+            fx.hits.push((Rect::new(list.x, y, list.width, 1), Hit::Lyric(to)));
+        }
+    }
 }
 
-/// Kick a background lyrics search; the shared cache is updated from the
-/// worker thread, and the next frame picks it up. Never blocks the UI.
+/// `(seconds, text)` pairs from LRC text, in order. A line may carry
+/// several stamps (a chorus), and `[offset:±ms]` shifts the lot.
+fn parse_lrc(raw: &str) -> Vec<(f64, String)> {
+    let stamp = |s: &str| -> Option<f64> {
+        let (m, s) = s.split_once(':')?;
+        let (m, s): (f64, f64) = (m.trim().parse().ok()?, s.trim().parse().ok()?);
+        (m >= 0.0 && s >= 0.0).then_some(m * 60.0 + s)
+    };
+    let mut out = Vec::new();
+    let mut shift = 0.0;
+    for line in raw.lines() {
+        let mut rest = line.trim_start_matches('\u{feff}').trim();
+        let mut times = Vec::new();
+        while let Some((tag, after)) = rest.strip_prefix('[').and_then(|r| r.split_once(']')) {
+            if let Some(ms) = tag.strip_prefix("offset:") {
+                shift = ms.trim().parse::<f64>().unwrap_or(0.0) / 1000.0;
+            }
+            let Some(t) = stamp(tag) else {
+                break;
+            };
+            times.push(t);
+            rest = after.trim_start();
+        }
+        // Word-by-word stamps would only be noise here.
+        let mut text = String::new();
+        let mut tail = rest;
+        while let Some((before, after)) = tail.split_once('<') {
+            text.push_str(before);
+            match after.split_once('>') {
+                Some((tag, after)) if stamp(tag).is_some() => tail = after,
+                _ => {
+                    text.push('<');
+                    tail = after;
+                }
+            }
+        }
+        text.push_str(tail);
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        out.extend(times.into_iter().map(|t| (t, text.clone())));
+    }
+    for (t, _) in &mut out {
+        *t = (*t - shift).max(0.0);
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// Kick off a background lyrics search; the shared cache is updated from
+/// the worker thread and the next frame picks it up. Never blocks the UI.
 pub fn spawn_lyrics_fetch(app: &mut App, title: &str, artist: &str, id: &str) {
     app.lyrics_pending.insert(id.to_string());
     let shared = app.lyrics_shared.clone();
     let (title, artist, id) = (title.to_string(), artist.to_string(), id.to_string());
     std::thread::spawn(move || {
-        let hit = crate::lyrics_net::fetch_from_network(&title, &artist)
-            .map(|(synced, plain)| crate::lyrics_net::LyricsHit { synced, plain });
-        let mut cache = shared.write();
-        match hit {
-            Some(h) => {
-                cache.insert(id.clone(), h);
-            }
-            None => {
-                // Remember a miss so we don't hammer the service on redraws.
-                cache
-                    .entry(id.clone())
-                    .or_insert_with(|| crate::lyrics_net::LyricsHit {
-                        plain: None,
-                        synced: None,
-                    });
+        let (synced, plain) =
+            crate::lyrics_net::fetch_from_network(&title, &artist).unwrap_or((None, None));
+        // A miss is remembered too, so redraws do not hammer the service.
+        shared
+            .write()
+            .insert(id, crate::lyrics_net::LyricsHit { synced, plain });
+        // Written from a copy: the screen reads this cache every frame and
+        // must never wait on the disk.
+        let copy = shared.read().clone();
+        crate::lyrics_net::save_cache(&copy);
+    });
+}
+
+// ------------------------------------------------------------------ queue
+
+fn draw_queue(
+    f: &mut ratatui::Frame,
+    app: &mut App,
+    status: &AudioStatus,
+    area: Rect,
+    p: &Palette,
+) {
+    let buf = f.buffer_mut();
+    let w = area.width as usize;
+    let queue = &status.queue;
+    if queue.is_empty() {
+        let lines = [
+            ("your queue is empty", p.strong()),
+            ("press a on any track to line it up next", p.quiet()),
+            ("s smart shuffle · e repeat", p.quiet()),
+        ];
+        for (i, (l, style)) in lines.into_iter().enumerate() {
+            let y = area.y + 1 + i as u16;
+            if y < area.bottom() {
+                put(buf, area.x, y, w, &fit(l, w), style);
             }
         }
-        crate::lyrics_net::save_cache(&cache);
-    });
+        return;
+    }
+    let secs: f64 = queue.iter().map(|t| t.duration_secs).sum();
+    let tracks = if queue.len() == 1 { "track" } else { "tracks" };
+    let mut head = format!(" · {} {tracks}", queue.len());
+    if secs > 0.5 {
+        head.push_str(&format!(" · {}", format_mmss(secs)));
+    }
+    let x = put(buf, area.x, area.y, w, "up next", p.strong());
+    put(buf, x, area.y, w - 7.min(w), &fit(&head, w.saturating_sub(7)), p.quiet());
+
+    let list = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
+    let (len, room) = (queue.len(), list.height as usize);
+    app.queue_sel = app.queue_sel.min(len - 1);
+    let top = scroll_to(app.fx.queue_top, app.queue_sel, room, len);
+    app.fx.queue_top = top;
+    let row_w = list.width - u16::from(len > room);
+    let focused = app.focused_list != FocusList::Tabs;
+    let num_w = len.to_string().len().max(2);
+    let text_w = (row_w as usize).saturating_sub(2 + num_w + 2 + 9);
+    let artist_w = text_w * 2 / 5;
+    let title_w = text_w.saturating_sub(artist_w + 2);
+    for (n, i) in (top..len.min(top + room)).enumerate() {
+        let t = &queue[i];
+        let r = Rect::new(list.x, list.y + n as u16, row_w, 1);
+        let selected = i == app.queue_sel;
+        let (style, sub) = if selected {
+            let s = p.band(focused);
+            buf.set_style(r, s);
+            (s, s.remove_modifier(Modifier::BOLD))
+        } else if i == 0 {
+            (Style::new().fg(p.accent), p.quiet())
+        } else {
+            (Style::new().fg(p.soft), p.quiet())
+        };
+        put(buf, r.x, r.y, 2, if selected { "▶ " } else { "  " }, style);
+        let x = put(buf, r.x + 2, r.y, num_w, &format!("{:>num_w$}", i + 1), sub) + 2;
+        put(buf, x, r.y, title_w, &fit(&t.title, title_w), style);
+        let ax = x + title_w as u16 + 2;
+        put(buf, ax, r.y, artist_w, &fit(&t.artist, artist_w), sub);
+        if t.duration_secs > 0.5 {
+            let time = format_mmss(t.duration_secs);
+            let tx = r.right().saturating_sub(cells(&time) as u16 + 1);
+            put(buf, tx, r.y, 8, &time, sub);
+        }
+        app.fx.hits.push((r, Hit::QueueRow(i)));
+    }
+    app.fx.afterglow(buf, "queue", app.queue_sel, top, Rect { width: row_w, ..list }, p);
+    scrollbar(buf, list, top, len, p);
+}
+
+// ----------------------------------------------------------------- visual
+
+fn draw_visual(
+    f: &mut ratatui::Frame,
+    app: &mut App,
+    status: &AudioStatus,
+    area: Rect,
+    p: &Palette,
+) {
+    let label = app.visualizer.label();
+    let style = match app.visualizer {
+        crate::ui::VisualizerKind::Spectrum => format!(" · {}", app.settings.viz_style),
+        _ => String::new(),
+    };
+    let head = Rect::new(area.x, area.y, area.width, 1);
+    let what = if status.now_playing.is_some() {
+        format!("{label}{style}")
+    } else {
+        format!("{label} · wakes with the first track")
+    };
+    visual::rule(f.buffer_mut(), head, &fit(&what, area.width as usize), "c family · V style", p);
+    let gap = 1 + u16::from(area.height > 8);
+    let pane = Rect::new(
+        area.x,
+        area.y + gap,
+        area.width,
+        area.height.saturating_sub(gap + 1).max(1),
+    );
+    if pane.bottom() <= area.bottom() {
+        visual::draw_pane(f, app, status, pane);
+    }
+}
+
+// -------------------------------------------------------------- transport
+
+/// The one transport row: times around a progress line fine enough to be
+/// seen moving, the volume, and the buttons. Used by every screen that
+/// shows progress, and every part of it answers to the mouse.
+pub(crate) fn paint_seekbar(
+    f: &mut ratatui::Frame,
+    app: &mut App,
+    status: &AudioStatus,
+    area: Rect,
+) {
+    if area.width < 10 || area.height == 0 {
+        return;
+    }
+    let p = Palette::now();
+    let buf = f.buffer_mut();
+    let y = area.y;
+    let w = area.width as usize;
+    let ink = if status.playing { p.accent } else { p.dim };
+    let mut right = area.right();
+
+    // Buttons, from the edge inward. Cramped rows give them up first.
+    if w >= 40 {
+        let play = if status.playing { "▶" } else { "⏸" };
+        for (glyph, hit) in [("⏭", Hit::Next), (play, Hit::PlayPause), ("⏮", Hit::Prev)] {
+            let x = right - 1;
+            put(buf, x, y, 1, glyph, Style::new().fg(ink));
+            app.fx.hits.push((Rect::new(x - 1, y, 3, 1), hit));
+            right = right.saturating_sub(3);
+        }
+        right = right.saturating_sub(1);
+    }
+    // Narrow rows keep the number and leave the meter out: the space does
+    // more good in the progress line.
+    let segs = if w >= 50 { 8 } else { 0 };
+    let label = if app.muted || status.muted {
+        " MUTE".to_string()
+    } else {
+        format!("{:>4}%", (status.volume * 100.0).round() as u32)
+    };
+    let meter_w = if segs > 0 { segs + 2 + 5 } else { 5 };
+    let mx = right.saturating_sub(meter_w as u16);
+    let mut x = mx;
+    if segs > 0 {
+        let faint = Style::new().fg(p.faint);
+        let on = ((status.volume * segs as f32).ceil() as usize).min(segs);
+        let filled = if app.muted || status.muted { p.faint } else { p.dim };
+        x = put(buf, x, y, 1, "[", faint);
+        x = put(buf, x, y, segs, &"▪".repeat(on), Style::new().fg(filled));
+        x = put(buf, x, y, segs, &"⋅".repeat(segs - on), faint);
+        x = put(buf, x, y, 1, "]", faint);
+        app.fx.hits.push((Rect::new(mx + 1, y, segs as u16, 1), Hit::Volume));
+    }
+    put(buf, x, y, 5, &label, p.quiet());
+
+    // Times. What is left can be worked out from the other two, so it is
+    // the one to go when the line itself would become a stub.
+    let known = status.total_secs > 0.0;
+    let id = status.now_playing.as_ref().map(|t| t.id.as_str());
+    let pct = app.fx.seek_position(id, status.elapsed_secs, status.total_secs);
+    let (elapsed, remaining, total) = if known {
+        let at = match app.fx.scrub {
+            Some(s) => s * status.total_secs,
+            None => status.elapsed_secs,
+        };
+        (
+            format_mmss(at),
+            format!("-{}", format_mmss((status.total_secs - at).max(0.0))),
+            format_mmss(status.total_secs),
+        )
+    } else {
+        ("--:--".into(), String::new(), "--:--".into())
+    };
+    let space = (mx - area.x) as usize;
+    let with_total = cells(&elapsed) + cells(&remaining) + cells(&total) + 5;
+    let show_left = !known || space >= with_total + 10;
+    let tail = match (known, show_left) {
+        (true, true) => format!("{remaining} {total}"),
+        (true, false) => total,
+        (false, _) => total,
+    };
+    let x = put(buf, area.x, y, space, &elapsed, p.quiet()) + 1;
+    let end = mx.saturating_sub(cells(&tail) as u16 + 2);
+    if end <= x + 1 {
+        app.wave_rect = None;
+        return;
+    }
+    put(buf, end + 1, y, cells(&tail), &tail, p.quiet());
+
+    let bar = Rect::new(x, y, end - x, 1);
+    progress(buf, app, status, bar, pct as f32, &p);
+    if status.now_playing.is_some() && known {
+        app.wave_rect = Some(bar);
+        app.fx.hits.push((bar, Hit::Seek));
+    } else {
+        app.wave_rect = None;
+    }
+}
+
+/// The dotted line. The head grows a dot at a time, eight steps to a cell.
+pub(crate) fn progress(buf: &mut Buffer, app: &App, s: &AudioStatus, bar: Rect, pct: f32, p: &Palette) {
+    const HEAD: [&str; 8] = ["⠄", "⡄", "⡆", "⡇", "⣇", "⣧", "⣷", "⣿"];
+    let w = bar.width as f32;
+    let at = pct.clamp(0.0, 1.0) * w;
+    let (full, part) = (at as usize, at.fract());
+    let track = mix(p.bg, p.dim, 0.5);
+    let white = p.glint;
+    for i in 0..bar.width as usize {
+        let x = i as f32 / w;
+        let lit = if s.playing { p.sweep(x) } else { mix(p.sweep(x), p.bg, 0.35) };
+        let (sym, fg) = if s.now_playing.is_none() || s.total_secs <= 0.0 {
+            // Loading: a glow runs along the empty line.
+            let d = (x - (app.fx.clock() * 0.7).fract() * 1.3 + 0.15).abs();
+            let glow = if s.loading { (1.0 - d * 7.0).max(0.0) } else { 0.0 };
+            ("⠄", mix(track, p.accent, glow))
+        } else if i < full {
+            // The last few cells warm toward the head.
+            let near = (1.0 - (at - i as f32) / 8.0).max(0.0);
+            (if s.playing { "⣿" } else { "⠶" }, mix(lit, white, near * 0.35))
+        } else if i == full && part > 0.06 && s.playing {
+            (HEAD[(part * 8.0) as usize % 8], mix(lit, white, 0.45))
+        } else if i == full && !s.playing {
+            ("⠶", mix(p.dim, white, 0.4))
+        } else {
+            ("⠄", track)
+        };
+        buf[(bar.x + i as u16, bar.y)].set_symbol(sym).set_fg(fg);
+    }
+}
+
+fn draw_hints(f: &mut ratatui::Frame, app: &App, area: Rect, p: &Palette) {
+    // Fall back to the short set before resorting to an ellipsis: a hint
+    // row that ends mid-word teaches nothing.
+    let mut hint = crate::ui::footer_hint(app);
+    if cells(hint) > area.width as usize {
+        hint = crate::ui::compact_footer_hint(app).unwrap_or(hint);
+    }
+    motif::hint_line(f.buffer_mut(), area, hint, p);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lrc_understands_the_wild() {
+        let raw = "\u{feff}[ar:Someone]\n[00:10.50][01:10.50]Chorus line\n[00:05.00] <00:05.00>First <00:05.40>words\n[00:07.00]\nnot a lyric";
+        let got = parse_lrc(raw);
+        let want = [(5.0, "First words"), (7.0, ""), (10.5, "Chorus line"), (70.5, "Chorus line")];
+        assert_eq!(got.len(), want.len(), "{got:?}");
+        for (g, w) in got.iter().zip(want) {
+            assert_eq!((g.0, g.1.as_str()), w);
+        }
+        let shifted = parse_lrc("[offset:+500]\n[00:02.00]early");
+        assert_eq!(shifted[0].0, 1.5, "a positive offset shows words sooner");
+    }
+
+    #[test]
+    fn the_transport_never_collides_with_its_neighbours() {
+        for h in 16..90 {
+            for (roomy, strip) in [(true, true), (true, false), (false, true), (false, false)] {
+                let r = player_rows(h, roomy, strip);
+                assert!(r.inset == 0 || r.inset + 4 < r.art, "h={h}: no room for the title");
+                assert!(r.end > r.body + 1, "h={h}: no room for a list");
+                assert!(r.dock < r.seek && r.seek < r.hint && r.hint < h);
+                if let Some((y, sh)) = r.strip {
+                    assert!(y >= r.end && y + sh <= r.dock, "h={h}: strip clear of its neighbours");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clipped_sentences_end_on_a_word() {
+        assert_eq!(clip_words("late night listening", 12), "late night…");
+        assert_eq!(clip_words("short", 12), "short");
+        assert_eq!(clip_words("extraordinarily", 6), "extra…");
+    }
 }

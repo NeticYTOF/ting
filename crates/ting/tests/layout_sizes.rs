@@ -17,6 +17,7 @@ fn test_app() -> ting::app::App {
         should_quit: false,
         view_before_settings: None,
         view_stack: Vec::new(),
+        fx: Default::default(),
         gfx: Default::default(),
         view: View::Splash,
         tab: Tab::NowPlaying,
@@ -195,16 +196,16 @@ fn art_placeholder_is_centered_and_pleasant() {
         first >= 5,
         "placeholder centered vertically, first at row {first}, not top-crammed"
     );
-    // Horizontally: the glyph frame must not start at the panel's left edge.
-    let glyph_row = &rows[first];
-    let pos = glyph_row
-        .find("▛")
-        .or_else(|| glyph_row.find("▌"))
-        .unwrap_or(0);
-    assert!(
-        pos > art_col_left.min(pos.max(1)),
-        "placeholder horizontally inset, got col {pos}"
-    );
+    // Horizontally: the words sit in the right column, centred under the
+    // little frame above them.
+    let middle = |row: &str, text: &str| {
+        let at = row[..row.find(text).unwrap()].chars().count();
+        (2 * at + text.chars().count()) as i32
+    };
+    let words = middle(&rows[first], "cover art lives here");
+    let frame = middle(&rows[first - 2], "▌ ♪ ▐");
+    assert!(words / 2 > art_col_left as i32, "in the right column");
+    assert!((words - frame).abs() <= 2, "{words} vs {frame}");
 }
 
 #[test]
@@ -266,7 +267,7 @@ fn now_playing_conforms_to_the_brief_layout() {
             (0..b.area.width).map(move |x| b[(x, y)].symbol().to_string()).collect::<Vec<_>>()
         })
         .collect();
-    for needed in ["ALBUM ART", "Now Playing", "Lyrics", "Queue", "SPECTRUM", "recently played"] {
+    for needed in ["cover art lives here", "Now Playing", "Lyrics", "Queue", "SPECTRUM", "recently played"] {
         assert!(text.contains(needed), "layout B must show {needed}");
     }
 }

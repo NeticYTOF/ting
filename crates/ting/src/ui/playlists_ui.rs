@@ -1,130 +1,78 @@
-//! Playlist prompt: name a new playlist or add a track to an existing one.
-//! One overlay handles create / rename text entry and target choosing.
-use crate::ui::{ACCENT, DIM};
+//! Playlist box: name a new playlist or add a track to an existing one.
+//! One box handles create / rename text entry and choosing a target.
 
 use crate::app::{App, PlaylistPrompt};
 use crate::fuzzy::fuzzy_filter;
+use crate::ui::fx::Hit;
+use crate::ui::look::{fit, put, Palette};
+use crate::ui::overlays::{pick_rows, PickRow};
+use crate::ui::{center_rect, motif, open_box, put_field};
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::style::Style;
 
 pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let Some(prompt) = app.playlist_prompt.clone() else {
         return;
     };
-    let box_w = 54.min(f.area().width.saturating_sub(4));
-    let mut lines = Vec::new();
+    let w = 54.min(f.area().width.saturating_sub(4));
+    let p = Palette::now();
     match prompt {
         PlaylistPrompt::Name(action, text) => {
-            let is_queue = action.starts_with("queue\t");
-            let title = if is_queue {
-                " Save queue as playlist "
+            let (title, label) = if action.starts_with("queue\t") {
+                (" Save queue as playlist ", "Name a playlist to save the queue ↵")
+            } else if action.starts_with("with\t") {
+                (" New playlist ", "Name it — the track goes straight in ↵")
             } else if action == "create" {
-                " New playlist "
+                (" New playlist ", "Name your new playlist ↵")
             } else {
-                " Rename playlist "
+                (" Rename playlist ", "Rename this playlist ↵")
             };
-            let label = if is_queue {
-                "Name a playlist to save the queue"
-            } else if action == "create" {
-                "Name your new playlist"
-            } else {
-                "Rename this playlist"
-            };
-            // The keys stay in the footer hint — the body says what to
-            // do, the enter glyph rides it, and nothing clips the
-            // border at any size (P1).
-            lines.push(Line::from(Span::styled(
-                format!(" {label} ↵",),
-                Style::new().fg(DIM()),
-            )));
-            lines.push(Line::from(vec![
-                Span::styled(" > ", Style::new().fg(ACCENT())),
-                Span::styled(
-                    text,
-                    Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-                ),
-            ]));
-            let area = overlay_rect(
-                f.area(),
-                box_w,
-                (lines.len() as u16 + 2).min(f.area().height.saturating_sub(2)),
-            );
-            let block = Block::new()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::new().fg(ACCENT()))
-                .title(title)
-                .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-            crate::ui::dim_backdrop(f);
-            f.render_widget(Clear, area);
-            f.render_widget(Paragraph::new(lines).block(block), area);
+            let area = center_rect(f.area(), w, 4);
+            let inner = open_box(f, app, area, title);
+            let room = inner.width.saturating_sub(2) as usize;
+            let buf = f.buffer_mut();
+            put(buf, inner.x + 1, inner.y, room, label, p.quiet());
+            put(buf, inner.x + 1, inner.y + 1, 1, "▸", Style::new().fg(p.accent));
+            let at = (inner.x + 3, inner.y + 1);
+            put_field(buf, at, room.saturating_sub(2), &text, true, &p);
         }
         PlaylistPrompt::Choose(track) => {
-            let names = app.playlists.read().names();
-            let hits = fuzzy_filter(&app.search_query, names.iter().map(|s| s.as_str()), 8);
-            lines.push(Line::from(vec![
-                Span::styled(
-                    " Add ",
-                    Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(track.title.clone(), Style::new().fg(ACCENT())),
-                Span::styled(
-                    " to:",
-                    Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-                ),
-            ]));
+            let counts = app.playlists.read().with_counts();
+            let names: Vec<&str> = counts.iter().map(|(n, _)| n.as_str()).collect();
+            let hits = fuzzy_filter(&app.search_query, names, 8);
+            app.palette_sel = app.palette_sel.min(hits.len().saturating_sub(1));
+            let area = center_rect(f.area(), w, hits.len().max(1) as u16 + 4);
+            let inner = open_box(f, app, area, " Playlists ");
+            let room = inner.width.saturating_sub(2) as usize;
+            let title = format!("Add {} to:", fit(&track.title, room.saturating_sub(8)));
+            put(f.buffer_mut(), inner.x + 1, inner.y, room, &title, p.plain());
             if hits.is_empty() {
-                lines.push(Line::from(Span::styled(
-                    "  No playlists yet — press N to name a new one",
-                    Style::new().fg(DIM()),
-                )));
+                let text = "No playlists yet — press N to name a new one";
+                let y = inner.y + 1;
+                put(f.buffer_mut(), inner.x + 1, y, room, &fit(text, room), p.quiet());
             }
-            for (row, idx) in hits.iter().enumerate() {
-                let selected = row == app.palette_sel;
-                let style = if selected {
-                    Style::new()
-                        .fg(Color::Black)
-                        .bg(ACCENT())
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    Style::new().fg(Color::Gray)
-                };
-                let marker = if selected { " ▶ " } else { "   " };
-                lines.push(Line::from(vec![
-                    Span::styled(marker, style),
-                    Span::styled(names[*idx].clone(), style),
-                ]));
+            let labels: Vec<(String, String)> = hits
+                .iter()
+                .map(|i| {
+                    let (name, n) = &counts[*i];
+                    (name.clone(), format!("{n} track{}", if *n == 1 { "" } else { "s" }))
+                })
+                .collect();
+            let list = Rect::new(inner.x, inner.y + 1, inner.width, hits.len() as u16);
+            let rows = labels.iter().map(|(name, n)| PickRow {
+                mark: "≡",
+                text: name.clone(),
+                kind: n,
+            });
+            let sel = app.palette_sel;
+            pick_rows(f, app, list, 0, sel, rows, Hit::PlaylistRow);
+            let y = inner.bottom().saturating_sub(1);
+            let keys = Rect::new(inner.x + 1, y, room as u16, 1);
+            let mut hint = "ENTER add · N new · R rename · D delete · Esc close";
+            if crate::ui::cells(hint) > room {
+                hint = "ENTER add · N new · Esc close";
             }
-            lines.push(Line::from(Span::styled(
-                " ENTER add · N new · Esc close",
-                Style::new().fg(DIM()),
-            )));
-            let area = overlay_rect(
-                f.area(),
-                box_w,
-                (lines.len() as u16 + 2).min(f.area().height.saturating_sub(2)),
-            );
-            let block = Block::new()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .border_style(Style::new().fg(ACCENT()))
-                .title(" Playlists ")
-                .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-            crate::ui::dim_backdrop(f);
-            f.render_widget(Clear, area);
-            f.render_widget(Paragraph::new(lines).block(block), area);
+            motif::hint_line(f.buffer_mut(), keys, hint, &p);
         }
     }
-}
-
-fn overlay_rect(r: Rect, w: u16, h: u16) -> Rect {
-    let w = w.min(r.width);
-    let h = h.min(r.height);
-    let x = r.x + (r.width - w) / 2;
-    // Same anchor as every other floating box (H8): a third of the
-    // free rows above, never a fourth.
-    let y = r.y + (r.height.saturating_sub(h)) / 3;
-    Rect::new(x, y, w, h)
 }

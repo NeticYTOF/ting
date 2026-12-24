@@ -28,7 +28,7 @@ pub fn scan_with_report(music_dirs: &[PathBuf]) -> (Library, ScanReport) {
     let mut unreadable = 0usize;
     let mut any_dir = false;
     let mut missing: Vec<&PathBuf> = Vec::new();
-    let mut new_cache = tag_cache.clone();
+    let mut new_cache = std::collections::HashMap::with_capacity(tag_cache.len());
     let mut cache_dirty = 0usize;
     for root in music_dirs {
         if root.as_os_str().is_empty() {
@@ -49,6 +49,14 @@ pub fn scan_with_report(music_dirs: &[PathBuf]) -> (Library, ScanReport) {
         );
     }
     if cache_dirty > 0 && !new_cache.is_empty() {
+        // Keep what is known about files outside this scan (a session
+        // started on one folder must not forget the rest), but let go of
+        // files that are gone.
+        for (key, entry) in tag_cache {
+            if !new_cache.contains_key(&key) && Path::new(&key).exists() {
+                new_cache.insert(key, entry);
+            }
+        }
         save_tag_cache(&new_cache);
     }
     // Overlapping music folders can reach the same file twice (shared
@@ -113,7 +121,9 @@ pub fn folder_signature(dirs: &[std::path::PathBuf]) -> (usize, u64) {
         for entry in entries.flatten() {
             let Ok(meta) = entry.metadata() else { continue };
             if meta.is_dir() {
-                walk(&entry.path(), count, newest);
+                if !is_hidden(&entry.path()) {
+                    walk(&entry.path(), count, newest);
+                }
             } else {
                 *count += 1;
                 if let Ok(modified) = meta.modified() {
@@ -161,6 +171,28 @@ fn save_tag_cache(cache: &std::collections::HashMap<String, (u64, Track)>) {
     }
 }
 
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+}
+
+/// Scan in the background and swap the result in. The version only ever
+/// goes up, so every cached list notices.
+pub fn rescan_into(library: &parking_lot::RwLock<Library>, dirs: &[PathBuf]) -> ScanReport {
+    let (scanned, report) = scan_with_report(dirs);
+    let mut lib = library.write();
+    let version = lib.version;
+    let remote: Vec<Track> = lib.tracks.drain(..).filter(|t| !t.is_local()).collect();
+    *lib = scanned;
+    lib.tracks.extend(remote);
+    lib.version = version + 1;
+    let copy = lib.clone();
+    drop(lib);
+    // Written without holding the lock the interface draws from.
+    save_cache(&copy);
+    report
+}
+
 fn friendly_dir(p: &Path) -> String {
     let shown = p
         .file_name()
@@ -188,6 +220,11 @@ fn walk(
             continue;
         }
         if path.is_dir() {
+            // Dot folders are other programs' business, and ting's own
+            // half-finished downloads.
+            if is_hidden(&path) {
+                continue;
+            }
             dirty += walk(&path, out, seen, unreadable, old_cache, new_cache);
         } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
             if AUDIO_EXTS.contains(&ext.to_lowercase().as_str()) {
@@ -200,15 +237,16 @@ fn walk(
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                match old_cache.get(&key).filter(|(m, _)| *m == mtime) {
-                    Some((_, t)) => out.push(t.clone()),
+                let mut t = match old_cache.get(&key).filter(|(m, _)| *m == mtime) {
+                    Some((_, t)) => t.clone(),
                     None => {
-                        let t = read_track(&path);
-                        out.push(t.clone());
-                        new_cache.insert(key, (mtime, t));
                         dirty += 1;
+                        read_track(&path)
                     }
-                }
+                };
+                t.added = mtime;
+                out.push(t.clone());
+                new_cache.insert(key, (mtime, t));
             }
         }
     }

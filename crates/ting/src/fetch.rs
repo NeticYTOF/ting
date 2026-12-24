@@ -54,12 +54,11 @@ pub async fn fetch_loop(
     mut rx: tokio::sync::mpsc::UnboundedReceiver<FetchCommand>,
     tx: tokio::sync::mpsc::UnboundedSender<FetchEvent>,
 ) {
+    // One at a time: downloads that overlap could swap names and covers,
+    // and the progress row can only tell the story of one of them.
     while let Some(cmd) = rx.recv().await {
         match cmd {
-            FetchCommand::Fetch { url, meta } => {
-                let tx = tx.clone();
-                tokio::spawn(async move { run_fetch(url, meta, tx).await });
-            }
+            FetchCommand::Fetch { url, meta } => run_fetch(url, meta, tx.clone()).await,
         }
     }
 }
@@ -151,7 +150,9 @@ async fn run_fetch_inner(
     let dir = ting_core::paths::ensure_ting_dir()
         .map(|d| d.join("downloads"))
         .unwrap_or_else(|_| std::path::PathBuf::from("ting-downloads"));
-    let _ = std::fs::create_dir_all(&dir);
+    // Each download lands in a folder of its own, so the file found there
+    // afterwards can only be the one that was asked for.
+    let incoming = Incoming::new(&dir);
 
     let settings = ting_core::Settings::load();
     let quality = quality_for_url(&settings, &url);
@@ -169,7 +170,10 @@ async fn run_fetch_inner(
         }
         _ => {}
     }
-    cmd.arg("-o").arg(&dir).arg(&url).current_dir(&dir);
+    cmd.arg("-o")
+        .arg(&incoming.0)
+        .arg(&url)
+        .current_dir(&incoming.0);
     // The child is fully detached from the terminal (H1): nulled stdin,
     // captured pipes — it can neither scribble over the raw-mode UI nor
     // eat keystrokes through the console.
@@ -181,8 +185,9 @@ async fn run_fetch_inner(
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 
     // Bounded wait: even a wedged engine cannot park the row forever;
-    // the drop guard reaps what it started.
-    let outcome = tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output()).await;
+    // the drop guard reaps what it started. Generous, because an hour-long
+    // mix on a slow line is a perfectly healthy download.
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(600), cmd.output()).await;
     let out = match outcome {
         Ok(Ok(out)) => out,
         Ok(Err(_e)) => {
@@ -201,7 +206,7 @@ async fn run_fetch_inner(
         }
     };
     match out.status.success() {
-        true => match newest_mp3(&dir) {
+        true => match newest_mp3(&incoming.0).and_then(|p| settle(&p, &dir)) {
             Some(p) => {
                 let p = dress(p, meta.as_ref()).await;
                 let _ = tx.send(FetchEvent::Done {
@@ -224,6 +229,41 @@ async fn run_fetch_inner(
             let _ = tx.send(FetchEvent::Failed { url, error: msg });
         }
     }
+}
+
+/// A scratch folder for one download, removed when it is over.
+struct Incoming(std::path::PathBuf);
+
+impl Incoming {
+    fn new(downloads: &std::path::Path) -> Self {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = downloads.join(format!(".incoming-{}-{stamp}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        Incoming(dir)
+    }
+}
+
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Move a finished file into the downloads folder under a free name.
+fn settle(file: &std::path::Path, downloads: &std::path::Path) -> Option<std::path::PathBuf> {
+    let stem = file.file_stem()?.to_string_lossy().to_string();
+    let ext = file.extension()?.to_string_lossy().to_string();
+    let mut target = downloads.join(format!("{stem}.{ext}"));
+    let mut n = 2;
+    while target.exists() {
+        target = downloads.join(format!("{stem} ({n}).{ext}"));
+        n += 1;
+    }
+    std::fs::rename(file, &target).ok()?;
+    Some(target)
 }
 
 /// Dress a finished download with the catalogue's own identity: name the
@@ -258,12 +298,12 @@ async fn dress(path: std::path::PathBuf, meta: Option<&FetchMeta>) -> std::path:
         }
     }
     if let Err(err) = crate::tag_edit::write_tags_full(&target, &m.title, &m.artist, &m.album) {
-        eprintln!("ting: tags: {err}");
+        crate::log(&format!("tags: {err}"));
     }
     if let Some(url) = m.thumb.as_deref() {
         if let Some(bytes) = fetch_cover(url).await {
             if let Err(err) = crate::tag_edit::write_cover(&target, bytes) {
-                eprintln!("ting: cover: {err}");
+                crate::log(&format!("cover: {err}"));
             }
         }
     }
@@ -455,6 +495,9 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
         }
         FetchEvent::Started { ref url } => {
             app.live.current_url = Some(url.clone());
+            if let Some(meta) = app.live.fetch_metas.remove(url) {
+                app.live.fetch_meta = Some(meta);
+            }
             app.fetch_log.push(ev);
             if app.fetch_log.len() > 50 {
                 app.fetch_log.remove(0);
@@ -477,7 +520,12 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
             // A fetch that started from a live row carries the row's real
             // identity; a pasted link falls back to the file name.
             let meta = app.live.fetch_meta.take();
+            let picked = meta.is_some();
             let mut track = Track::local(std::path::PathBuf::from(&path));
+            track.added = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
             if let Some(m) = &meta {
                 if !m.title.trim().is_empty() {
                     track.title = m.title.clone();
@@ -534,9 +582,14 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
                 app.live.downloaded.insert(id);
             }
             // Auto-play what just arrived when nothing is playing.
-            let status = app.audio_status.borrow().clone();
-            if status.now_playing.is_none() {
+            // A song picked by name queues up behind the current one.
+            let busy = app.audio_status.borrow().now_playing.is_some();
+            if !busy {
                 let _ = app.audio_cmd.send(crate::audio::AudioCommand::Play(track));
+            } else if picked {
+                let _ = app
+                    .audio_cmd
+                    .send(crate::audio::AudioCommand::AddToQueue(track));
             }
         }
         FetchEvent::Failed { ref url, ref error } => {
@@ -544,6 +597,9 @@ pub fn on_fetch_event(app: &mut App, ev: FetchEvent) {
                 app.live.downloads.remove(&id);
             }
             app.live.current_url = None;
+            // Its identity goes with it, or the next song would wear it.
+            app.live.fetch_metas.remove(url);
+            app.live.fetch_meta = None;
             // One fetch, one row (H1): a failure RETIRES the matching
             // Started row instead of stacking a second one on top.
             if let Some(pos) = app

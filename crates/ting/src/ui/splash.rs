@@ -61,9 +61,12 @@ fn draw_info(f: &mut Frame, app: &App, area: Rect) {
     }
     let width = area.width.saturating_sub(2) as usize;
     let status = app.audio_status.borrow().clone();
-    let missing = app
-        .settings
-        .music_dirs
+    let dirs = if app.settings.session_dirs.is_empty() {
+        &app.settings.music_dirs
+    } else {
+        &app.settings.session_dirs
+    };
+    let missing = dirs
         .iter()
         .find(|p| !p.as_os_str().is_empty() && !p.is_dir());
 
@@ -76,29 +79,18 @@ fn draw_info(f: &mut Frame, app: &App, area: Rect) {
     } else {
         ("library", "point ting at your music with o".to_string())
     };
-    let detail = if missing.is_some() {
-        "press o to add or change the music folder".to_string()
+    let n = app.library.read().tracks.len();
+    let mut lines = vec![row(label, &value, width, ACCENT())];
+    if missing.is_some() {
+        let text = "not found — press o to add or change the music folder";
+        lines.push(row("", text, width, DIM()));
     } else if let Some(track) = &status.now_playing {
-        track.artist.clone()
-    } else {
-        let n = app.library.read().tracks.len();
-        format!("{n} {} ready", if n == 1 { "track" } else { "tracks" })
-    };
-
-    let lines = vec![
-        row(label, &value, width, ACCENT()),
-        row("artist", &detail, width, DIM()),
-        row(
-            "type",
-            if status.now_playing.is_some() {
-                "playing"
-            } else {
-                "library"
-            },
-            width,
-            DIM(),
-        ),
-    ];
+        lines.push(row("artist", &track.artist, width, DIM()));
+        lines.push(row("album", &track.album, width, DIM()));
+    } else if n > 0 {
+        let count = format!("{n} {} ready", if n == 1 { "track" } else { "tracks" });
+        lines.push(row("library", &count, width, DIM()));
+    }
     f.render_widget(
         Paragraph::new(lines).style(Style::new().bg(BG())),
         Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), area.height),
@@ -111,7 +103,7 @@ fn row(label: &str, value: &str, width: usize, ink: ratatui::style::Color) -> ra
     Line::from(vec![
         Span::styled(format!("{label:<label_w$}"), Style::new().fg(DIM())),
         Span::styled(
-            clip(value, width.saturating_sub(label_w)),
+            crate::ui::look::fit(value, width.saturating_sub(label_w)),
             Style::new().fg(ink),
         ),
     ])
@@ -276,15 +268,14 @@ fn draw_menu(f: &mut Frame, app: &mut App, area: Rect) {
     if area.height >= 1 {
         let pills = crate::ui::motif::pills(app.pill_index);
         let w = pills.width() as u16;
-        f.render_widget(
-            pills,
-            Rect::new(
-                area.x + area.width.saturating_sub(w) / 2,
-                area.y,
-                w.min(area.width),
-                1,
-            ),
-        );
+        let x = area.x + area.width.saturating_sub(w) / 2;
+        let mut at = x;
+        for (i, name) in [" PLAYER ", " SETTINGS "].iter().enumerate() {
+            let w = name.len() as u16;
+            app.fx.hit(Rect::new(at, area.y, w, 1), crate::ui::fx::Hit::HomePill(i));
+            at += w + 2;
+        }
+        f.render_widget(pills, Rect::new(x, area.y, w.min(area.width), 1));
     }
     if area.height >= 3 {
         draw_progress(
@@ -295,46 +286,28 @@ fn draw_menu(f: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-/// A thin progress row: elapsed · a brick bar · total, or the library's
-/// readiness when nothing is loaded.
-fn draw_progress(f: &mut Frame, app: &App, area: Rect) {
-    use ratatui::text::{Line, Span};
+/// The player's own progress line, elapsed and total on either side.
+fn draw_progress(f: &mut Frame, app: &mut App, area: Rect) {
+    let status = app.audio_status.borrow().clone();
     if area.width < 20 {
         return;
     }
-    let status = app.audio_status.borrow().clone();
-    let (elapsed, total, frac) = match &status.now_playing {
-        Some(_) if status.total_secs > 0.0 => (
-            mmss(status.elapsed_secs),
-            mmss(status.total_secs),
-            (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0),
-        ),
-        _ => {
-            let n = app.library.read().tracks.len();
-            (
-                "0:00".to_string(),
-                format!("{n}"),
-                0.0,
-            )
-        }
-    };
-    let bar_w = area.width.saturating_sub(18) as usize;
-    let filled = (frac * bar_w as f64).round() as usize;
-    let bar: String = std::iter::repeat_n('█', filled)
-        .chain(std::iter::repeat_n('─', bar_w.saturating_sub(filled)))
-        .collect();
-    let line = Line::from(vec![
-        Span::styled(format!(" {elapsed} "), Style::new().fg(DIM())),
-        Span::styled(
-            bar,
-            Style::new().fg(if filled > 0 { ACCENT() } else { DIM() }),
-        ),
-        Span::styled(format!(" {total} "), Style::new().fg(DIM())),
-    ]);
-    f.render_widget(
-        Paragraph::new(line).style(Style::new().bg(BG())),
-        area,
-    );
+    let p = crate::ui::look::Palette::now();
+    let known = status.now_playing.is_some() && status.total_secs > 0.0;
+    let time = |v: f64| ting_core::format_mmss(if known { v } else { 0.0 });
+    let (at, total) = (time(status.elapsed_secs), time(status.total_secs));
+    let id = status.now_playing.as_ref().map(|t| t.id.as_str());
+    let pct = app.fx.seek_position(id, status.elapsed_secs, status.total_secs);
+    let buf = f.buffer_mut();
+    let x = crate::ui::look::put(buf, area.x + 1, area.y, 8, &at, p.quiet()) + 1;
+    let end = area.right() - 2 - total.len() as u16;
+    let bar = Rect::new(x, area.y, end.saturating_sub(x), 1);
+    crate::ui::player::progress(buf, app, &status, bar, pct as f32, &p);
+    crate::ui::look::put(buf, end + 1, area.y, 8, &total, p.quiet());
+    if known {
+        app.wave_rect = Some(bar);
+        app.fx.hit(bar, crate::ui::fx::Hit::Seek);
+    }
 }
 
 /// Rows the dotted banner may grow to.
@@ -342,11 +315,6 @@ const WORD_DOT_MAX_ROWS: u16 = 18;
 /// Aspect of the vector face the dots are sampled from (wide grotesk).
 const FACE_W: f32 = 4.05;
 const FACE_H: f32 = 1.74;
-
-fn mmss(secs: f64) -> String {
-    let s = secs.max(0.0) as u32;
-    format!("{}:{:02}", s / 60, s % 60)
-}
 
 // ------------------------------------------------------------ public API
 
@@ -384,15 +352,4 @@ pub fn wordmark_cell_rows(width: u16, height: u16) -> u16 {
 
 pub fn wordmark_gradient() -> [ratatui::style::Color; 2] {
     crate::ui::brand::wordmark_gradient()
-}
-
-fn clip(s: &str, max: usize) -> String {
-    if max == 0 {
-        return String::new();
-    }
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let t: String = s.chars().take(max.saturating_sub(1)).collect();
-    format!("{}…", t.trim_end())
 }

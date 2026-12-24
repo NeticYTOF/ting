@@ -8,9 +8,8 @@ use crate::app::App;
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use ting_core::Track;
-
-const RING_FRAMES: usize = 8192;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RepeatMode {
@@ -43,7 +42,11 @@ pub enum AudioCommand {
     PlayPause,
     Next,
     Prev,
+    /// Jump to an absolute position, seconds.
     Seek(f64),
+    /// Nudge by a signed number of seconds. Applied to the engine's live
+    /// position, so a burst of presses adds up instead of collapsing.
+    SeekBy(f64),
     SetVolume(f32),
     AddToQueue(Track),
     Shuffle,
@@ -75,6 +78,34 @@ pub enum AudioCommand {
     SmartShuffle,
 }
 
+/// A queue snapshot that costs nothing to copy: the screen takes one every
+/// frame, and a queue can hold a whole library. Reads like a `Vec`.
+#[derive(Clone, Debug, Default)]
+pub struct TrackList(Arc<Vec<Track>>);
+
+impl std::ops::Deref for TrackList {
+    type Target = Vec<Track>;
+    fn deref(&self) -> &Vec<Track> {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for TrackList {
+    fn deref_mut(&mut self) -> &mut Vec<Track> {
+        Arc::make_mut(&mut self.0)
+    }
+}
+impl FromIterator<Track> for TrackList {
+    fn from_iter<I: IntoIterator<Item = Track>>(it: I) -> Self {
+        TrackList(Arc::new(it.into_iter().collect()))
+    }
+}
+
+impl From<Vec<Track>> for TrackList {
+    fn from(v: Vec<Track>) -> Self {
+        TrackList(Arc::new(v))
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct AudioStatus {
     pub now_playing: Option<Track>,
@@ -83,8 +114,7 @@ pub struct AudioStatus {
     pub total_secs: f64,
     pub volume: f32,
     pub muted: bool,
-    pub queue: Vec<Track>,
-    pub history: Vec<Track>,
+    pub queue: TrackList,
     pub spectrum: [f32; 32],
     pub shuffle: bool,
     pub repeat: RepeatMode,
@@ -95,28 +125,63 @@ pub struct AudioStatus {
     pub speed: f32,
     /// Whether sound is actually reaching an output device.
     pub audible: bool,
+    /// The last few milliseconds of sound itself, for the oscilloscope.
+    pub scope: Vec<f32>,
+    /// A chosen track is still being decoded.
+    pub loading: bool,
+    /// The last thing that went wrong, numbered so each is shown once.
+    pub notice: (u64, String),
+    /// Bumped whenever the current track or the queue changes.
+    pub rev: u64,
 }
 
 pub struct LoadedTrack {
     pub track: Track,
-    /// Interleaved stereo f32 at the device sample rate.
+    /// Interleaved stereo f32 at `rate`.
     pub samples: Arc<Vec<f32>>,
     pub rate: u32,
 }
 
+impl LoadedTrack {
+    fn frames(&self) -> usize {
+        self.samples.len() / 2
+    }
+}
+
+/// What the output callback reads: the playing track, the one lined up
+/// behind it, and where the needle is. One lock, held only for the length
+/// of a callback or a few field writes.
+#[derive(Default)]
+struct Deck {
+    cur: Option<LoadedTrack>,
+    next: Option<LoadedTrack>,
+    /// Position in frames of the current track's own rate.
+    pos: f64,
+    /// Where the running crossfade began, when one is running.
+    fade_from: Option<f64>,
+    /// The callback may roll into `next` on its own (gapless).
+    chain: bool,
+    /// Repeat-one: loop the current track without a gap.
+    loop_one: bool,
+    /// The needle jumped: fade in over a few milliseconds, no click.
+    jumped: bool,
+    /// Finished tracks, freed by the engine and never by the callback.
+    retired: Vec<LoadedTrack>,
+}
+
 struct Shared {
-    cur: Mutex<Option<LoadedTrack>>,
-    next: Mutex<Option<LoadedTrack>>,
+    deck: Mutex<Deck>,
     queue: Mutex<Vec<Track>>,
     history: Mutex<Vec<Track>>,
-    pos: AtomicU64,
     playing: AtomicBool,
     muted: AtomicBool,
     volume: AtomicU32,
     shuffle: AtomicBool,
     repeat: Mutex<RepeatMode>,
+    /// The current track ran out with nothing to roll into.
     ended: AtomicBool,
-    clock: AtomicBool,
+    /// The callback rolled into the preloaded track.
+    rolled: AtomicBool,
     crossfade_secs: AtomicU32,
     /// UNIX milliseconds when playback should auto-pause (0 = off).
     sleep_at_ms: AtomicU64,
@@ -125,38 +190,101 @@ struct Shared {
     /// Sleep at the end of the current track rather than at a wall-clock time.
     sleep_at_end: AtomicBool,
     device_name: Mutex<Option<String>>,
-    /// The output device's real sample rate (Hz) — decode target and
-    /// EQ/spectrum math all share it so playback tempo is exact.
+    /// The output device's real sample rate (Hz): the decode target.
     device_rate: AtomicU32,
     rebuild: AtomicBool,
     /// EQ band gains (bass, mid, treble), linear.
     eq_bands: Mutex<(f32, f32, f32)>,
     /// True when sound actually reaches a device; false on silent clock.
     audible: AtomicBool,
-    ring: Mutex<Vec<f32>>,
+    loading: AtomicBool,
+    notice: Mutex<(u64, String)>,
+    /// Bumped whenever the track, queue or notice changes.
+    rev: AtomicU64,
+    /// The newest load the listener asked for; older ones give up.
+    load_seq: Arc<AtomicU64>,
 }
 
 impl Shared {
-    /// The live device rate; a sane 48 kHz before any stream opens.
-    fn rate_hz(&self) -> u32 {
-        let r = self.device_rate.load(Ordering::Relaxed);
-        if r > 0 {
-            r
-        } else {
-            48_000
+    fn new(volume: f32) -> Self {
+        Shared {
+            deck: Mutex::new(Deck {
+                retired: Vec::with_capacity(8),
+                ..Deck::default()
+            }),
+            queue: Mutex::new(Vec::new()),
+            history: Mutex::new(Vec::new()),
+            playing: AtomicBool::new(false),
+            muted: AtomicBool::new(false),
+            volume: AtomicU32::new(volume.clamp(0.0, 1.0).to_bits()),
+            shuffle: AtomicBool::new(false),
+            repeat: Mutex::new(RepeatMode::Off),
+            ended: AtomicBool::new(false),
+            rolled: AtomicBool::new(false),
+            crossfade_secs: AtomicU32::new(0),
+            sleep_at_ms: AtomicU64::new(0),
+            speed: AtomicU32::new(1.0f32.to_bits()),
+            sleep_at_end: AtomicBool::new(false),
+            device_name: Mutex::new(None),
+            device_rate: AtomicU32::new(48_000),
+            rebuild: AtomicBool::new(false),
+            eq_bands: Mutex::new((1.0, 1.0, 1.0)),
+            audible: AtomicBool::new(false),
+            loading: AtomicBool::new(false),
+            notice: Mutex::new((0, String::new())),
+            rev: AtomicU64::new(1),
+            load_seq: Arc::new(AtomicU64::new(0)),
         }
     }
-    fn volume_f32(&self) -> f32 {
-        f32::from_bits(self.volume.load(Ordering::Relaxed))
+
+    /// The live device rate; a sane 48 kHz before any stream opens.
+    fn rate_hz(&self) -> u32 {
+        match self.device_rate.load(Ordering::Relaxed) {
+            0 => 48_000,
+            r => r,
+        }
     }
-    fn set_volume_f32(&self, v: f32) {
-        self.volume.store(v.to_bits(), Ordering::Relaxed);
+    fn speed_f64(&self) -> f64 {
+        f32::from_bits(self.speed.load(Ordering::Relaxed)).clamp(0.5, 2.0) as f64
+    }
+    /// What the listener should hear right now, 0..=1.
+    fn target_gain(&self) -> f32 {
+        if self.muted.load(Ordering::Relaxed) || !self.playing.load(Ordering::Relaxed) {
+            0.0
+        } else {
+            f32::from_bits(self.volume.load(Ordering::Relaxed))
+        }
+    }
+    fn touch(&self) {
+        self.rev.fetch_add(1, Ordering::Relaxed);
+    }
+    fn say(&self, text: String) {
+        let mut n = self.notice.lock();
+        *n = (n.0 + 1, text);
+        drop(n);
+        self.touch();
     }
 }
 
-#[derive(Debug)]
+/// Why a track was being decoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Purpose {
+    /// Start it the moment it is ready.
+    Play,
+    /// Line it up behind the current track.
+    Preload,
+}
+
+// A handful a second at most, moved once: the size does not matter.
+#[allow(clippy::large_enum_variant)]
 enum Msg {
     Cmd(AudioCommand),
+    Loaded {
+        seq: u64,
+        purpose: Purpose,
+        track: Track,
+        loaded: Option<LoadedTrack>,
+    },
     Quit,
 }
 
@@ -169,358 +297,720 @@ pub async fn engine_loop(
     status_tx: tokio::sync::watch::Sender<AudioStatus>,
     initial_volume: f32,
 ) {
-    let shared = Arc::new(Shared {
-        cur: Mutex::new(None),
-        next: Mutex::new(None),
-        queue: Mutex::new(Vec::new()),
-
-        history: Mutex::new(Vec::new()),
-        pos: AtomicU64::new(0),
-        playing: AtomicBool::new(false),
-        muted: AtomicBool::new(false),
-        volume: AtomicU32::new(initial_volume.clamp(0.0, 1.0).to_bits()),
-        shuffle: AtomicBool::new(false),
-        repeat: Mutex::new(RepeatMode::Off),
-        ended: AtomicBool::new(false),
-        clock: AtomicBool::new(false),
-        crossfade_secs: AtomicU32::new(0),
-        sleep_at_ms: AtomicU64::new(0),
-        speed: AtomicU32::new(1.0f32.to_bits()),
-        sleep_at_end: AtomicBool::new(false),
-        device_name: Mutex::new(None),
-        device_rate: AtomicU32::new(48_000),
-        rebuild: AtomicBool::new(false),
-        eq_bands: Mutex::new((1.0, 1.0, 1.0)),
-        audible: AtomicBool::new(false),
-        ring: Mutex::new(Vec::with_capacity(RING_FRAMES * 2)),
-    });
-
+    let shared = Arc::new(Shared::new(initial_volume));
     let (msg_tx, msg_rx) = std::sync::mpsc::channel::<Msg>();
-    let bridge = msg_tx.clone();
-    tokio::spawn(async move {
-        while let Some(cmd) = rx.recv().await {
-            if bridge.send(Msg::Cmd(cmd)).is_err() {
-                break;
-            }
-        }
-        let _ = bridge.send(Msg::Quit);
-    });
 
     let eng_shared = shared.clone();
-    std::thread::spawn(move || engine_thread(eng_shared, msg_rx));
+    let eng_tx = msg_tx.clone();
+    std::thread::spawn(move || engine_thread(eng_shared, eng_tx, msg_rx));
 
-    // Status publisher at ~20Hz.
-    let pub_shared = shared.clone();
-    let mut int = tokio::time::interval(std::time::Duration::from_millis(50));
-    loop {
-        int.tick().await;
-        let status = snapshot(&pub_shared);
-        let _ = status_tx.send(status);
+    // Both on plain threads: runtime timers can be as coarse as 15.6 ms,
+    // which is not enough to feed a 60 fps display evenly.
+    std::thread::spawn(move || publish_loop(&shared, &status_tx));
+
+    while let Some(cmd) = rx.recv().await {
+        if msg_tx.send(Msg::Cmd(cmd)).is_err() {
+            return;
+        }
+    }
+    let _ = msg_tx.send(Msg::Quit);
+}
+
+/// Publish about 60 times a second while music moves; stay silent while
+/// nothing changes, so an idle player costs nothing.
+fn publish_loop(shared: &Shared, status_tx: &tokio::sync::watch::Sender<AudioStatus>) {
+    let mut analyser = Analyser::new();
+    while !status_tx.is_closed() {
+        let playing = shared.playing.load(Ordering::Relaxed);
+        status_tx.send_if_modified(|st| refresh_status(shared, st, &mut analyser));
+        std::thread::sleep(Duration::from_millis(if playing { 16 } else { 25 }));
     }
 }
 
-fn snapshot(shared: &Shared) -> AudioStatus {
-    let cur = shared.cur.lock();
-    let now_playing = cur.as_ref().map(|l| l.track.clone());
-    let frames = cur.as_ref().map(|l| l.samples.len() / 2).unwrap_or(0);
-    let rate = cur.as_ref().map(|l| l.rate).unwrap_or(48000);
-    drop(cur);
-    let pos = shared.pos.load(Ordering::Relaxed).min(frames as u64);
-    AudioStatus {
-        now_playing,
-        playing: shared.playing.load(Ordering::Relaxed),
-        elapsed_secs: if rate > 0 {
-            pos as f64 / rate as f64
-        } else {
-            0.0
-        },
-        total_secs: if rate > 0 {
-            frames as f64 / rate as f64
-        } else {
-            0.0
-        },
-        volume: shared.volume_f32(),
-        muted: shared.muted.load(Ordering::Relaxed),
-        queue: shared.queue.lock().clone(),
-        history: shared.history.lock().clone(),
-        spectrum: spectrum_from_ring(&shared.ring.lock(), rate),
-        shuffle: shared.shuffle.load(Ordering::Relaxed),
-        repeat: *shared.repeat.lock(),
-        sleep_ms: shared.sleep_at_ms.load(Ordering::Relaxed),
-        sleep_at_end: shared.sleep_at_end.load(Ordering::Relaxed),
-        speed: f32::from_bits(shared.speed.load(Ordering::Relaxed)),
-        audible: shared.audible.load(Ordering::Relaxed),
+/// Bring `st` up to date in place; true when anything the UI shows moved.
+fn refresh_status(shared: &Shared, st: &mut AudioStatus, analyser: &mut Analyser) -> bool {
+    let playing = shared.playing.load(Ordering::Relaxed);
+    let rev = shared.rev.load(Ordering::Relaxed);
+    let mut changed = false;
+
+    let window = {
+        let deck = shared.deck.lock();
+        let (elapsed, total) = match deck.cur.as_ref() {
+            Some(l) if l.rate > 0 => {
+                let rate = l.rate as f64;
+                let total = l.frames() as f64;
+                (deck.pos.min(total) / rate, total / rate)
+            }
+            _ => (0.0, 0.0),
+        };
+        if st.elapsed_secs != elapsed || st.total_secs != total {
+            st.elapsed_secs = elapsed;
+            st.total_secs = total;
+            changed = true;
+        }
+        if st.rev != rev {
+            st.now_playing = deck.cur.as_ref().map(|l| l.track.clone());
+        }
+        // Analyse the decoded samples at the needle: no copying on the
+        // audio thread, and the bars stay alive when muted or silent.
+        deck.cur
+            .as_ref()
+            .filter(|_| playing)
+            .map(|l| (l.samples.clone(), deck.pos as usize, l.rate))
+    };
+    let spectrum = match window {
+        Some((samples, pos, rate)) => {
+            fill_scope(&mut st.scope, &samples, pos);
+            analyser.at(&samples, pos, rate)
+        }
+        None => {
+            st.scope.clear();
+            [0.0; 32]
+        }
+    };
+    if st.spectrum != spectrum {
+        st.spectrum = spectrum;
+        changed = true;
     }
+    if st.rev != rev {
+        st.queue = shared.queue.lock().clone().into();
+        st.notice = shared.notice.lock().clone();
+        st.rev = rev;
+        changed = true;
+    }
+
+    fn put<T: PartialEq>(slot: &mut T, value: T, changed: &mut bool) {
+        if *slot != value {
+            *slot = value;
+            *changed = true;
+        }
+    }
+    let relaxed = Ordering::Relaxed;
+    put(&mut st.playing, playing, &mut changed);
+    put(&mut st.volume, f32::from_bits(shared.volume.load(relaxed)), &mut changed);
+    put(&mut st.muted, shared.muted.load(relaxed), &mut changed);
+    put(&mut st.shuffle, shared.shuffle.load(relaxed), &mut changed);
+    put(&mut st.repeat, *shared.repeat.lock(), &mut changed);
+    put(&mut st.sleep_ms, shared.sleep_at_ms.load(relaxed), &mut changed);
+    put(&mut st.sleep_at_end, shared.sleep_at_end.load(relaxed), &mut changed);
+    put(&mut st.speed, f32::from_bits(shared.speed.load(relaxed)), &mut changed);
+    put(&mut st.audible, shared.audible.load(relaxed), &mut changed);
+    put(&mut st.loading, shared.loading.load(relaxed), &mut changed);
+    changed
 }
 
-/// 32 log-spaced bands from the tail of the ring buffer (mono mix).
+/// The waveform just before `pos`, thinned out and started on a rising
+/// zero crossing so a steady tone stands still instead of flickering.
+fn fill_scope(scope: &mut Vec<f32>, samples: &[f32], pos: usize) {
+    const POINTS: usize = 160;
+    const STEP: usize = 6;
+    scope.clear();
+    let end = pos.min(samples.len() / 2);
+    let span = POINTS * STEP;
+    if end < span * 2 {
+        return;
+    }
+    let mono = |i: usize| (samples[i * 2] + samples[i * 2 + 1]) * 0.5;
+    let from = end - span * 2;
+    let start = (from + 1..from + span)
+        .find(|&i| mono(i - 1) <= 0.0 && mono(i) > 0.0)
+        .unwrap_or(from);
+    scope.extend((0..POINTS).map(|i| mono(start + i * STEP)));
+}
+
+/// 32 log-spaced bands from the tail of an interleaved stereo buffer.
 /// Exposed for tests that need to verify band placement directly.
 pub fn test_spectrum_from_ring(ring: &[f32]) -> [f32; 32] {
-    spectrum_from_ring(ring, 48_000)
+    Analyser::new().at(ring, ring.len() / 2, 48_000)
 }
 
-fn spectrum_from_ring(ring: &[f32], rate_u32: u32) -> [f32; 32] {
-    let mut out = [0f32; 32];
-    let n = ring.len() / 2;
-    if n < 256 {
-        return out;
-    }
-    let start = n.saturating_sub(2048);
-    let window: Vec<f32> = (start..n)
-        .map(|i| (ring[i * 2] + ring[i * 2 + 1]) * 0.5)
-        .collect();
-    let m = window.len();
-    // The analyser runs at the live rate (tempo fix) — never assume 48 kHz.
-    let sample_rate = rate_u32.max(1) as f32;
-    let f_min = 40.0f32;
-    let f_max = (sample_rate / 2.0).min(16_000.0);
-    // Bin resolution of the analysis window: bins per Hz. The old code used
-    // the frequency in Hz directly as a bin index, which pushed the first
-    // band up to ~900 Hz and made bass invisible. Convert properly.
-    let bins_per_hz = m as f32 / sample_rate;
-    for (b, band) in out.iter_mut().enumerate() {
-        let f0 = f_min * (f_max / f_min).powf(b as f32 / 32.0);
-        let f1 = f_min * (f_max / f_min).powf((b + 1) as f32 / 32.0);
-        let k = (f0 * bins_per_hz).floor() as usize;
-        let k_end = ((f1 * bins_per_hz).ceil() as usize).max(k + 1);
-        let mut mag = 0f32;
-        for kk in k..k_end.min(m / 2) {
-            let (mut re, mut im) = (0f32, 0f32);
-            let w = 2.0 * std::f32::consts::PI * kk as f32 / m as f32;
-            for (i, s) in window.iter().enumerate() {
-                let ph = w * i as f32;
-                re += s * ph.cos();
-                im -= s * ph.sin();
-            }
-            mag = mag.max(((re * re + im * im).sqrt()) / m as f32);
+const FFT_SIZE: usize = 4096;
+
+/// Windowed FFT with its tables and scratch space kept between frames.
+struct Analyser {
+    hann: Vec<f32>,
+    /// cos/sin for each step of the largest butterfly.
+    twiddle: Vec<(f32, f32)>,
+    re: Vec<f32>,
+    im: Vec<f32>,
+}
+
+impl Analyser {
+    fn new() -> Self {
+        let tau = 2.0 * std::f32::consts::PI;
+        Analyser {
+            hann: (0..FFT_SIZE)
+                .map(|i| 0.5 - 0.5 * (tau * i as f32 / FFT_SIZE as f32).cos())
+                .collect(),
+            twiddle: (0..FFT_SIZE / 2)
+                .map(|i| {
+                    let a = -tau * i as f32 / FFT_SIZE as f32;
+                    (a.cos(), a.sin())
+                })
+                .collect(),
+            re: vec![0.0; FFT_SIZE],
+            im: vec![0.0; FFT_SIZE],
         }
-        let db = 20.0 * (mag.max(1e-6)).log10();
-        *band = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
     }
-    out
+
+    /// Bands for the audio just before frame `pos` of interleaved stereo.
+    fn at(&mut self, samples: &[f32], pos: usize, rate: u32) -> [f32; 32] {
+        let mut out = [0f32; 32];
+        let end = pos.min(samples.len() / 2);
+        let have = end.min(FFT_SIZE);
+        if have < 256 {
+            return out;
+        }
+        // Stretch the window over what exists, so the first moments of a
+        // track (and short buffers) are not cut off by its edge.
+        let start = end - have;
+        self.im.fill(0.0);
+        self.re.fill(0.0);
+        for i in 0..have {
+            let f = (start + i) * 2;
+            let w = self.hann[i * FFT_SIZE / have];
+            self.re[i] = (samples[f] + samples[f + 1]) * 0.5 * w;
+        }
+        self.fft();
+        let rate = rate.max(1) as f32;
+        let f_min = 40.0f32;
+        let f_max = (rate / 2.0).min(16_000.0);
+        let bins_per_hz = FFT_SIZE as f32 / rate;
+        let half = FFT_SIZE / 2;
+        // The window halves the level; undo that along with the length.
+        let scale = 2.0 / have as f32;
+        let mag = |k: usize| {
+            let k = k.min(half - 1);
+            (self.re[k] * self.re[k] + self.im[k] * self.im[k]).sqrt() * scale
+        };
+        for (b, band) in out.iter_mut().enumerate() {
+            let edge = |x: f32| f_min * (f_max / f_min).powf(x / 32.0) * bins_per_hz;
+            let (k0, k1) = (edge(b as f32), edge(b as f32 + 1.0));
+            // Bass bands are narrower than one bin: read between bins so
+            // neighbours differ smoothly instead of moving in lockstep.
+            let mid = (k0 + k1) * 0.5;
+            let lo = mid.floor();
+            let mut m = interp_frame(mag(lo as usize), mag(lo as usize + 1), mid - lo);
+            for k in k0.ceil() as usize..k1.ceil() as usize {
+                m = m.max(mag(k));
+            }
+            // Music thins out toward the top; a gentle tilt keeps the
+            // whole width moving instead of only the left third.
+            let db = 20.0 * m.max(1e-6).log10() + b as f32 * 0.4;
+            *band = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
+        }
+        out
+    }
+
+    /// In-place radix-2 FFT of `re`/`im`.
+    fn fft(&mut self) {
+        let n = FFT_SIZE;
+        let bits = n.trailing_zeros();
+        for i in 0..n {
+            let j = i.reverse_bits() >> (usize::BITS - bits);
+            if j > i {
+                self.re.swap(i, j);
+                self.im.swap(i, j);
+            }
+        }
+        let mut len = 2;
+        while len <= n {
+            let half = len / 2;
+            let step = n / len;
+            for base in (0..n).step_by(len) {
+                for k in 0..half {
+                    let (c, s) = self.twiddle[k * step];
+                    let (a, b) = (base + k, base + k + half);
+                    let tr = self.re[b] * c - self.im[b] * s;
+                    let ti = self.re[b] * s + self.im[b] * c;
+                    self.re[b] = self.re[a] - tr;
+                    self.im[b] = self.im[a] - ti;
+                    self.re[a] += tr;
+                    self.im[a] += ti;
+                }
+            }
+            len *= 2;
+        }
+    }
 }
 
-fn engine_thread(shared: Arc<Shared>, msg_rx: std::sync::mpsc::Receiver<Msg>) {
+/// The engine thread's own bookkeeping.
+struct Engine {
+    shared: Arc<Shared>,
+    tx: std::sync::mpsc::Sender<Msg>,
+    /// Queue head being decoded in the background, by id.
+    preloading: Option<String>,
+    /// Unplayable tracks skipped in a row; stops a folder of broken files
+    /// from spinning forever on repeat-all.
+    misses: usize,
+}
+
+fn engine_thread(
+    shared: Arc<Shared>,
+    tx: std::sync::mpsc::Sender<Msg>,
+    msg_rx: std::sync::mpsc::Receiver<Msg>,
+) {
     // Try a real output stream; if the machine has none, keep running on a
     // software clock so the app still plays, seeks and advances tracks.
-    let mut stream = open_stream(&shared).ok();
-    shared.audible.store(stream.is_some(), Ordering::Relaxed);
-    if stream.is_none() {
-        eprintln!("ting audio: no output device; using silent clock");
-        shared.clock.store(true, Ordering::Relaxed);
-    }
-    let mut last_tick = std::time::Instant::now();
+    let mut stream = connect(&shared);
+    let mut retry_at = Instant::now() + Duration::from_secs(5);
+    let mut engine = Engine {
+        shared: shared.clone(),
+        tx,
+        preloading: None,
+        misses: 0,
+    };
+    let mut silent_dsp = Dsp::default();
+    let mut scratch: Vec<f32> = Vec::new();
+    let mut last_tick = Instant::now();
     loop {
-        match msg_rx.recv_timeout(std::time::Duration::from_millis(40)) {
+        // Fine-grained on the silent clock, so progress still glides.
+        let wait = if stream.is_none() && shared.playing.load(Ordering::Relaxed) {
+            10
+        } else {
+            30
+        };
+        match msg_rx.recv_timeout(Duration::from_millis(wait)) {
             Ok(Msg::Quit) => break,
-            Ok(Msg::Cmd(cmd)) => apply_cmd(&shared, cmd),
+            Ok(Msg::Cmd(cmd)) => engine.apply(cmd),
+            Ok(Msg::Loaded {
+                seq,
+                purpose,
+                track,
+                loaded,
+            }) => engine.loaded(seq, purpose, track, loaded),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
-        // Device switch: rebuild the stream, keep position and queue.
-        if shared.rebuild.swap(false, Ordering::Relaxed) {
+        // Device switch, or the device went away (headphones unplugged):
+        // rebuild the stream, keeping position and queue.
+        let lost = shared.rebuild.swap(false, Ordering::Relaxed);
+        if lost || (stream.is_none() && Instant::now() >= retry_at) {
             drop(stream.take());
-            match open_stream(&shared) {
-                Ok(s) => {
-                    stream = Some(s);
-                    shared.clock.store(false, Ordering::Relaxed);
-                    shared.audible.store(true, Ordering::Relaxed);
-                }
-                Err(e) => {
-                    eprintln!("ting audio: device switch failed: {e}");
-                    shared.clock.store(true, Ordering::Relaxed);
-                    shared.audible.store(false, Ordering::Relaxed);
-                }
-            }
+            stream = connect(&shared);
+            retry_at = Instant::now() + Duration::from_secs(5);
         }
-        // Sleep timer: auto-pause once, then clear.
-        let deadline_ms = shared.sleep_at_ms.load(Ordering::Relaxed);
-        if deadline_ms > 0 {
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            if now_ms >= deadline_ms && shared.playing.load(Ordering::Relaxed) {
-                shared.playing.store(false, Ordering::Relaxed);
-                shared.sleep_at_ms.store(0, Ordering::Relaxed);
-            }
+        engine.check_sleep();
+        // Nothing consumes samples without a device: run the very same
+        // mixer against the wall clock and throw the sound away.
+        let elapsed = last_tick.elapsed();
+        last_tick = Instant::now();
+        if stream.is_none() {
+            let frames = (elapsed.as_secs_f64().min(1.0) * shared.rate_hz() as f64) as usize;
+            scratch.resize(frames * 2, 0.0);
+            render(&shared, &mut silent_dsp, &mut scratch, 2, shared.rate_hz());
         }
-        if shared.clock.load(Ordering::Relaxed) {
-            tick_silent_clock(&shared, last_tick.elapsed());
-        }
-        last_tick = std::time::Instant::now();
-        drive_advance(&shared);
-        preload_next(&shared);
+        engine.follow_deck();
+        engine.preload();
+        // Free finished tracks here, outside the audio callback.
+        // Draining keeps the list's memory, so the callback never allocates.
+        #[allow(clippy::drain_collect)]
+        let done: Vec<LoadedTrack> = shared.deck.lock().retired.drain(..).collect();
+        drop(done);
     }
+    // Leaving: silence the stream before it is torn down.
+    shared.playing.store(false, Ordering::Relaxed);
 }
 
-/// Advance the play position by wall-clock time when no device consumes
-/// samples. Spectrum stays flat (silent), but progress works.
-fn tick_silent_clock(shared: &Arc<Shared>, delta: std::time::Duration) {
-    if !shared.playing.load(Ordering::Relaxed) {
-        return;
+/// Open the wanted device, falling back to the system default.
+fn connect(shared: &Arc<Shared>) -> Option<cpal::Stream> {
+    let wanted = shared.device_name.lock().clone();
+    let mut opened = open_stream(shared, wanted.as_deref());
+    if let (Err(e), Some(name)) = (&opened, &wanted) {
+        crate::log(&format!("audio: {name}: {e}; using the default device"));
+        opened = open_stream(shared, None);
+        if opened.is_ok() {
+            shared.say(format!("{name} is not available — using the default output"));
+            *shared.device_name.lock() = None;
+        }
     }
-    let cur = shared.cur.lock();
-    let Some(loaded) = cur.as_ref() else { return };
-    let rate = loaded.rate as u64;
-    if rate == 0 {
-        return;
-    }
-    let advance = (delta.as_secs_f64() * rate as f64) as u64;
-    let total = loaded.samples.len() as u64 / 2;
-    let pos = shared.pos.load(Ordering::Relaxed);
-    let new_pos = pos.saturating_add(advance);
-    if new_pos >= total {
-        shared.pos.store(total, Ordering::Relaxed);
-        shared.ended.store(true, Ordering::SeqCst);
-    } else {
-        shared.pos.store(new_pos, Ordering::Relaxed);
-    }
+    shared.audible.store(opened.is_ok(), Ordering::Relaxed);
+    opened
+        .map_err(|e| crate::log(&format!("audio: no output ({e}); using the silent clock")))
+        .ok()
 }
 
-fn apply_cmd(shared: &Arc<Shared>, cmd: AudioCommand) {
-    match cmd {
-        AudioCommand::Play(track) => {
-            if let Some(loaded) = decode::load_for_at(&track, shared.rate_hz()) {
-                push_history(shared, &loaded.track);
-                *shared.cur.lock() = Some(loaded);
-                shared.pos.store(0, Ordering::Relaxed);
-                shared.playing.store(true, Ordering::Relaxed);
+impl Engine {
+    fn apply(&mut self, cmd: AudioCommand) {
+        let shared = self.shared.clone();
+        match cmd {
+            AudioCommand::Play(track) => {
+                self.misses = 0;
+                self.load(track, Purpose::Play);
             }
+            AudioCommand::PlayPause => {
+                if shared.deck.lock().cur.is_some() {
+                    shared.playing.fetch_xor(true, Ordering::Relaxed);
+                } else if !shared.queue.lock().is_empty() {
+                    self.advance(true);
+                }
+            }
+            AudioCommand::Next => {
+                self.misses = 0;
+                self.advance(true);
+            }
+            AudioCommand::Prev => self.previous(),
+            AudioCommand::Seek(secs) => seek_to(&shared, |_| secs),
+            AudioCommand::SeekBy(delta) => seek_to(&shared, |now| now + delta),
+            AudioCommand::SetVolume(v) => {
+                if v.is_finite() {
+                    shared
+                        .volume
+                        .store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+                }
+            }
+            AudioCommand::AddToQueue(t) => {
+                shared.queue.lock().push(t);
+                shared.touch();
+            }
+            AudioCommand::Shuffle => {
+                let on = !shared.shuffle.fetch_xor(true, Ordering::Relaxed);
+                if on {
+                    fastrand::shuffle(&mut shared.queue.lock()[..]);
+                    shared.touch();
+                }
+            }
+            AudioCommand::ToggleMute => {
+                shared.muted.fetch_xor(true, Ordering::Relaxed);
+            }
+            AudioCommand::SetRepeat(mode) => *shared.repeat.lock() = mode,
+            AudioCommand::QueueMove { from, to } => {
+                let mut q = shared.queue.lock();
+                if from < q.len() && to < q.len() {
+                    let item = q.remove(from);
+                    q.insert(to, item);
+                }
+                drop(q);
+                shared.touch();
+            }
+            AudioCommand::QueueRemove(index) => {
+                let mut q = shared.queue.lock();
+                if index < q.len() {
+                    q.remove(index);
+                }
+                drop(q);
+                shared.touch();
+            }
+            AudioCommand::QueueClear => {
+                shared.queue.lock().clear();
+                shared.touch();
+            }
+            AudioCommand::SetCrossfade(secs) => {
+                shared.crossfade_secs.store(secs, Ordering::Relaxed);
+            }
+            AudioCommand::SetSleep(at_ms) => {
+                shared.sleep_at_ms.store(at_ms, Ordering::Relaxed);
+                if at_ms > 0 {
+                    shared.sleep_at_end.store(false, Ordering::Relaxed);
+                }
+            }
+            AudioCommand::SetSleepEnd(arm) => {
+                shared.sleep_at_end.store(arm, Ordering::Relaxed);
+                if arm {
+                    shared.sleep_at_ms.store(0, Ordering::Relaxed);
+                }
+            }
+            AudioCommand::SetSpeed(speed) => {
+                if speed.is_finite() {
+                    shared
+                        .speed
+                        .store(speed.clamp(0.5, 2.0).to_bits(), Ordering::Relaxed);
+                }
+            }
+            AudioCommand::SetDevice(name) => {
+                let mut current = shared.device_name.lock();
+                if *current != name {
+                    *current = name;
+                    shared.rebuild.store(true, Ordering::Relaxed);
+                }
+            }
+            AudioCommand::SetEq(name) => {
+                if let Some(p) = ting_core::eq_by_name(&name) {
+                    *shared.eq_bands.lock() = p.bands();
+                }
+            }
+            AudioCommand::SmartShuffle => self.smart_shuffle(),
         }
-        AudioCommand::PlayPause => {
-            let playing = !shared.playing.load(Ordering::Relaxed);
-            shared.playing.store(playing, Ordering::Relaxed);
-        }
-        AudioCommand::Next => advance(shared, true),
-        AudioCommand::Prev => {
-            let mut hist = shared.history.lock();
-            if hist.len() >= 2 {
-                let keep = hist.len() - 1;
-                hist.truncate(keep);
-                if let Some(prev) = hist.pop() {
-                    drop(hist);
-                    push_history(shared, &prev.clone());
-                    if let Some(loaded) = decode::load_for_at(&prev, shared.rate_hz()) {
-                        *shared.cur.lock() = Some(loaded);
-                        shared.pos.store(0, Ordering::Relaxed);
-                        shared.playing.store(true, Ordering::Relaxed);
+    }
+
+    /// Least recently played first: history is oldest-first, so an early
+    /// index means long ago, and never-played tracks lead the pack. A
+    /// little jitter keeps it from feeling mechanically sorted.
+    fn smart_shuffle(&self) {
+        let shared = &self.shared;
+        let hist = shared.history.lock().clone();
+        let mut q = shared.queue.lock();
+        let mut keyed: Vec<(f32, Track)> = q
+            .drain(..)
+            .map(|t| {
+                let last = hist
+                    .iter()
+                    .position(|h| h.id == t.id)
+                    .map_or(0.0, |i| (i + 2) as f32);
+                (last + fastrand::f32() * 1.5, t)
+            })
+            .collect();
+        keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+        q.extend(keyed.into_iter().map(|(_, t)| t));
+        drop(q);
+        shared.shuffle.store(true, Ordering::Relaxed);
+        shared.touch();
+    }
+
+    /// Decode on a thread of its own: a long file must never hold up
+    /// pause, seek or volume.
+    fn load(&mut self, track: Track, purpose: Purpose) {
+        let shared = &self.shared;
+        let seq = match purpose {
+            Purpose::Play => {
+                shared.loading.store(true, Ordering::Relaxed);
+                shared.load_seq.fetch_add(1, Ordering::SeqCst) + 1
+            }
+            Purpose::Preload => {
+                self.preloading = Some(track.id.clone());
+                0
+            }
+        };
+        let tx = self.tx.clone();
+        let rate = shared.rate_hz();
+        let latest = shared.load_seq.clone();
+        std::thread::spawn(move || {
+            // A newer pick makes this one pointless: stop decoding it.
+            let stale = || purpose == Purpose::Play && latest.load(Ordering::SeqCst) != seq;
+            let loaded = decode::load_unless(&track, rate, &stale);
+            let _ = tx.send(Msg::Loaded {
+                seq,
+                purpose,
+                track,
+                loaded,
+            });
+        });
+    }
+
+    fn loaded(&mut self, seq: u64, purpose: Purpose, track: Track, loaded: Option<LoadedTrack>) {
+        let shared = self.shared.clone();
+        match purpose {
+            Purpose::Play => {
+                if seq != shared.load_seq.load(Ordering::SeqCst) {
+                    return;
+                }
+                shared.loading.store(false, Ordering::Relaxed);
+                match loaded {
+                    Some(l) => self.start(l),
+                    None => {
+                        shared.say(format!("Can't play {} — skipping it", track.title));
+                        self.misses += 1;
+                        // Something is still playing: leave it alone.
+                        let idle = {
+                            let d = shared.deck.lock();
+                            match &d.cur {
+                                None => true,
+                                Some(l) => d.pos >= l.frames() as f64,
+                            }
+                        };
+                        if idle && self.misses <= 25 {
+                            self.advance(false);
+                        }
                     }
                 }
-            } else {
-                shared.pos.store(0, Ordering::Relaxed);
             }
-        }
-        AudioCommand::Seek(secs) => {
-            let cur = shared.cur.lock();
-            if let Some(l) = cur.as_ref() {
-                let frames = (secs.max(0.0) * l.rate as f64) as u64;
-                shared
-                    .pos
-                    .store(frames.min(l.samples.len() as u64 / 2), Ordering::Relaxed);
-            }
-        }
-        AudioCommand::SetVolume(v) => shared.set_volume_f32(v.clamp(0.0, 1.0)),
-        AudioCommand::AddToQueue(t) => shared.queue.lock().push(t),
-        AudioCommand::Shuffle => {
-            let sh = !shared.shuffle.load(Ordering::Relaxed);
-            shared.shuffle.store(sh, Ordering::Relaxed);
-            if sh {
+            Purpose::Preload => {
+                if self.preloading.as_deref() == Some(track.id.as_str()) {
+                    self.preloading = None;
+                }
                 let mut q = shared.queue.lock();
-                // The explicit deref is required through the MutexGuard;
-                // clippy's auto-deref suggestion does not compile here.
-                #[allow(clippy::explicit_auto_deref)]
-                fastrand::shuffle(&mut *q);
+                if q.first().map(|t| &t.id) != Some(&track.id) {
+                    return; // the queue moved on while this was decoding
+                }
+                match loaded {
+                    Some(l) => shared.deck.lock().next = Some(l),
+                    None => {
+                        q.remove(0);
+                        drop(q);
+                        shared.say(format!("Can't play {} — skipping it", track.title));
+                    }
+                }
             }
         }
-        AudioCommand::ToggleMute => {
-            let m = !shared.muted.load(Ordering::Relaxed);
-            shared.muted.store(m, Ordering::Relaxed);
+    }
+
+    /// Put a decoded track on the deck and play it from the top.
+    fn start(&mut self, loaded: LoadedTrack) {
+        let shared = &self.shared;
+        self.misses = 0;
+        push_history(shared, &loaded.track);
+        let mut deck = shared.deck.lock();
+        if let Some(old) = deck.cur.replace(loaded) {
+            deck.retired.push(old);
         }
-        AudioCommand::SetRepeat(mode) => {
-            *shared.repeat.lock() = mode;
+        deck.pos = 0.0;
+        deck.fade_from = None;
+        deck.jumped = true;
+        shared.ended.store(false, Ordering::SeqCst);
+        drop(deck);
+        shared.playing.store(true, Ordering::Relaxed);
+        shared.touch();
+    }
+
+    /// Move on to whatever is lined up.
+    fn advance(&mut self, manual: bool) {
+        let shared = self.shared.clone();
+        let repeat = *shared.repeat.lock();
+        shared.ended.store(false, Ordering::SeqCst);
+        let mut queue = shared.queue.lock();
+        if queue.is_empty() && repeat == RepeatMode::All {
+            // Go round again in the order things were played. The track
+            // that just finished is newest, so it comes last.
+            queue.extend(shared.history.lock().iter().cloned());
         }
-        AudioCommand::QueueMove { from, to } => {
-            let mut q = shared.queue.lock();
-            if from < q.len() && to < q.len() {
-                let item = q.remove(from);
-                q.insert(to, item);
+        if queue.is_empty() {
+            drop(queue);
+            let mut deck = shared.deck.lock();
+            if let Some(old) = deck.cur.take() {
+                deck.retired.push(old);
+            }
+            deck.next = None;
+            drop(deck);
+            // Whatever was still loading is no longer wanted either.
+            if manual {
+                shared.load_seq.fetch_add(1, Ordering::SeqCst);
+                shared.loading.store(false, Ordering::Relaxed);
+            }
+            shared.playing.store(false, Ordering::Relaxed);
+            shared.touch();
+            return;
+        }
+        let pick = queue.remove(0);
+        drop(queue);
+        shared.touch();
+        let ready = {
+            let mut deck = shared.deck.lock();
+            match deck.next.take() {
+                Some(n) if n.track.id == pick.id => Some(n),
+                _ => None,
+            }
+        };
+        match ready {
+            Some(n) => {
+                shared.load_seq.fetch_add(1, Ordering::SeqCst);
+                shared.loading.store(false, Ordering::Relaxed);
+                self.start(n);
+            }
+            None => self.load(pick, Purpose::Play),
+        }
+    }
+
+    /// Back to the top of a track that is well under way, otherwise the
+    /// one before it.
+    fn previous(&mut self) {
+        let shared = self.shared.clone();
+        let elapsed = {
+            let d = shared.deck.lock();
+            d.cur.as_ref().map(|l| d.pos / l.rate.max(1) as f64)
+        };
+        let mut hist = shared.history.lock();
+        // With nothing on the deck the newest entry is itself "previous".
+        let back = if elapsed.is_some() { 2 } else { 1 };
+        if elapsed.unwrap_or(0.0) > 3.0 || hist.len() < back {
+            drop(hist);
+            seek_to(&shared, |_| 0.0);
+            return;
+        }
+        let keep = hist.len() - back;
+        let prev = hist[keep].clone();
+        hist.truncate(keep);
+        drop(hist);
+        self.load(prev, Purpose::Play);
+    }
+
+    /// Sleep timer: auto-pause once, then clear.
+    fn check_sleep(&self) {
+        let deadline = self.shared.sleep_at_ms.load(Ordering::Relaxed);
+        if deadline == 0 {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        if now >= deadline {
+            // Cleared even when already paused, or the next press of play
+            // would be cut off straight away.
+            self.shared.sleep_at_ms.store(0, Ordering::Relaxed);
+            self.shared.playing.store(false, Ordering::Relaxed);
+        }
+    }
+
+    /// Catch up with what the callback did, and tell it what it may do.
+    fn follow_deck(&mut self) {
+        let shared = self.shared.clone();
+        if shared.rolled.swap(false, Ordering::SeqCst) {
+            let track = shared.deck.lock().cur.as_ref().map(|l| l.track.clone());
+            if let Some(track) = track {
+                let mut q = shared.queue.lock();
+                if let Some(i) = q.iter().position(|t| t.id == track.id) {
+                    q.remove(i);
+                }
+                drop(q);
+                push_history(&shared, &track);
+                shared.touch();
             }
         }
-        AudioCommand::QueueRemove(index) => {
-            let mut q = shared.queue.lock();
-            if index < q.len() {
-                q.remove(index);
+        if shared.ended.swap(false, Ordering::SeqCst) {
+            if shared.sleep_at_end.swap(false, Ordering::SeqCst) {
+                shared.playing.store(false, Ordering::SeqCst);
+            } else if !shared.loading.load(Ordering::Relaxed) {
+                self.advance(false);
             }
         }
-        AudioCommand::QueueClear => {
-            shared.queue.lock().clear();
-        }
-        AudioCommand::SetCrossfade(secs) => {
-            shared.crossfade_secs.store(secs, Ordering::Relaxed);
-        }
-        AudioCommand::SetSleep(at_ms) => {
-            shared.sleep_at_ms.store(at_ms, Ordering::Relaxed);
-            if at_ms > 0 {
-                shared.sleep_at_end.store(false, Ordering::Relaxed);
+        let repeat_one = *shared.repeat.lock() == RepeatMode::One;
+        let sleeping = shared.sleep_at_end.load(Ordering::Relaxed);
+        let mut deck = shared.deck.lock();
+        deck.loop_one = repeat_one && !sleeping;
+        deck.chain = !repeat_one && !sleeping;
+    }
+
+    /// Keep the head of the queue decoded and ready. Its row stays in the
+    /// queue, which is what the panel shows, until it really plays.
+    fn preload(&mut self) {
+        let shared = self.shared.clone();
+        let head = shared.queue.lock().first().cloned();
+        {
+            let mut deck = shared.deck.lock();
+            // Removed, reordered or cleared: what was lined up is stale.
+            if deck.next.is_some()
+                && deck.next.as_ref().map(|l| &l.track.id) != head.as_ref().map(|t| &t.id)
+            {
+                deck.fade_from = None;
+                if let Some(old) = deck.next.take() {
+                    deck.retired.push(old);
+                }
+            }
+            if deck.next.is_some() {
+                return;
             }
         }
-        AudioCommand::SetSleepEnd(arm) => {
-            shared.sleep_at_end.store(arm, Ordering::Relaxed);
-            if arm {
-                shared.sleep_at_ms.store(0, Ordering::Relaxed);
-            }
-        }
-        AudioCommand::SetSpeed(speed) => {
-            let safe = speed.clamp(0.5, 2.0);
-            shared.speed.store(safe.to_bits(), Ordering::Relaxed);
-        }
-        AudioCommand::SetDevice(name) => {
-            if *shared.device_name.lock() != name {
-                *shared.device_name.lock() = name;
-                shared.rebuild.store(true, Ordering::Relaxed);
-            }
-        }
-        AudioCommand::SetEq(name) => {
-            if let Some(p) = ting_core::eq_by_name(&name) {
-                *shared.eq_bands.lock() = p.bands();
-            }
-        }
-        AudioCommand::SmartShuffle => {
-            // Least recently played first: history is oldest-first, so an
-            // early index = long ago; never-played tracks lead the pack.
-            // A small jitter keeps it from feeling mechanically sorted.
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            let hist = shared.history.lock().clone();
-            let mut keyed: Vec<(u64, f32, usize)> = shared
-                .queue
-                .lock()
-                .iter()
-                .enumerate()
-                .map(|(i, t)| {
-                    let last = match hist.iter().position(|h| h.id == t.id) {
-                        Some(idx) => now_ms - (hist.len() - idx) as u64 * 60_000,
-                        None => 0,
-                    };
-                    let jitter = fastrand::f32() * 900.0;
-                    (last.saturating_sub(jitter as u64), jitter, i)
-                })
-                .collect();
-            keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.partial_cmp(&b.1).unwrap()));
-            let mut q = shared.queue.lock();
-            let old = q.clone();
-            for (slot, k) in keyed.iter().enumerate() {
-                q[slot] = old[k.2].clone();
-            }
-            shared.shuffle.store(true, Ordering::Relaxed);
+        if let (Some(t), None) = (head, &self.preloading) {
+            self.load(t, Purpose::Preload);
         }
     }
 }
 
-fn push_history(shared: &Arc<Shared>, track: &Track) {
+/// Move the needle: `f` maps the current second to the wanted one.
+fn seek_to(shared: &Shared, f: impl Fn(f64) -> f64) {
+    let mut deck = shared.deck.lock();
+    let Some((rate, frames)) = deck.cur.as_ref().map(|l| (l.rate as f64, l.frames())) else {
+        return;
+    };
+    let secs = f(deck.pos / rate.max(1.0));
+    if secs.is_finite() {
+        deck.pos = (secs.max(0.0) * rate).min(frames as f64);
+        deck.fade_from = None;
+        deck.jumped = true;
+    }
+}
+
+fn push_history(shared: &Shared, track: &Track) {
     let mut hist = shared.history.lock();
     hist.retain(|t| t.id != track.id);
     hist.push(track.clone());
@@ -530,97 +1020,9 @@ fn push_history(shared: &Arc<Shared>, track: &Track) {
     }
 }
 
-fn advance(shared: &Arc<Shared>, manual: bool) {
-    let repeat = *shared.repeat.lock();
-    // Repeat-one: rewind the current track instead of moving on.
-    if repeat == RepeatMode::One && !manual && shared.cur.lock().is_some() {
-        shared.pos.store(0, Ordering::Relaxed);
-        shared.playing.store(true, Ordering::Relaxed);
-        shared.ended.store(false, Ordering::Relaxed);
-        return;
-    }
-    let next_loaded = shared.next.lock().take();
-    let mut queue = shared.queue.lock();
-    if queue.is_empty() && repeat == RepeatMode::All && !manual {
-        // Repeat-all: refill the queue from history (oldest first).
-        let hist = shared.history.lock();
-        let start = hist.len().saturating_sub(1);
-        for t in hist[..start].iter().rev() {
-            queue.push(t.clone());
-        }
-    }
-    let pick = if let Some(loaded) = &next_loaded {
-        // The preloaded track stayed visible in the queue; remove that
-        // exact row now that it is actually becoming the current track.
-        if let Some(pos) = queue.iter().position(|t| t.id == loaded.track.id) {
-            queue.remove(pos);
-        }
-        None
-    } else if shared.shuffle.load(Ordering::Relaxed) && !queue.is_empty() {
-        let i = fastrand::usize(0..queue.len());
-        Some(queue.swap_remove(i))
-    } else if !queue.is_empty() {
-        Some(queue.remove(0))
-    } else {
-        None
-    };
-    let loaded = next_loaded.or_else(|| {
-        pick.as_ref()
-            .and_then(|t| decode::load_for_at(t, shared.rate_hz()))
-    });
-    if let Some(loaded) = loaded {
-        let _ = manual;
-        push_history(shared, &loaded.track);
-        *shared.cur.lock() = Some(loaded);
-        shared.pos.store(0, Ordering::Relaxed);
-        shared.playing.store(true, Ordering::Relaxed);
-    } else {
-        *shared.cur.lock() = None;
-        shared.playing.store(false, Ordering::Relaxed);
-    }
-    shared.ended.store(false, Ordering::Relaxed);
-}
-
-fn drive_advance(shared: &Arc<Shared>) {
-    if shared.ended.swap(false, Ordering::SeqCst) {
-        if shared.sleep_at_end.swap(false, Ordering::SeqCst) {
-            shared.playing.store(false, Ordering::SeqCst);
-            return;
-        }
-        advance(shared, false);
-    }
-}
-
-fn preload_next(shared: &Arc<Shared>) {
-    if shared.next.lock().is_some() {
-        return;
-    }
-    // Keep preloaded rows in the pending queue: the status snapshot (and
-    // therefore the Queue panel) is the source of truth for what is lined
-    // up. Taking the row out here makes the first add vanish once the
-    // engine preloads it. advance() removes the row when it actually plays.
-    let first = {
-        let queue = shared.queue.lock();
-        if queue.is_empty() {
-            None
-        } else if shared.shuffle.load(Ordering::Relaxed) {
-            let idx = fastrand::usize(0..queue.len());
-            Some(queue[idx].clone())
-        } else {
-            Some(queue[0].clone())
-        }
-    };
-    if let Some(t) = first {
-        if let Some(loaded) = decode::load_for_at(&t, shared.rate_hz()) {
-            *shared.next.lock() = Some(loaded);
-        }
-    }
-}
-
-fn open_stream(shared: &Arc<Shared>) -> Result<cpal::Stream, String> {
+fn open_stream(shared: &Arc<Shared>, wanted: Option<&str>) -> Result<cpal::Stream, String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
-    let wanted = shared.device_name.lock().clone();
     let device = match wanted {
         Some(name) => host
             .output_devices()
@@ -635,146 +1037,182 @@ fn open_stream(shared: &Arc<Shared>) -> Result<cpal::Stream, String> {
         .default_output_config()
         .map_err(|e| format!("audio config: {e}"))?;
     let rate = cfg.sample_rate().0;
-    let channels = cfg.channels() as usize;
-    // Rate-consistent playback (tempo fix): the device's real rate is
-    // the decode target and the rate all math shares — never assume
-    // 48 kHz.
+    let format = cfg.sample_format();
+    let cfg: cpal::StreamConfig = cfg.into();
+    let stream = match format {
+        cpal::SampleFormat::F32 => build::<f32>(shared, &device, &cfg),
+        cpal::SampleFormat::I16 => build::<i16>(shared, &device, &cfg),
+        cpal::SampleFormat::U16 => build::<u16>(shared, &device, &cfg),
+        cpal::SampleFormat::I32 => build::<i32>(shared, &device, &cfg),
+        // Let the backend have a go at converting anything rarer.
+        _ => build::<f32>(shared, &device, &cfg),
+    }?;
+    stream.play().map_err(|e| format!("start stream: {e}"))?;
     if rate > 0 {
         shared.device_rate.store(rate, Ordering::Relaxed);
     }
-    let stream_cfg: cpal::StreamConfig = cfg.into();
-    let shared_cb = shared.clone();
-    let stream = device
-        .build_output_stream(
-            &stream_cfg,
-            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                callback(&shared_cb, data, channels);
-            },
-            |err| eprintln!("ting audio stream error: {err}"),
-            None,
-        )
-        .map_err(|e| format!("open stream: {e}"))?;
-    stream.play().map_err(|e| format!("start stream: {e}"))?;
     Ok(stream)
 }
 
-fn callback(shared: &Arc<Shared>, data: &mut [f32], channels: usize) {
-    let volume = shared.volume_f32();
-    let cur = shared.cur.lock();
-    let playing = shared.playing.load(Ordering::Relaxed);
-    let samples = cur.as_ref().map(|l| l.samples.clone());
-    let _cur_frames = cur.as_ref().map(|l| l.samples.len() / 2).unwrap_or(0);
-    let cur_rate = cur.as_ref().map(|l| l.rate).unwrap_or(48_000);
-    drop(cur);
-    // Crossfade source: the preloaded next track, when enabled.
-    let fade_secs = shared.crossfade_secs.load(Ordering::Relaxed);
-    let next_samples = if fade_secs > 0 {
-        shared.next.lock().as_ref().map(|l| l.samples.clone())
-    } else {
-        None
-    };
-    let (g_bass, g_mid, g_treble) = *shared.eq_bands.lock();
-    // One-pole split coefficients at ~250 Hz / ~4 kHz (48 kHz assumed).
-    let a_low = 1.0 - (-2.0 * std::f32::consts::PI * 250.0 / 48000.0).exp();
-    let a_high = 1.0 - (-2.0 * std::f32::consts::PI * 4000.0 / 48000.0).exp();
-    let mut lp1 = 0.0f32;
-    let mut lp2 = 0.0f32;
-    let mut hp1 = 0.0f32;
-    let mut hp2 = 0.0f32;
-    let mut pos = shared.pos.load(Ordering::Relaxed);
-    let mut ring = shared.ring.lock();
-    ring.clear();
-    let mut wrote = 0usize;
-    let eq_on =
-        (g_bass - 1.0).abs() > 1e-3 || (g_mid - 1.0).abs() > 1e-3 || (g_treble - 1.0).abs() > 1e-3;
-    if let (true, Some(s)) = (playing, samples) {
-        let frames_total = s.len() / 2;
-        let out_frames = data.len() / channels.max(1);
-        let fade_frames = if next_samples.is_some() {
-            (fade_secs as usize).saturating_mul(cur_rate as usize)
-        } else {
-            0
-        };
-        let fade_start = frames_total.saturating_sub(fade_frames);
-        let speed = f32::from_bits(shared.speed.load(Ordering::Relaxed)).clamp(0.5, 2.0);
-        let mut src_pos = pos as f64;
-        let mut i = 0usize;
-        while i < out_frames {
-            let idx = src_pos as usize;
-            if idx >= frames_total {
-                shared.ended.store(true, Ordering::SeqCst);
-                break;
-            }
-            let in_fade = fade_frames > 0 && idx >= fade_start;
-            // Linear interpolation between adjacent source frames keeps
-            // modest speed changes smooth instead of clicking.
-            let frac = (src_pos - idx as f64) as f32;
-            let lerp = |a: f32, b: f32| interp_frame(a, b, frac);
-            let (mut l, mut r) = if idx + 1 < frames_total {
-                (
-                    lerp(s[idx * 2], s[(idx + 1) * 2]) * volume,
-                    lerp(s[idx * 2 + 1], s[(idx + 1) * 2 + 1]) * volume,
-                )
-            } else {
-                (s[idx * 2] * volume, s[idx * 2 + 1] * volume)
-            };
-            if in_fade {
-                let t = (idx - fade_start) as f32 / fade_frames as f32;
-                l *= 1.0 - t;
-                r *= 1.0 - t;
-                if let Some(ns) = &next_samples {
-                    let off = idx - fade_start;
-                    if (off + 1) * 2 <= ns.len() {
-                        l += ns[off * 2] * volume * t;
-                        r += ns[off * 2 + 1] * volume * t;
-                    }
+fn build<T>(
+    shared: &Arc<Shared>,
+    device: &cpal::Device,
+    cfg: &cpal::StreamConfig,
+) -> Result<cpal::Stream, String>
+where
+    T: cpal::SizedSample + cpal::FromSample<f32>,
+{
+    use cpal::traits::DeviceTrait;
+    let channels = cfg.channels as usize;
+    let rate = cfg.sample_rate.0;
+    let shared_cb = shared.clone();
+    let shared_err = shared.clone();
+    let mut dsp = Dsp::default();
+    let mut mix: Vec<f32> = Vec::new();
+    device
+        .build_output_stream(
+            cfg,
+            move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+                mix.resize(data.len(), 0.0);
+                render(&shared_cb, &mut dsp, &mut mix, channels, rate);
+                for (out, s) in data.iter_mut().zip(&mix) {
+                    *out = T::from_sample(*s);
                 }
-            }
-            if eq_on {
-                // Split, gain, recombine. lp = bass, hp = treble, rest = mid.
-                lp1 += a_low * (l - lp1);
-                lp2 += a_low * (r - lp2);
-                hp1 = l - lp1 - (hp1 * a_high);
-                hp2 = r - lp2 - (hp2 * a_high);
-                let mid_l = l - lp1 - hp1;
-                let mid_r = r - lp2 - hp2;
-                l = lp1 * g_bass + mid_l * g_mid + hp1 * g_treble;
-                r = lp2 * g_bass + mid_r * g_mid + hp2 * g_treble;
-            }
-            ring.extend_from_slice(&[l, r]);
-            match channels {
-                1 => data[i] = (l + r) * 0.5,
-                2 => {
-                    data[i * 2] = l;
-                    data[i * 2 + 1] = r;
-                }
-                n => {
-                    for c in 0..n {
-                        data[i * n + c] = if c == 0 {
-                            l
-                        } else if c == 1 {
-                            r
-                        } else {
-                            0.0
-                        };
-                    }
-                }
-            }
-            src_pos += speed as f64;
-            pos = idx as u64;
-            i += 1;
-            wrote += 1;
-        }
-        if wrote * channels < data.len() {
-            data[wrote * channels..].fill(0.0);
-        }
-    } else {
-        data.fill(0.0);
+            },
+            move |err| {
+                crate::log(&format!("audio stream: {err}"));
+                shared_err.rebuild.store(true, Ordering::Relaxed);
+            },
+            None,
+        )
+        .map_err(|e| format!("open stream: {e}"))
+}
+
+/// Filter and gain memory that has to survive from one callback to the
+/// next; starting over each time is audible as a buzz.
+#[derive(Default)]
+struct Dsp {
+    low: [f32; 2],
+    high: [f32; 2],
+    /// Gain actually applied, gliding toward the wanted one.
+    gain: f32,
+}
+
+/// Interleaved stereo frame at a fractional position (linear).
+fn frame_at(s: &[f32], pos: f64) -> (f32, f32) {
+    let i = pos as usize;
+    let last = s.len() / 2 - 1;
+    if i >= last {
+        return (s[last * 2], s[last * 2 + 1]);
     }
-    shared.pos.store(pos, Ordering::Relaxed);
-    if ring.len() > RING_FRAMES * 2 {
-        let cut = ring.len() - RING_FRAMES * 2;
-        ring.drain(0..cut);
+    let frac = (pos - i as f64) as f32;
+    (
+        interp_frame(s[i * 2], s[i * 2 + 2], frac),
+        interp_frame(s[i * 2 + 1], s[i * 2 + 3], frac),
+    )
+}
+
+/// Fill `data` with the next stretch of audio and move the needle.
+fn render(shared: &Shared, dsp: &mut Dsp, data: &mut [f32], channels: usize, out_rate: u32) {
+    let channels = channels.max(1);
+    let out_rate = out_rate.max(1) as f32;
+    let target = shared.target_gain();
+    let playing = shared.playing.load(Ordering::Relaxed);
+    let speed = shared.speed_f64();
+    let fade_secs = shared.crossfade_secs.load(Ordering::Relaxed) as f64;
+    let (g_bass, g_mid, g_treble) = *shared.eq_bands.lock();
+    let eq_on = [g_bass, g_mid, g_treble]
+        .iter()
+        .any(|g| (g - 1.0).abs() > 1e-3);
+    let pole = |hz: f32| 1.0 - (-2.0 * std::f32::consts::PI * hz / out_rate).exp();
+    let (a_low, a_high) = (pole(250.0), pole(4000.0));
+    // Volume, mute and pause all glide over a few milliseconds.
+    let a_gain = pole(60.0);
+
+    let mut deck = shared.deck.lock();
+    if std::mem::take(&mut deck.jumped) {
+        dsp.gain = 0.0;
+    }
+    for out in data.chunks_mut(channels) {
+        // Paused: finish the short fade-out, then hold still.
+        if !playing && dsp.gain < 1e-4 {
+            dsp.gain = 0.0;
+            out.fill(0.0);
+            continue;
+        }
+        let d = &mut *deck;
+        // The end of the track: loop it, roll on, or report and stop.
+        if let Some(cur) = &d.cur {
+            let total = cur.frames() as f64;
+            if d.pos >= total || cur.samples.is_empty() {
+                let from = d.fade_from.take();
+                if d.loop_one && total > 0.0 {
+                    d.pos -= total;
+                } else if d.chain && playing && d.next.is_some() {
+                    // Pick up exactly where the crossfade left the next
+                    // track, or at its first sample without one.
+                    let consumed = from.map_or(d.pos - total, |f| total - f);
+                    let rate = cur.rate.max(1) as f64;
+                    if let Some(old) = std::mem::replace(&mut d.cur, d.next.take()) {
+                        d.retired.push(old);
+                    }
+                    let to_rate = d.cur.as_ref().map_or(rate, |l| l.rate as f64);
+                    d.pos = consumed.max(0.0) * to_rate / rate;
+                    shared.rolled.store(true, Ordering::SeqCst);
+                } else {
+                    if playing {
+                        shared.ended.store(true, Ordering::SeqCst);
+                    }
+                    out.fill(0.0);
+                    dsp.gain = 0.0;
+                    continue;
+                }
+            }
+        }
+        let Some(cur) = d.cur.as_ref().filter(|l| !l.samples.is_empty()) else {
+            out.fill(0.0);
+            continue;
+        };
+        let total = cur.frames() as f64;
+        let rate = cur.rate.max(1) as f64;
+        let (mut l, mut r) = frame_at(&cur.samples, d.pos);
+
+        if let Some(next) = d.next.as_ref().filter(|n| d.chain && n.frames() > 1) {
+            // Never longer than half of either track.
+            let span = (fade_secs * rate).min(total / 2.0).min(next.frames() as f64 / 2.0);
+            if span >= 1.0 && d.pos >= total - span {
+                // Counted from where the fade really began, so a track
+                // that finished loading late still comes in from silence.
+                let from = *d.fade_from.get_or_insert(d.pos);
+                let t = ((d.pos - from) / (total - from).max(1.0)).clamp(0.0, 1.0) as f32;
+                let (gn, gc) = (t * std::f32::consts::FRAC_PI_2).sin_cos();
+                let (nl, nr) = frame_at(&next.samples, (d.pos - from) * next.rate as f64 / rate);
+                l = l * gc + nl * gn;
+                r = r * gc + nr * gn;
+            }
+        }
+        if eq_on {
+            for (c, x) in [&mut l, &mut r].into_iter().enumerate() {
+                dsp.low[c] += a_low * (*x - dsp.low[c]);
+                dsp.high[c] += a_high * (*x - dsp.high[c]);
+                let (bass, treble) = (dsp.low[c], *x - dsp.high[c]);
+                let mid = dsp.high[c] - dsp.low[c];
+                *x = bass * g_bass + mid * g_mid + treble * g_treble;
+            }
+        }
+        dsp.gain += a_gain * (target - dsp.gain);
+        l = (l * dsp.gain).clamp(-1.0, 1.0);
+        r = (r * dsp.gain).clamp(-1.0, 1.0);
+        match out {
+            [mono] => *mono = (l + r) * 0.5,
+            [a, b, rest @ ..] => {
+                *a = l;
+                *b = r;
+                rest.fill(0.0);
+            }
+            [] => {}
+        }
+        d.pos += speed * rate / out_rate as f64;
     }
 }
 
@@ -816,10 +1254,9 @@ pub async fn prev(app: &App) {
 }
 
 pub async fn seek_relative(app: &App, delta: f64) {
-    let status = app.audio_status.borrow().clone();
-    if status.now_playing.is_some() && status.total_secs > 0.0 {
-        let target = (status.elapsed_secs + delta).clamp(0.0, status.total_secs);
-        let _ = app.audio_cmd.send(AudioCommand::Seek(target));
+    let playing = app.audio_status.borrow().now_playing.is_some();
+    if playing {
+        let _ = app.audio_cmd.send(AudioCommand::SeekBy(delta));
     }
 }
 
@@ -844,4 +1281,211 @@ pub fn output_devices() -> Vec<String> {
         .output_devices()
         .map(|iter| iter.filter_map(|d| d.name().ok()).collect())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A track of constant level `v`, `frames` long, at 48 kHz.
+    fn tone(id: &str, v: f32, frames: usize) -> LoadedTrack {
+        let mut track = Track::local(std::path::PathBuf::from(format!("{id}.wav")));
+        track.id = id.into();
+        LoadedTrack {
+            track,
+            samples: Arc::new(vec![v; frames * 2]),
+            rate: 48_000,
+        }
+    }
+
+    fn deck_with(cur: LoadedTrack, next: Option<LoadedTrack>) -> Shared {
+        let s = Shared::new(1.0);
+        s.playing.store(true, Ordering::Relaxed);
+        {
+            let mut d = s.deck.lock();
+            d.cur = Some(cur);
+            d.next = next;
+            d.chain = true;
+        }
+        s
+    }
+
+    fn run(s: &Shared, dsp: &mut Dsp, frames: usize) -> Vec<f32> {
+        let mut out = vec![0.0; frames * 2];
+        render(s, dsp, &mut out, 2, 48_000);
+        out
+    }
+
+    #[test]
+    fn mute_silences_the_output_and_playback_keeps_moving() {
+        let s = deck_with(tone("a", 0.5, 96_000), None);
+        let mut dsp = Dsp::default();
+        assert!(run(&s, &mut dsp, 4800).last().unwrap() > &0.45);
+        s.muted.store(true, Ordering::Relaxed);
+        assert!(run(&s, &mut dsp, 4800).last().unwrap().abs() < 1e-3);
+        assert_eq!(s.deck.lock().pos, 9600.0, "muted music still advances");
+    }
+
+    #[test]
+    fn pausing_holds_the_needle() {
+        let s = deck_with(tone("a", 0.5, 96_000), None);
+        let mut dsp = Dsp::default();
+        run(&s, &mut dsp, 4800);
+        s.playing.store(false, Ordering::Relaxed);
+        run(&s, &mut dsp, 4800); // lets the fade-out finish
+        let at = s.deck.lock().pos;
+        assert!(run(&s, &mut dsp, 4800).iter().all(|x| *x == 0.0));
+        assert_eq!(s.deck.lock().pos, at);
+    }
+
+    #[test]
+    fn consecutive_buffers_never_repeat_a_frame() {
+        let s = deck_with(tone("a", 0.5, 96_000), None);
+        let mut dsp = Dsp::default();
+        for _ in 0..10 {
+            run(&s, &mut dsp, 480);
+        }
+        assert_eq!(s.deck.lock().pos, 4800.0);
+    }
+
+    #[test]
+    fn tracks_join_without_a_gap() {
+        let s = deck_with(tone("a", 0.5, 4800), Some(tone("b", 0.5, 9600)));
+        let mut dsp = Dsp::default();
+        let out = run(&s, &mut dsp, 7200);
+        let quietest = out[4000..].iter().fold(1.0f32, |m, x| m.min(*x));
+        assert!(quietest > 0.45, "a gap between tracks: {quietest}");
+        let d = s.deck.lock();
+        assert_eq!(d.cur.as_ref().unwrap().track.id, "b");
+        assert_eq!(d.pos, 2400.0);
+        assert!(s.rolled.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_crossfade_hands_over_mid_track() {
+        let s = deck_with(tone("a", 0.5, 48_000), Some(tone("b", 0.5, 96_000)));
+        s.crossfade_secs.store(1, Ordering::Relaxed); // clamps to half of a
+        let mut dsp = Dsp::default();
+        run(&s, &mut dsp, 48_100);
+        let d = s.deck.lock();
+        assert_eq!(d.cur.as_ref().unwrap().track.id, "b");
+        assert!(
+            (d.pos - 24_100.0).abs() < 2.0,
+            "the next track must carry on from the fade, not restart: {}",
+            d.pos
+        );
+    }
+
+    #[test]
+    fn repeat_one_loops_and_never_fades_into_the_next() {
+        let s = deck_with(tone("a", 0.5, 4800), Some(tone("b", -0.5, 9600)));
+        s.crossfade_secs.store(4, Ordering::Relaxed);
+        {
+            let mut d = s.deck.lock();
+            d.loop_one = true;
+            d.chain = false;
+        }
+        let out = run(&s, &mut Dsp::default(), 14_000);
+        assert!(out[2000..].iter().all(|x| *x > 0.45));
+        assert_eq!(s.deck.lock().cur.as_ref().unwrap().track.id, "a");
+    }
+
+    #[test]
+    fn a_track_keeps_its_tempo_on_a_device_with_another_rate() {
+        let s = deck_with(tone("a", 0.5, 480_000), None);
+        let mut out = vec![0.0; 44_100 * 2];
+        render(&s, &mut Dsp::default(), &mut out, 2, 44_100);
+        let pos = s.deck.lock().pos;
+        assert!((pos - 48_000.0).abs() < 2.0, "one second is one second: {pos}");
+    }
+
+    #[test]
+    fn the_equalizer_shapes_bass_and_leaves_flat_alone() {
+        let level = |bands: (f32, f32, f32)| {
+            let s = deck_with(tone("a", 0.25, 96_000), None);
+            *s.eq_bands.lock() = bands;
+            let mut dsp = Dsp::default();
+            let mut last = 0.0;
+            for _ in 0..40 {
+                last = *run(&s, &mut dsp, 480).last().unwrap();
+            }
+            last
+        };
+        assert!((level((1.0, 1.0, 1.0)) - 0.25).abs() < 1e-3);
+        // A constant is all bass: only the bass gain may touch it, and it
+        // has to hold across many small buffers.
+        assert!((level((2.0, 1.0, 1.0)) - 0.5).abs() < 1e-2);
+        assert!((level((1.0, 1.0, 2.0)) - 0.25).abs() < 1e-2);
+    }
+
+    #[test]
+    fn seeking_by_a_step_is_relative() {
+        let s = deck_with(tone("a", 0.5, 480_000), None);
+        seek_to(&s, |_| 6.0);
+        seek_to(&s, |now| now - 5.0);
+        assert!((s.deck.lock().pos / 48_000.0 - 1.0).abs() < 1e-6);
+        seek_to(&s, |now| now - 5.0);
+        assert_eq!(s.deck.lock().pos, 0.0, "never before the start");
+    }
+
+    fn engine() -> (Engine, std::sync::mpsc::Receiver<Msg>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        (
+            Engine {
+                shared: Arc::new(Shared::new(1.0)),
+                tx,
+                preloading: None,
+                misses: 0,
+            },
+            rx,
+        )
+    }
+
+    #[test]
+    fn a_track_removed_from_the_queue_is_not_played() {
+        let (mut e, _rx) = engine();
+        let (b, c) = (tone("b", 0.5, 480), tone("c", 0.5, 480));
+        *e.shared.queue.lock() = vec![b.track.clone(), c.track.clone()];
+        e.shared.deck.lock().next = Some(b);
+        e.apply(AudioCommand::QueueRemove(0));
+        e.preload();
+        assert!(e.shared.deck.lock().next.is_none(), "stale preload dropped");
+        assert_eq!(e.preloading.as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn repeat_all_goes_round_in_the_same_order() {
+        let (mut e, rx) = engine();
+        *e.shared.repeat.lock() = RepeatMode::All;
+        for id in ["a", "b", "c"] {
+            e.start(tone(id, 0.5, 480));
+        }
+        e.advance(false);
+        let queued: Vec<String> = e.shared.queue.lock().iter().map(|t| t.id.clone()).collect();
+        assert_eq!(queued, ["b", "c"]);
+        match rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Msg::Loaded { track, .. }) => assert_eq!(track.id, "a"),
+            _ => panic!("the first track should be loading again"),
+        }
+    }
+
+    #[test]
+    fn an_unplayable_queue_row_is_skipped_with_a_notice() {
+        let (mut e, _rx) = engine();
+        let (bad, good) = (tone("bad", 0.0, 1), tone("good", 0.5, 480));
+        *e.shared.queue.lock() = vec![bad.track.clone(), good.track.clone()];
+        e.loaded(0, Purpose::Preload, bad.track, None);
+        assert_eq!(e.shared.queue.lock()[0].id, "good");
+        assert_eq!(e.shared.notice.lock().0, 1);
+    }
+
+    #[test]
+    fn a_passed_sleep_deadline_never_bites_twice() {
+        let (e, _rx) = engine();
+        e.shared.sleep_at_ms.store(1, Ordering::Relaxed);
+        e.check_sleep();
+        e.shared.playing.store(true, Ordering::Relaxed);
+        e.check_sleep();
+        assert!(e.shared.playing.load(Ordering::Relaxed));
+    }
 }

@@ -16,4 +16,4 @@ pub use playlists::Playlists;
 pub use scrobbles::ScrobbleLog;
 pub use settings::Settings;
 pub use stats::PlayStats;
-pub use theme::{theme_by_name, Theme, THEMES};
+pub use theme::{theme_by_name, Theme, DEFAULT_THEME, THEMES};

@@ -1,13 +1,14 @@
-//! Overlays: the command palette (Ctrl+P) and the instant fuzzy search (/).
-//! Both filter live as you type using the shared fuzzy matcher.
-use crate::ui::{ACCENT, DIM};
+//! Boxes you pick from: the command palette (Ctrl+P), instant search (/)
+//! and the output device list. All filter as you type and share one look:
+//! a line of text, a status line, rows, and the keys underneath.
 
 use crate::app::App;
 use crate::fuzzy::fuzzy_filter;
+use crate::ui::fx::{scroll_to, Hit};
+use crate::ui::look::{cells, fit, put, Palette};
+use crate::ui::{motif, open_box, put_field};
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::style::Style;
 
 /// Every action offered by the palette, in stable order.
 pub const ACTIONS: &[&str] = &[
@@ -23,11 +24,13 @@ pub const ACTIONS: &[&str] = &[
     "Open visualizers",
     "Open streaming",
     "Open discover",
+    "Open listening stats",
     "Open settings",
     "Toggle spectrum strip",
     "Cycle visualizer",
     "Mini pill mode",
     "Desktop pill window",
+    "Output device",
     "Fetch a link",
     "Rescan library",
     "Queue panel",
@@ -50,19 +53,41 @@ pub const ACTIONS: &[&str] = &[
     "New playlist",
     "Help",
     "Back to home",
+    "Quit",
 ];
 
-fn fit(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        text.to_string()
-    } else {
-        let prefix: String = text
-            .chars()
-            .take(max.saturating_sub(1))
-            .collect::<String>()
-            .trim_end()
-            .to_string();
-        format!("{prefix}…")
+/// The key that does the same without opening the list.
+fn key_of(action: &str) -> &'static str {
+    match action {
+        "Play / pause" => "space",
+        "Next track" => "n",
+        "Previous track" => "p",
+        "Shuffle queue" => "s",
+        "Repeat: cycle off / one / all" => "e",
+        "Mute / unmute" => "0",
+        "Volume up" => "+",
+        "Volume down" => "-",
+        "Open player" => "1",
+        "Open discover" => "2",
+        "Open listening stats" => "3",
+        "Open settings" => "4",
+        "Open visualizers" => "w",
+        "Toggle spectrum strip" => "v",
+        "Cycle visualizer" => "c",
+        "Mini pill mode" => "m",
+        "Desktop pill window" => "M",
+        "Output device" => "d",
+        "Fetch a link" => "F",
+        "Rescan library" => "R",
+        "Speed up" => "=",
+        "Speed down" => ":",
+        "Cycle theme" => "T",
+        "Cycle equalizer" => "E",
+        "Look up lyrics again" => "l",
+        "New playlist" => "N",
+        "Help" => "?",
+        "Quit" => "q",
+        _ => "",
     }
 }
 
@@ -70,104 +95,112 @@ pub fn action_matches(query: &str, limit: usize) -> Vec<usize> {
     fuzzy_filter(query, ACTIONS.iter().copied(), limit)
 }
 
-pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
-    // Match every command, then show a window around the selection with a
-    // scroll note, so the box can size itself to what it actually shows.
-    let hits = action_matches(&app.palette_query, ACTIONS.len());
-    if app.palette_sel >= hits.len() {
-        app.palette_sel = hits.len().saturating_sub(1);
+/// One row of a pick list: a mark, the text, and what kind of thing it is.
+pub(crate) struct PickRow<'a> {
+    pub mark: &'a str,
+    pub text: String,
+    pub kind: &'a str,
+}
+
+/// Paint pick rows, the chosen one as a full-width band, and make them
+/// clickable.
+pub(crate) fn pick_rows<'a>(
+    f: &mut ratatui::Frame,
+    app: &mut App,
+    area: Rect,
+    first: usize,
+    sel: usize,
+    rows: impl Iterator<Item = PickRow<'a>>,
+    hit: impl Fn(usize) -> Hit,
+) {
+    let p = Palette::now();
+    let buf = f.buffer_mut();
+    for (n, row) in rows.enumerate().take(area.height as usize) {
+        let r = Rect::new(area.x, area.y + n as u16, area.width, 1);
+        let on = first + n == sel;
+        let (ink, quiet) = if on {
+            buf.set_style(r, p.band(true));
+            (p.band(true), p.band(true))
+        } else {
+            (Style::new().fg(p.soft), p.quiet())
+        };
+        let w = area.width as usize;
+        let mark = if on { "▶" } else { row.mark };
+        put(buf, r.x + 1, r.y, 2, mark, quiet);
+        let kind_w = cells(row.kind);
+        let room = w.saturating_sub(4 + kind_w + 2 * usize::from(kind_w > 0));
+        put(buf, r.x + 3, r.y, room, &fit(&row.text, room), ink);
+        if kind_w > 0 && w > kind_w + 12 {
+            put(buf, r.right() - 1 - kind_w as u16, r.y, kind_w, row.kind, quiet);
+        }
+        app.fx.hits.push((r, hit(first + n)));
     }
+}
+
+pub fn draw_palette(f: &mut ratatui::Frame, app: &mut App) {
+    let hits = action_matches(&app.palette_query, ACTIONS.len());
+    app.palette_sel = app.palette_sel.min(hits.len().saturating_sub(1));
     let frame = f.area();
     let w = 64.min(frame.width.saturating_sub(4));
-    // P2: the palette caps its window at half the frame so tall lists
-    // never run the box to the screen floor, and its TOP docks on the
-    // family band — where a compact box floats — growing downward.
+    // At most half the frame, so the box never runs to the screen floor.
     let visible = (frame.height.saturating_sub(10) as usize)
         .clamp(6, 16)
         .min(((frame.height / 2) as usize).saturating_sub(4).max(3))
         .min(hits.len().max(1));
-    let start = app
-        .palette_sel
-        .saturating_add(1)
-        .saturating_sub(visible)
-        .min(hits.len().saturating_sub(visible));
-    let shown = &hits[start..(start + visible).min(hits.len())];
-    let h = (shown.len() as u16 + 5 + u16::from(start + visible < hits.len()))
-        .min(frame.height.saturating_sub(2));
-    let w64 = w;
-    // Centre-line dock (Q1): the palette's middle rides the same line
-    // up and down, never sinking alone toward the floor.
-    // Centred on the whole frame, every tab: the box's middle sits on
-    // the screen's middle row instead of docking on a tab-dependent band.
-    let x = frame.x + frame.width.saturating_sub(w64) / 2;
-    let y = (frame.y + frame.height.saturating_sub(h) / 2)
-        .min(frame.bottom().saturating_sub(h))
-        .max(frame.y);
-    let area = Rect::new(x, y, w64, h);
-    let mut lines = vec![
-        Line::from(vec![
-            Span::styled(" / ", Style::new().fg(ACCENT())),
-            Span::styled(
-                app.palette_query.clone(),
-                Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled("▏", Style::new().fg(ACCENT())),
-        ]),
-        Line::from(Span::styled(
-            format!("{} of {} commands", hits.len(), ACTIONS.len()),
-            Style::new().fg(DIM()),
-        )),
-    ];
-    if hits.is_empty() {
-        lines.push(Line::from(Span::styled(
-            " No matching command — keep typing or Esc to close",
-            Style::new().fg(DIM()),
-        )));
+    let start = scroll_to(
+        app.palette_sel.saturating_sub(visible / 2),
+        app.palette_sel,
+        visible,
+        hits.len(),
+    );
+    let below = hits.len().saturating_sub(start + visible);
+    let h = (visible as u16 + 5 + u16::from(below > 0)).min(frame.height.saturating_sub(2));
+    let x = frame.x + frame.width.saturating_sub(w) / 2;
+    let y = frame.y + frame.height.saturating_sub(h) / 2;
+    let inner = open_box(f, app, Rect::new(x, y, w, h), " Commands ");
+    let p = Palette::now();
+    let room = inner.width.saturating_sub(1) as usize;
+    let buf = f.buffer_mut();
+    put(buf, inner.x + 1, inner.y, room, "▸", Style::new().fg(p.accent));
+    let at = (inner.x + 3, inner.y);
+    put_field(buf, at, room.saturating_sub(3), &app.palette_query, true, &p);
+    let status = if hits.is_empty() {
+        "No matching command — keep typing or Esc to close".to_string()
+    } else {
+        format!("{} of {} commands", hits.len(), ACTIONS.len())
+    };
+    put(buf, inner.x + 1, inner.y + 1, room, &fit(&status, room), p.quiet());
+    let list = Rect::new(inner.x, inner.y + 2, inner.width, inner.height.saturating_sub(3));
+    let rows = hits.iter().skip(start).take(visible).map(|i| PickRow {
+        mark: " ",
+        text: ACTIONS[*i].to_string(),
+        kind: key_of(ACTIONS[*i]),
+    });
+    let sel = app.palette_sel;
+    pick_rows(f, app, list, start, sel, rows, Hit::PaletteRow);
+    if below > 0 {
+        let text = format!("↓ {below} more");
+        let y = list.y + visible as u16;
+        if y < inner.bottom() - 1 {
+            put(f.buffer_mut(), inner.x + 3, y, room, &text, p.quiet());
+        }
     }
-    let inner_w = area.width.saturating_sub(4) as usize;
-    for (row, idx) in shown.iter().enumerate() {
-        let selected = start + row == app.palette_sel;
-        let style = if selected {
-            Style::new()
-                .fg(Color::Black)
-                .bg(ACCENT())
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::new().fg(Color::Gray)
-        };
-        let marker = if selected { " ▶ " } else { "   " };
-        let text = fit(ACTIONS[*idx], inner_w.saturating_sub(4));
-        // Pad the row to the full inner width so the selection band runs
-        // edge to edge instead of stopping at the text.
-        let pad = inner_w.saturating_sub(3 + text.chars().count());
-        lines.push(Line::from(vec![
-            Span::styled(marker, style),
-            Span::styled(format!("{text}{}", " ".repeat(pad)), style),
-        ]));
-    }
-    if start + visible < hits.len() {
-        lines.push(Line::from(Span::styled(
-            format!("   ↓ {} more", hits.len() - start - visible),
-            Style::new().fg(DIM()),
-        )));
-    }
-    lines.push(Line::from(Span::styled(
-        format!("  {}", crate::ui::footer_hint(app)),
-        Style::new().fg(DIM()),
-    )));
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT()))
-        .title(" Commands ")
-        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    crate::ui::dim_backdrop(f);
-    f.render_widget(Clear, area);
-    f.render_widget(Paragraph::new(lines).block(block), area);
+    draw_keys(f, app, inner);
+}
+
+/// The box's own keys on its last inside row.
+fn draw_keys(f: &mut ratatui::Frame, app: &App, inner: Rect) {
+    let r = Rect::new(
+        inner.x + 1,
+        inner.bottom().saturating_sub(1),
+        inner.width.saturating_sub(2),
+        1,
+    );
+    motif::hint_line(f.buffer_mut(), r, crate::ui::footer_hint(app), &Palette::now());
 }
 
 /// Search box sized to its lines and anchored on the same band as every
-/// other floating box (H8): a third of the free rows above it.
+/// other floating box: a third of the free rows above it.
 pub fn search_rect(area: Rect, line_count: usize) -> Rect {
     let w = 72.min(area.width);
     let h = (line_count as u16 + 2)
@@ -177,356 +210,175 @@ pub fn search_rect(area: Rect, line_count: usize) -> Rect {
     let y = area.y + (area.height.saturating_sub(h)) / 3;
     Rect::new(x, y, w, h)
 }
-pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
-    let mut area = search_rect(f.area(), 5);
-    // One combined row set across everything ting knows: tracks, playlists,
-    // and commands. Each row knows what it is so Enter does the right thing.
-    #[derive(Clone)]
-    enum Hit {
-        Track(ting_core::Track),
-        Playlist(String),
-        Command(String),
-        Album(String),
-        Artist(String),
-    }
 
-    let lib = app.library.read();
-    // Include artist and album in each track's searchable text so one
-    // query finds songs by any of the three, live as you type.
-    let track_labels: Vec<String> = lib
-        .tracks
-        .iter()
-        .map(|t| {
-            format!(
-                "{} — {} — {}",
-                t.title,
-                if t.artist.is_empty() {
-                    "—"
-                } else {
-                    &t.artist
-                },
-                if t.album.is_empty() { "—" } else { &t.album }
-            )
-        })
-        .collect();
-    let mut albums: Vec<String> = lib
-        .tracks
-        .iter()
-        .map(|t| t.album.clone())
-        .filter(|a| !a.is_empty() && a != "Local files")
-        .collect();
-    albums.sort();
-    albums.dedup();
-    let mut artists: Vec<String> = lib
-        .tracks
-        .iter()
-        .map(|t| t.artist.clone())
-        .filter(|a| !a.is_empty() && a != "Unknown artist")
-        .collect();
-    artists.sort();
-    artists.dedup();
-    drop(lib);
+/// Kinds of search row, as `app.search_kinds` stores them.
+const TRACK: u8 = 0;
+const PLAYLIST: u8 = 1;
+const COMMAND: u8 = 2;
+const ALBUM: u8 = 3;
+const ARTIST: u8 = 4;
 
-    let playlist_names = app.playlists.read().names();
-    let playlist_labels: Vec<String> = playlist_names
-        .iter()
-        .map(|n| format!("{n} — playlist"))
-        .collect();
-    let commands: Vec<String> = ACTIONS.iter().map(|a| a.to_string()).collect();
-
-    let empty_query = app.search_query.trim().is_empty();
-    let budget = area.height as usize - 6;
-    let take_tracks = budget;
-    let track_hits = if empty_query {
-        Vec::new()
-    } else {
-        fuzzy_filter(
-            &app.search_query,
-            track_labels.iter().map(|s| s.as_str()),
-            take_tracks,
-        )
-    };
-    let playlist_hits = if empty_query {
-        Vec::new()
-    } else {
-        fuzzy_filter(
-            &app.search_query,
-            playlist_labels.iter().map(|s| s.as_str()),
-            3,
-        )
-    };
-    let command_hits = if empty_query {
-        Vec::new()
-    } else {
-        fuzzy_filter(&app.search_query, commands.iter().map(|s| s.as_str()), 3)
-    };
-    let album_hits = if empty_query {
-        Vec::new()
-    } else {
-        fuzzy_filter(&app.search_query, albums.iter().map(|s| s.as_str()), 2)
-    };
-    let artist_hits = if empty_query {
-        Vec::new()
-    } else {
-        fuzzy_filter(&app.search_query, artists.iter().map(|s| s.as_str()), 2)
-    };
-
-    let mut rows: Vec<Hit> = Vec::new();
-    for i in track_hits {
-        if let Some(t) = app.library.read().tracks.get(i).cloned() {
-            rows.push(Hit::Track(t));
-        }
+/// Bring the result rows in line with the text and the library. Does the
+/// matching only when one of them changed.
+pub(crate) fn refresh_search(app: &mut App) {
+    let library = app.library.clone();
+    let lib = library.read();
+    let now = (app.search_query.clone(), lib.version, lib.tracks.len());
+    if app.fx.searched.as_ref() == Some(&now) {
+        return;
     }
-    for i in playlist_hits {
-        if let Some(n) = playlist_names.get(i) {
-            rows.push(Hit::Playlist(n.clone()));
-        }
-    }
-    for i in command_hits {
-        if let Some(c) = commands.get(i) {
-            rows.push(Hit::Command(c.clone()));
-        }
-    }
-    for i in album_hits {
-        if let Some(name) = albums.get(i) {
-            rows.push(Hit::Album(name.clone()));
-        }
-    }
-    for i in artist_hits {
-        if let Some(name) = artists.get(i) {
-            rows.push(Hit::Artist(name.clone()));
-        }
-    }
-
-    if app.search_sel >= rows.len() {
-        app.search_sel = rows.len().saturating_sub(1);
-    }
-    // Keep the track list in the old field so Enter elsewhere still works.
-    app.search_results = rows
-        .iter()
-        .filter_map(|h| match h {
-            Hit::Track(t) => Some(t.clone()),
-            _ => None,
-        })
-        .collect();
-    app.search_kinds = rows
-        .iter()
-        .map(|h| match h {
-            Hit::Track(_) => 0,
-            Hit::Playlist(_) => 1,
-            Hit::Command(_) => 2,
-            Hit::Album(_) => 3,
-            Hit::Artist(_) => 4,
-        })
-        .collect();
-    app.search_labels = rows
-        .iter()
-        .map(|h| match h {
-            Hit::Track(t) => t.title.clone(),
-            Hit::Playlist(n) | Hit::Command(n) | Hit::Album(n) | Hit::Artist(n) => n.clone(),
-        })
-        .collect();
-
-    let mut lines = vec![
-        Line::from(vec![
-            Span::styled(" / ", Style::new().fg(ACCENT())),
-            Span::styled(
-                app.search_query.clone(),
-                Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled("▏", Style::new().fg(ACCENT())),
-        ]),
-        Line::from(Span::styled(
-            // An empty query is an invitation, not a zero (P5); any
-            // typed query reports its find count.
-            if app.search_query.is_empty() {
-                " searches your music, playlists and commands at once".to_string()
-            } else {
-                format!(
-                    " {} result{}",
-                    rows.len(),
-                    if rows.len() == 1 { "" } else { "s" }
-                )
-            },
-            Style::new().fg(DIM()),
-        )),
-    ];
-    if rows.is_empty() && !app.search_query.is_empty() {
-        lines.push(Line::from(Span::styled(
-            format!(
-                " nothing for “{}” yet — a few letters usually finds it",
-                app.search_query
-            ),
-            Style::new().fg(DIM()),
-        )));
-    }
-    app.search_rects.clear();
-    for (i, hit) in rows.iter().enumerate() {
-        app.search_rects.push(ratatui::layout::Rect::new(
-            area.x + 1,
-            area.y + 3 + i as u16,
-            area.width.saturating_sub(2),
-            1,
-        ));
-        let selected = i == app.search_sel;
-        let style = if selected {
-            Style::new()
-                .fg(Color::Black)
-                .bg(ACCENT())
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::new().fg(Color::Gray)
+    app.fx.searched = Some(now);
+    let index = &mut app.fx.index;
+    if index.key != Some((lib.version, lib.tracks.len())) {
+        index.key = Some((lib.version, lib.tracks.len()));
+        // One query finds a song by title, artist or album.
+        index.tracks = lib
+            .tracks
+            .iter()
+            .map(|t| format!("{} — {} — {}", t.title, t.artist, t.album))
+            .collect();
+        let names = |of: fn(&ting_core::Track) -> &String, skip: &str| {
+            let mut v: Vec<String> = lib
+                .tracks
+                .iter()
+                .map(of)
+                .filter(|s| !s.is_empty() && *s != skip)
+                .cloned()
+                .collect();
+            v.sort_unstable();
+            v.dedup();
+            v
         };
-        let (marker, text) = match hit {
-            Hit::Track(t) => (
-                "♪ ",
-                fit(
-                    &format!("{} — {}", t.title, t.artist),
-                    (area.width as usize).saturating_sub(8),
-                ),
-            ),
-            Hit::Playlist(n) => (
-                "≡ ",
-                fit(
-                    &format!("{n} — playlist"),
-                    (area.width as usize).saturating_sub(8),
-                ),
-            ),
-            Hit::Command(c) => ("→ ", fit(c, (area.width as usize).saturating_sub(8))),
-            Hit::Album(n) => (
-                "▣ ",
-                fit(
-                    &format!("{n} — album"),
-                    (area.width as usize).saturating_sub(8),
-                ),
-            ),
-            Hit::Artist(n) => (
-                "◉ ",
-                fit(
-                    &format!("{n} — artist"),
-                    (area.width as usize).saturating_sub(8),
-                ),
-            ),
-        };
-        let inner_w = area.width.saturating_sub(4) as usize;
-        let pad = inner_w.saturating_sub(3 + text.chars().count());
-        lines.push(Line::from(vec![
-            Span::styled(
-                if selected {
-                    " ▶ ".to_string()
-                } else {
-                    format!(" {marker}")
-                },
-                Style::new().fg(if selected { Color::Black } else { DIM() }),
-            ),
-            Span::styled(format!("{text}{}", " ".repeat(pad)), style),
-        ]));
+        index.albums = names(|t| &t.album, "Local files");
+        index.artists = names(|t| &t.artist, "Unknown artist");
     }
-    if let Some(last) = app.fetch_log.last() {
-        let note = match last {
-            crate::fetch::FetchEvent::Installing { pct } => format!(
-                "setting up the download tool — {pct:.0}% (first run only)"
-            ),
-            crate::fetch::FetchEvent::Installed => {
-                "the download tool is ready — fetching now".to_string()
-            }
-            crate::fetch::FetchEvent::Started { .. } => {
-                "fetching now — your new track will appear in the library".to_string()
-            }
-            crate::fetch::FetchEvent::Progress { pct } => {
-                format!("downloading… {pct:.0}%")
-            }
-            crate::fetch::FetchEvent::Failed { error, .. } => {
-                crate::fetch::friendly_fetch_error(error)
-            }
-            crate::fetch::FetchEvent::Done { title, .. } => {
-                format!("got “{title}” — press Esc and it's in your library")
-            }
-        };
-        lines.push(Line::from(Span::styled(
-            format!("  {note}"),
-            Style::new().fg(DIM()),
-        )));
-    }
-    lines.push(Line::from(Span::styled(
-        format!("  {}", crate::ui::footer_hint(app)),
-        Style::new().fg(DIM()),
-    )));
 
-    area = search_rect(f.area(), lines.len());
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT()))
-        .title(" Search ")
-        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    crate::ui::dim_backdrop(f);
-    f.render_widget(Clear, area);
-    f.render_widget(Paragraph::new(lines).block(block), area);
+    app.search_results.clear();
+    app.search_kinds.clear();
+    app.search_labels.clear();
+    let query = app.search_query.trim();
+    if query.is_empty() {
+        return;
+    }
+    let mut add = |kind: u8, label: String| {
+        app.search_kinds.push(kind);
+        app.search_labels.push(label);
+    };
+    for i in fuzzy_filter(query, index.tracks.iter().map(String::as_str), 8) {
+        add(TRACK, lib.tracks[i].title.clone());
+        app.search_results.push(lib.tracks[i].clone());
+    }
+    for i in fuzzy_filter(query, index.artists.iter().map(String::as_str), 2) {
+        add(ARTIST, index.artists[i].clone());
+    }
+    for i in fuzzy_filter(query, index.albums.iter().map(String::as_str), 2) {
+        add(ALBUM, index.albums[i].clone());
+    }
+    let playlists = app.playlists.read().names();
+    for i in fuzzy_filter(query, playlists.iter().map(String::as_str), 3) {
+        add(PLAYLIST, playlists[i].clone());
+    }
+    for i in fuzzy_filter(query, ACTIONS.iter().copied(), 3) {
+        add(COMMAND, ACTIONS[i].to_string());
+    }
 }
 
-fn overlay_rect(r: Rect, w: u16, h: u16) -> Rect {
-    let w = w.min(r.width);
-    let h = h.min(r.height);
-    let x = r.x + (r.width - w) / 2;
-    // One anchor for every floating box (H8): a third of the free rows
-    // sit above it — palette, search, chooser and prompts all dock on
-    // the same visual band.
-    let y = r.y + (r.height.saturating_sub(h)) / 3;
-    Rect::new(x, y, w, h)
+pub fn draw_search(f: &mut ratatui::Frame, app: &mut App) {
+    refresh_search(app);
+    let len = app.search_kinds.len();
+    app.search_sel = app.search_sel.min(len.saturating_sub(1));
+    let frame = f.area();
+    let note = app.fetch_log.last().map(fetch_note);
+    let extra = 3 + usize::from(note.is_some());
+    let room = (frame.height as usize).saturating_sub(4 + extra).clamp(1, 18);
+    let visible = len.min(room);
+    let area = search_rect(frame, visible + extra);
+    let inner = open_box(f, app, area, " Search ");
+    let p = Palette::now();
+    let w = inner.width.saturating_sub(2) as usize;
+    let buf = f.buffer_mut();
+    put(buf, inner.x + 1, inner.y, w, "▸", Style::new().fg(p.accent));
+    let at = (inner.x + 3, inner.y);
+    put_field(buf, at, w.saturating_sub(2), &app.search_query, true, &p);
+    let status = if app.search_query.is_empty() {
+        "searches your music, playlists and commands at once".to_string()
+    } else if crate::search::is_link(&app.search_query) {
+        "ENTER fetches this link into your library".to_string()
+    } else if len == 0 {
+        format!("nothing for “{}” yet — a few letters usually finds it", app.search_query)
+    } else {
+        format!("{len} result{}", if len == 1 { "" } else { "s" })
+    };
+    put(buf, inner.x + 1, inner.y + 1, w, &fit(&status, w), p.quiet());
+
+    let list = Rect::new(inner.x, inner.y + 2, inner.width, visible as u16);
+    let start = scroll_to(app.search_sel.saturating_sub(visible / 2), app.search_sel, visible, len);
+    let rows: Vec<PickRow> = (start..(start + visible).min(len))
+        .map(|i| {
+            let label = &app.search_labels[i];
+            let (mark, kind) = match app.search_kinds[i] {
+                TRACK => ("♪", ""),
+                PLAYLIST => ("≡", "playlist"),
+                COMMAND => ("→", "command"),
+                ALBUM => ("▣", "album"),
+                _ => ("◉", "artist"),
+            };
+            let text = match app.search_results.get(i) {
+                Some(t) if app.search_kinds[i] == TRACK => format!("{label} — {}", t.artist),
+                _ => label.clone(),
+            };
+            PickRow { mark, text, kind }
+        })
+        .collect();
+    app.search_rects = (0..rows.len() as u16)
+        .map(|n| Rect::new(list.x, list.y + n, list.width, 1))
+        .collect();
+    let sel = app.search_sel;
+    pick_rows(f, app, list, start, sel, rows.into_iter(), Hit::SearchRow);
+    if let Some(note) = note {
+        let y = inner.bottom().saturating_sub(2);
+        put(f.buffer_mut(), inner.x + 1, y, w, &fit(&note, w), p.quiet());
+    }
+    draw_keys(f, app, inner);
+}
+
+/// The latest word on a download, in plain language.
+fn fetch_note(ev: &crate::fetch::FetchEvent) -> String {
+    use crate::fetch::FetchEvent::*;
+    match ev {
+        Installing { pct } => {
+            format!("setting up the download tool — {pct:.0}% (first run only)")
+        }
+        Installed => "the download tool is ready — fetching now".into(),
+        Started { .. } => "fetching now — your new track will appear in the library".into(),
+        Progress { pct } => format!("downloading… {pct:.0}%"),
+        Failed { error, .. } => crate::fetch::friendly_fetch_error(error),
+        Done { title, .. } => format!("got “{title}” — press Esc and it's in your library"),
+    }
 }
 
 /// Pick an output device; Enter switches, Esc closes.
 pub fn draw_device_chooser(f: &mut ratatui::Frame, app: &mut App) {
-    if app.device_list.is_empty() {
-        app.device_list = crate::audio::output_devices();
-    }
     let frame = f.area();
-    let content = app.device_list.len().max(1) + 2;
-    let area = overlay_rect(
-        frame,
-        58.min(frame.width.saturating_sub(4)),
-        (content as u16 + 2).min(frame.height.saturating_sub(2)),
-    );
-    if app.device_sel >= app.device_list.len() {
-        app.device_sel = app.device_list.len().saturating_sub(1);
-    }
-    let mut lines = vec![Line::from(Span::styled(
-        " Play through which device?",
-        Style::new().fg(DIM()),
-    ))];
-    if app.device_list.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "  No output devices found.",
-            Style::new().fg(DIM()),
-        )));
-    }
-    for (i, name) in app.device_list.iter().enumerate() {
-        let selected = i == app.device_sel;
-        let style = if selected {
-            Style::new()
-                .fg(ratatui::style::Color::Black)
-                .bg(ACCENT())
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::new().fg(ratatui::style::Color::Gray)
-        };
-        lines.push(Line::from(Span::styled(
-            format!("{}{}", if selected { "▶ " } else { "  " }, name),
-            style,
-        )));
-    }
-    lines.push(Line::from(Span::styled(
-        format!("  {}", crate::ui::footer_hint(app)),
-        Style::new().fg(DIM()),
-    )));
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT()))
-        .title(" Output device ")
-        .style(Style::new().bg(ratatui::style::Color::Rgb(24, 26, 38)));
-    crate::ui::dim_backdrop(f);
-    f.render_widget(Clear, area);
-    f.render_widget(Paragraph::new(lines).block(block), area);
+    let len = app.device_list.len();
+    app.device_sel = app.device_sel.min(len.saturating_sub(1));
+    let visible = len.min((frame.height as usize).saturating_sub(8).max(1));
+    let w = 58.min(frame.width.saturating_sub(4));
+    let area = crate::ui::center_rect(frame, w, visible.max(1) as u16 + 4);
+    let inner = open_box(f, app, area, " Output device ");
+    let p = Palette::now();
+    let room = inner.width.saturating_sub(2) as usize;
+    let title = if len == 0 {
+        "No output devices found."
+    } else {
+        "Play through which device?"
+    };
+    put(f.buffer_mut(), inner.x + 1, inner.y, room, title, p.quiet());
+    let list = Rect::new(inner.x, inner.y + 1, inner.width, visible as u16);
+    let start = scroll_to(app.device_sel.saturating_sub(visible / 2), app.device_sel, visible, len);
+    let names: Vec<String> = app.device_list.iter().skip(start).take(visible).cloned().collect();
+    let rows = names.into_iter().map(|text| PickRow { mark: " ", text, kind: "" });
+    let sel = app.device_sel;
+    pick_rows(f, app, list, start, sel, rows, Hit::DeviceRow);
+    draw_keys(f, app, inner);
 }

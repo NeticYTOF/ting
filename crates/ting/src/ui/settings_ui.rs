@@ -1,13 +1,11 @@
 //! Settings screen: keyboard-driven rows for the few things users change.
 //! Every change saves immediately; Esc goes back.
-use crate::ui::{ACCENT, DIM};
-
 use crate::app::App;
-use crate::ui::motif;
-use ratatui::layout::{Constraint, Layout};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use crate::ui::fx::Hit;
+use crate::ui::look::{cells, fit, glow, put, scrollbar, Palette};
+use crate::ui::{center_rect, motif, open_box, put_field};
+use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::Frame;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,18 +77,26 @@ impl Row {
 
     pub fn value(self, app: &App) -> String {
         match self {
-            Row::MusicDirs => app
-                .settings
-                .music_dirs
-                .last()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|| "none".into()),
+            Row::MusicDirs => {
+                let dirs = &app.settings.music_dirs;
+                let name = |p: &std::path::PathBuf| {
+                    p.file_name().map_or_else(
+                        || p.to_string_lossy().to_string(),
+                        |n| n.to_string_lossy().to_string(),
+                    )
+                };
+                match dirs.as_slice() {
+                    [] => "none".into(),
+                    all => all.iter().map(name).collect::<Vec<_>>().join(", "),
+                }
+            }
             Row::AddMusicDir => "press A".into(),
             Row::ArtCli => app
                 .settings
                 .art_cli
                 .as_ref()
-                .map(|p| p.to_string_lossy().to_string())
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| "default".into()),
             Row::Volume => format!("{:.0}%", app.settings.volume * 100.0),
             Row::Crossfade => {
@@ -106,18 +112,15 @@ impl Row {
                     .get(app.source_quality_sel)
                     .copied()
                     .unwrap_or("audio");
-                app.settings
-                    .source_qualities
-                    .get(source)
-                    .cloned()
-                    .unwrap_or_else(|| "auto".into())
+                let q = app.settings.source_qualities.get(source);
+                format!("{source} · {}", q.map_or("auto", |q| q.as_str()))
             }
             Row::Eq => app.settings.eq.clone(),
             Row::Theme => app.settings.theme.clone(),
             Row::Visualizer => app.settings.visualizer.clone(),
             Row::VizStyle => app.settings.viz_style.clone(),
             Row::CoverArt => bool_text(app.settings.show_art),
-            Row::Contrast => crate::ui::THEME.read().name.to_string(),
+            Row::Contrast => bool_text(crate::ui::THEME.read().name == "contrast"),
             Row::ReducedMotion => bool_text(app.settings.reduced_motion),
             Row::AsciiArt => bool_text(app.settings.ascii_art),
             Row::Gradient => bool_text(app.settings.viz_gradient),
@@ -132,19 +135,19 @@ impl Row {
 
     pub fn hint(self) -> &'static str {
         match self {
-            Row::MusicDirs => "A adds another folder.",
+            Row::MusicDirs => "A adds another folder, D removes the last one.",
             Row::AddMusicDir => "Press A to add another folder.",
             Row::ArtCli => "Enter sets the path to the art tool.",
             Row::Volume => "Left and right change the volume.",
             Row::Crossfade => "Left and right change the fade time.",
             Row::Quality => "Left and right change the quality.",
-            Row::SourceQuality => "Left and right pick the source kind.",
+            Row::SourceQuality => "Left and right pick the source, Enter its quality.",
             Row::Eq => "Left and right change the sound balance.",
             Row::Theme => "Left and right change the palette.",
             Row::Visualizer => "Left and right change the visualizer family.",
             Row::VizStyle => "Left and right change the visual style.",
             Row::CoverArt => "Left and right turn cover art on or off.",
-            Row::Contrast => "Left and right cycle the contrast themes.",
+            Row::Contrast => "Left and right turn the high-contrast theme on or off.",
             Row::ReducedMotion => "Left and right turn animation on or off.",
             Row::AsciiArt => "Left and right switch the art rendering.",
             Row::Gradient => "Left and right turn the gradient on or off.",
@@ -162,301 +165,232 @@ fn bool_text(on: bool) -> String {
     }
 }
 
+const GROUPS: &[(&str, &[Row])] = &[
+    ("LIBRARY", &[Row::MusicDirs, Row::AddMusicDir, Row::ArtCli]),
+    (
+        "SOUND",
+        &[
+            Row::Volume,
+            Row::Crossfade,
+            Row::Quality,
+            Row::SourceQuality,
+            Row::Eq,
+        ],
+    ),
+    (
+        "LOOK",
+        &[
+            Row::Theme,
+            Row::Contrast,
+            Row::Visualizer,
+            Row::VizStyle,
+            Row::CoverArt,
+            Row::AsciiArt,
+            Row::Gradient,
+            Row::ReducedMotion,
+        ],
+    ),
+    ("BEHAVIOUR", &[Row::PillCorner]),
+    ("ADVANCED", &[Row::Presence]),
+];
+
+/// One printed line of the list.
+#[derive(Clone, Copy, PartialEq)]
+enum Item {
+    Head(&'static str),
+    Air,
+    Row(usize),
+}
+
 pub fn draw(f: &mut Frame, app: &mut App) {
     let full = f.area();
-    // One-cell screen margin on both sides.
-    let area = ratatui::layout::Rect::new(
-        full.x + 1,
-        full.y,
-        full.width.saturating_sub(2),
-        full.height,
-    );
-    //The content starts higher (pass 58, item 4): the rule hugs the
-    //header — no gap row rides between them.
-    let rows = Layout::vertical([
-        Constraint::Length(1), // header
-        Constraint::Length(1), // dotted rule
-        Constraint::Min(8),    // settings list
-        Constraint::Length(1), // gap
-        Constraint::Length(1), // selected-row hint
-        Constraint::Length(1), // gap
-        Constraint::Length(1), // footer hint
-    ])
-    .split(area);
+    let area = Rect::new(full.x + 1, full.y, full.width.saturating_sub(2), full.height);
+    if area.height < 10 || area.width < 24 {
+        return;
+    }
+    let p = Palette::now();
+    motif::header(f, app, "SETTINGS");
 
-    motif::header(f, rows[0], 3, "SETTINGS");
-    // One title only: the breadcrumb already names the screen, so the
-    // rule below it carries no second label.
-    f.render_widget(
-        motif::dotted_rule(rows[1].width as usize, ""),
-        rows[1],
-    );
-
-    const GROUPS: &[(&str, &[Row])] = &[
-        ("LIBRARY", &[Row::MusicDirs, Row::AddMusicDir, Row::ArtCli]),
-        (
-            "SOUND",
-            &[
-                Row::Volume,
-                Row::Crossfade,
-                Row::Quality,
-                Row::SourceQuality,
-                Row::Eq,
-            ],
-        ),
-        (
-            "LOOK",
-            &[
-                Row::Theme,
-                Row::Contrast,
-                Row::Visualizer,
-                Row::VizStyle,
-                Row::CoverArt,
-                Row::AsciiArt,
-                Row::Gradient,
-                Row::ReducedMotion,
-            ],
-        ),
-        ("BEHAVIOUR", &[Row::PillCorner]),
-        ("ADVANCED", &[Row::Presence]),
-    ];
-
-    let selected = ROWS.get(app.settings_sel).copied().unwrap_or(Row::Volume);
-    // Value column: every leader ends on the same column, every value
-    // starts on the same column, and the selection band fills the row.
-    let row_w = rows[2].width as usize;
-    let value_col = 28.min(row_w / 2);
-    let mut flat: Vec<(Option<usize>, Line)> = Vec::new();
+    let mut items: Vec<Item> = Vec::new();
     let mut idx = 0;
-    for (group_name, group_rows) in GROUPS {
-        flat.push((
-            None,
-            Line::from(Span::styled(
-                format!("   {group_name}"),
-                Style::new()
-                    .fg(ACCENT())
-                    .add_modifier(Modifier::BOLD)
-                    .bg(crate::ui::BG()),
-            )),
-        ));
-        for row in group_rows.iter() {
-            let sel = idx == app.settings_sel;
-            let label = row.label();
-            let value = row.value(app);
-            let label_w = label.chars().count();
-            let value_budget = row_w.saturating_sub(value_col + 2);
-            let value = if value.chars().count() > value_budget && value_budget > 1 {
-                let t: String = value
-                    .chars()
-                    .take(value_budget - 1)
-                    .collect::<String>()
-                    .trim_end()
-                    .to_string();
-                format!("{t}…")
-            } else {
-                value
-            };
-            let dot_n = value_col.saturating_sub(3 + label_w).max(2);
-            // The band hugs its content (I2): it closes two cells
-            // after the value instead of stretching to the panel edge,
-            // so the highlight reads as sized to the row, not the
-            // window.
-            let pad = 2;
-            let style = if sel {
-                Style::new()
-                    .fg(Color::Black)
-                    .bg(ACCENT())
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::new().fg(Color::White).bg(crate::ui::BG())
-            };
-            flat.push((
-                Some(idx),
-                Line::from(vec![
-                    Span::styled("   ", Style::new().bg(crate::ui::BG())),
-                    Span::styled(
-                        if sel { " ▶ " } else { "   " },
-                        Style::new()
-                            .fg(if sel { Color::Black } else { DIM() })
-                            .bg(if sel { ACCENT() } else { crate::ui::BG() }),
-                    ),
-                    Span::styled(
-                        format!("{label} "),
-                        Style::new()
-                            .fg(if sel { Color::Black } else { Color::White })
-                            .bg(if sel { ACCENT() } else { crate::ui::BG() }),
-                    ),
-                    Span::styled(
-                        ".".repeat(dot_n),
-                        Style::new()
-                            .fg(if sel { Color::Black } else { DIM() })
-                            .bg(if sel { ACCENT() } else { crate::ui::BG() }),
-                    ),
-                    Span::styled(format!(" {value}{}", " ".repeat(pad)), style),
-                ]),
-            ));
-            idx += 1;
+    for (name, rows) in GROUPS {
+        if !items.is_empty() {
+            items.push(Item::Air);
         }
-        flat.push((
-            None,
-            Line::from(Span::styled("", Style::new().bg(crate::ui::BG()))),
-        ));
+        items.push(Item::Head(name));
+        items.extend((idx..idx + rows.len()).map(Item::Row));
+        idx += rows.len();
     }
 
-    let visible = rows[2].height as usize;
-    let sel_pos = flat
+    // The list on its panel, air, what the row does, air, keys.
+    let foot = area.y + crate::ui::look::foot(area.height);
+    let h = foot - area.y - 5;
+    let drop = u16::from(h as usize > items.len());
+    let top = area.y + 1 + drop;
+    let side = if full.width >= 110 && h >= 22 { area.width * 9 / 20 } else { 0 };
+    let card = Rect::new(area.x, top, area.width - side, h + 1 - drop);
+    glow(f.buffer_mut(), card, (0.0, 0.0), 0.12, &p);
+    if side > 0 {
+        let right = Rect::new(card.right() + 2, top, side - 2, card.height);
+        draw_preview(f, app, right, &p);
+    }
+    let list = Rect::new(area.x + 3, top + 1, card.width.saturating_sub(5), h - drop);
+    let room = list.height as usize;
+    let sel = items
         .iter()
-        .position(|(i, _)| *i == Some(app.settings_sel))
+        .position(|i| *i == Item::Row(app.settings_sel))
         .unwrap_or(0);
-    // Group headers live at these flat indices; blanks separate groups
-    // and every non-header, non-row entry between them is separator air.
-    let is_header = |k: usize| k < flat.len() && flat[k].0.is_none() && !flat[k].1.spans.is_empty();
-    let group_header_of = |mut k: usize| -> Option<usize> {
-        while k > 0 {
-            if is_header(k) {
-                return Some(k);
-            }
-            k -= 1;
-        }
-        if is_header(0) {
-            Some(0)
-        } else {
-            None
-        }
-    };
-    // Slide only as much as the selection demands (pass 44, fix 2):
-    // when the whole list fits the window it never scrolls, and mid
-    // lists keep their head until the selection would leave it.
-    let mut start = if flat.len() <= visible {
+    let mut start = if items.len() <= room {
         0
     } else {
-        sel_pos
-            .saturating_sub(visible.saturating_sub(2))
-            .min(flat.len().saturating_sub(visible))
+        // Keep a row of context below while there is one.
+        (sel + 2).saturating_sub(room).min(items.len() - room)
     };
-    // A blank separator never opens the window (pass 44, fix 3): the
-    // rule meets a header or a row, one consistent top edge.
-    while start > 0
-        && start < flat.len()
-        && flat[start].0.is_none()
-        && flat[start].1.spans.is_empty()
-    {
+    // The window never opens on a blank line.
+    while start > 0 && items.get(start) == Some(&Item::Air) {
         start += 1;
     }
-    let mut end = (start + visible).min(flat.len());
-    // A group header must never be the window's last line.
-    while end - 1 > sel_pos
-        && end > start + 1
-        && flat.get(end - 1).is_some_and(|(i, _)| i.is_none())
-    {
+    let mut end = (start + room).min(items.len());
+    while end > sel + 1 && !matches!(items[end - 1], Item::Row(_)) {
         end -= 1;
     }
-    // Pin the LIVE section's header (pass 44, fix 1): whenever the
-    // window's first row is not its section's first row, that section's
-    // header rides the top row instead.
-    let first = start;
-    let pin_header = (first > 0 && flat[first].0.is_some())
-        .then(|| group_header_of(first))
-        .flatten()
-        .filter(|&h| h < first);
-    let lines: Vec<Line> = if let Some(h) = pin_header {
-        let mut v = vec![flat[h].1.clone()];
-        let take = end.saturating_sub(start + 1);
-        v.extend(
-            flat.iter()
-                .skip(start + 1)
-                .take(take)
-                .map(|(_, line)| line.clone()),
-        );
-        v
-    } else {
-        flat.iter()
-            .skip(start)
-            .take(end.saturating_sub(start))
-            .map(|(_, line)| line.clone())
-            .collect()
+    // Scrolled past a group's title: it rides the top row instead.
+    let pinned = match items.get(start) {
+        Some(Item::Row(_)) if start > 0 => items[..start]
+            .iter()
+            .rev()
+            .find(|i| matches!(i, Item::Head(_)))
+            .copied(),
+        _ => None,
     };
-    let block = Block::new().style(Style::new().bg(crate::ui::BG()));
-    f.render_widget(Paragraph::new(lines).block(block), rows[2]);
+    for (n, item) in items[start..end].iter().enumerate() {
+        let y = list.y + n as u16;
+        let item = if n == 0 { pinned.unwrap_or(*item) } else { *item };
+        match item {
+            Item::Air => {}
+            Item::Head(name) => {
+                put(f.buffer_mut(), list.x, y, list.width as usize, name, p.strong());
+            }
+            Item::Row(i) => draw_row(f, app, i, Rect::new(list.x, y, list.width, 1), &p),
+        }
+    }
+    scrollbar(f.buffer_mut(), list, start, items.len(), &p);
 
-    // The hint counts HIDDEN ROWS only — never section headers or
-    // blanks — and stays quiet when nothing hides (pass 42).
-    let rows_below = flat[end.min(flat.len())..]
-        .iter()
-        .filter(|(i, _)| i.is_some())
-        .count();
-    // Count hidden rows above the first VISIBLE row (pass 46): when a
-    // pinned header replaces the window's first flat row, that row is
-    // itself hidden and must count too.
-    let first_shown = start + usize::from(pin_header.is_some());
-    let rows_above = flat[..first_shown.min(flat.len())]
-        .iter()
-        .filter(|(i, _)| i.is_some())
-        .count();
-    let mut hint_text = format!("   {}", selected.hint());
-    if rows_above > 0 {
-        hint_text.push_str(&format!("   ↑ {rows_above} above"));
+    // Count hidden settings only — never titles or blanks.
+    let hidden = |part: &[Item]| part.iter().filter(|i| matches!(i, Item::Row(_))).count();
+    let above = hidden(&items[..start + usize::from(pinned.is_some())]);
+    let below = hidden(&items[end..]);
+    let row = ROWS.get(app.settings_sel).copied().unwrap_or(Row::Volume);
+    let mut hint = row.hint().to_string();
+    if above > 0 {
+        hint.push_str(&format!("   ↑ {above} above"));
     }
-    if rows_below > 0 {
-        hint_text.push_str(&format!("   ↓ {rows_below} more"));
+    if below > 0 {
+        hint.push_str(&format!("   ↓ {below} more"));
     }
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(hint_text, Style::new().fg(DIM()))))
-            .style(Style::new().bg(crate::ui::BG())),
-        rows[4],
-    );
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            format!("   {}", crate::ui::footer_hint(app)),
-            Style::new().fg(DIM()),
-        )))
-        .style(Style::new().bg(crate::ui::BG())),
-        rows[6],
-    );
-    if app.settings_prompt.is_some() {
-        draw_prompt(f, app);
+    let w = area.width.saturating_sub(5) as usize;
+    let buf = f.buffer_mut();
+    put(buf, list.x, foot - 2, w, &fit(&hint, w), Style::new().fg(p.soft));
+    let keys = Rect::new(list.x, foot, w as u16, 1);
+    let mut text = crate::ui::footer_hint(app);
+    if cells(text) > w {
+        text = crate::ui::compact_footer_hint(app).unwrap_or(text);
     }
-    let _ = Clear;
+    motif::hint_line(buf, keys, text, &p);
 }
 
-fn draw_prompt(f: &mut Frame, app: &App) {
-    let Some(text) = &app.settings_prompt else {
+/// What the choices on the left look like: every theme in its own colours,
+/// and the visualizer as it is set right now.
+fn draw_preview(f: &mut Frame, app: &mut App, area: Rect, p: &Palette) {
+    glow(f.buffer_mut(), area, (1.0, 0.0), 0.2, p);
+    let inner = Rect::new(area.x + 2, area.y + 1, area.width.saturating_sub(4), area.height - 2);
+    let w = inner.width as usize;
+    let buf = f.buffer_mut();
+    put(buf, inner.x, inner.y, w, "THEMES", p.strong());
+    let album = crate::ui::album_theme_on();
+    for (i, t) in ting_core::THEMES.iter().enumerate() {
+        let y = inner.y + 2 + i as u16;
+        if y >= inner.bottom() {
+            return;
+        }
+        let rgb = |(r, g, b): (u8, u8, u8)| ratatui::style::Color::Rgb(r, g, b);
+        let on = !album && app.settings.theme == t.name;
+        let x = put(buf, inner.x, y, 2, if on { "▶ " } else { "  " }, p.strong());
+        let x = put(buf, x, y, 6, "  Aa  ", Style::new().fg(rgb(t.accent)).bg(rgb(t.bg)));
+        let x = put(buf, x, y, 4, "████", Style::new().fg(rgb(t.accent)));
+        let x = put(buf, x, y, 2, "██", Style::new().fg(rgb(t.dim)));
+        put(buf, x + 2, y, 20, t.name, if on { p.strong() } else { p.calm() });
+    }
+    let y = inner.y + 2 + ting_core::THEMES.len() as u16;
+    let mark = if album { "▶ " } else { "  " };
+    let x = put(buf, inner.x, y, 2, mark, p.strong());
+    let style = if album { p.strong() } else { p.calm() };
+    put(buf, x, y, w - 2, "album        colours from the cover", style);
+
+    let y = y + 2;
+    let left = inner.bottom().saturating_sub(y);
+    if left >= 6 {
+        let status = app.audio_status.borrow().clone();
+        let r = Rect::new(inner.x, y, inner.width, 1);
+        let label = format!("{} · {}", app.visualizer.label(), app.settings.viz_style);
+        put(f.buffer_mut(), r.x, r.y, w, &label, p.strong());
+        let pane = Rect::new(inner.x, y + 2, inner.width, left - 2);
+        crate::ui::visual::draw_pane(f, app, &status, pane);
+    }
+}
+
+/// ` ▶ Volume ......... [▪▪▪▪⋅⋅⋅⋅⋅⋅] 40%`
+fn draw_row(f: &mut Frame, app: &mut App, i: usize, area: Rect, p: &Palette) {
+    let Some(row) = ROWS.get(i).copied() else {
         return;
     };
-    let area = centered(f.area(), 56.min(f.area().width), 7);
-    let block = Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::new().fg(ACCENT()))
-        .title(" Type a path or command ")
-        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    let lines = vec![
-        Line::from(Span::styled(
-            "Path to a music folder, or art CLI executable:",
-            Style::new().fg(DIM()),
-        )),
-        Line::from(vec![
-            Span::styled(" > ", Style::new().fg(ACCENT())),
-            Span::styled(
-                text.clone(),
-                Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled("▏", Style::new().fg(ACCENT())),
-        ]),
-        Line::from(Span::styled(
-            " ENTER saves · Esc cancels",
-            Style::new().fg(DIM()),
-        )),
-    ];
-    crate::ui::dim_backdrop(f);
-    f.render_widget(Clear, area);
-    f.render_widget(Paragraph::new(lines).block(block), area);
+    let on = i == app.settings_sel;
+    let w = area.width as usize;
+    let value_col = 25.min(w / 2);
+    let mut value = row.value(app);
+    if row == Row::Volume && w >= 50 {
+        let lit = (app.settings.volume * 10.0).round() as usize;
+        let lit = lit.min(10);
+        value = format!("{value:<5} {}{}", "▪".repeat(lit), "⋅".repeat(10 - lit));
+    }
+    let value = fit(&value, w.saturating_sub(value_col + 3));
+    // The band closes two cells after the value: sized to the row, not to
+    // the window.
+    let band_w = (value_col + 1 + cells(&value) + 2).min(w) as u16;
+    let (ink, quiet, val) = if on {
+        let band = p.band(true);
+        f.buffer_mut().set_style(Rect::new(area.x, area.y, band_w, 1), band);
+        (band, band, band)
+    } else {
+        (p.plain(), Style::new().fg(p.faint), Style::new().fg(p.accent))
+    };
+    let buf = f.buffer_mut();
+    put(buf, area.x + 1, area.y, 1, if on { "▶" } else { " " }, ink);
+    let x = put(buf, area.x + 3, area.y, value_col, row.label(), ink) + 1;
+    let dots = (area.x as usize + value_col).saturating_sub(x as usize).max(2);
+    let x = put(buf, x, area.y, dots, &".".repeat(dots), quiet) + 1;
+    put(buf, x, area.y, w.saturating_sub((x - area.x) as usize), &value, val);
+    app.fx.hits.push((area, Hit::SettingRow(i)));
 }
 
-fn centered(r: ratatui::layout::Rect, w: u16, h: u16) -> ratatui::layout::Rect {
-    let w = w.min(r.width);
-    let h = h.min(r.height);
-    let x = r.x + (r.width - w) / 2;
-    let y = r.y + (r.height.saturating_sub(h)) / 3;
-    ratatui::layout::Rect::new(x, y, w, h)
+pub(crate) fn draw_prompt(f: &mut Frame, app: &mut App) {
+    let Some(text) = app.settings_prompt.clone() else {
+        return;
+    };
+    let (title, ask) = match ROWS.get(app.settings_sel) {
+        Some(Row::Presence) => (" Presence ", "The URL to tell what is playing:"),
+        Some(Row::ArtCli) => (" Art tool ", "Path to the art CLI executable:"),
+        _ => (" Add a music folder ", "Path to a folder with music in it:"),
+    };
+    let w = 64.min(f.area().width.saturating_sub(2));
+    let area = center_rect(f.area(), w, 5);
+    let inner = open_box(f, app, area, title);
+    let p = Palette::now();
+    let room = inner.width.saturating_sub(2) as usize;
+    let buf = f.buffer_mut();
+    put(buf, inner.x + 1, inner.y, room, ask, p.quiet());
+    put(buf, inner.x + 1, inner.y + 1, 1, "▸", Style::new().fg(p.accent));
+    put_field(buf, (inner.x + 3, inner.y + 1), room.saturating_sub(2), &text, true, &p);
+    let keys = Rect::new(inner.x + 1, inner.y + 2, room as u16, 1);
+    motif::hint_line(buf, keys, "ENTER saves · Esc cancels", &p);
 }

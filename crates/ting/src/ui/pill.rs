@@ -1,13 +1,12 @@
 //! Mini pill mode: a collapsed one-line player parked in a screen corner.
 //! True-black background, tiny cover glyphs at one end, a live spectrum
 //! strip in the middle, inline controls. The corner choice persists.
-use crate::ui::{ACCENT, DIM};
-
 use crate::app::App;
+use crate::ui::fx::Hit;
+use crate::ui::look::{cells, mix, put, sample, Palette, EIGHTHS};
+use crate::ui::player::clip_words;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::style::{Modifier, Style};
 
 pub const PILL_HEIGHT: u16 = 5;
 pub const PILL_WIDTH: u16 = 64;
@@ -28,106 +27,80 @@ pub fn pill_rect(screen: Rect, corner: &str) -> Rect {
     Rect::new(x, y, w, h)
 }
 
-pub fn draw(f: &mut ratatui::Frame, app: &App) {
-    let screen = f.area();
-    let rect = pill_rect(screen, &app.settings.pill.corner);
-    // Erase the previous screen's glyphs outright: a background-only block
-    // repaints colours but leaves old characters behind as stale fragments.
-    // The cleared screen then takes the theme background and the pill the
-    // panel background, so the box reads as a panel, not a black hole.
-    f.render_widget(Clear, screen);
-    f.render_widget(
-        ratatui::widgets::Block::new().style(Style::new().bg(crate::ui::BG())),
-        screen,
-    );
-    f.render_widget(Clear, rect);
+pub fn draw(f: &mut ratatui::Frame, app: &mut App) {
+    let p = Palette::now();
+    let rect = pill_rect(f.area(), &app.settings.pill.corner);
+    if rect.width < 20 || rect.height < PILL_HEIGHT {
+        return;
+    }
     let status = app.audio_status.borrow().clone();
+    let buf = f.buffer_mut();
+    buf.set_style(rect, Style::new().bg(p.surface));
+    let w = rect.width as usize;
 
     let (title, artist) = match &status.now_playing {
-        Some(t) => (t.title.clone(), t.artist.clone()),
-        None => (
-            "nothing playing yet".to_string(),
-            "pick a track and it shows up here".into(),
-        ),
+        Some(t) => (t.title.as_str(), t.artist.as_str()),
+        None => ("nothing playing yet", "pick a track and it shows up here"),
     };
-    let controls = if status.playing { "pause" } else { "play" };
-    // Budget the title + artist so the pair never runs into the box edge:
-    // clip at a word boundary with an ellipsis at whatever width is left
-    // after the plain-word controls.
-    let tail = format!("  {controls} · next");
-    let pair_budget = (rect.width as usize).saturating_sub(4 + tail.chars().count() + 1);
-    let artist_budget = artist.chars().count().min(12).min(pair_budget / 3);
-    let title_budget = pair_budget.saturating_sub(artist_budget + 3);
-    let title = crate::ui::player::clip_words(&title, title_budget);
-    let artist = crate::ui::player::clip_words(&artist, artist_budget);
-    let row0 = Line::from(vec![
-        Span::styled(" ▟▙ ", Style::new().fg(ACCENT())),
-        Span::styled(
-            title,
-            Style::new().fg(Color::White).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(format!(" — {artist}"), Style::new().fg(DIM())),
-        Span::styled(tail, Style::new().fg(ACCENT())),
-    ]);
+    // The pair never runs into the buttons: clipped between words at
+    // whatever width is left.
+    let play = if status.playing { "pause" } else { "play" };
+    let tail_w = cells(play) + cells(" · next");
+    let pair = w.saturating_sub(5 + tail_w + 4);
+    let artist_w = cells(artist).min(20).min(pair / 3);
+    let title = clip_words(title, pair.saturating_sub(artist_w + 3));
+    let artist = clip_words(artist, artist_w);
+    let y = rect.y;
+    let bold = p.plain().add_modifier(Modifier::BOLD);
+    let x = put(buf, rect.x + 1, y, 3, "▟▙ ", Style::new().fg(p.accent));
+    let x = put(buf, x, y, w, &title, bold);
+    put(buf, x, y, w, &format!(" — {artist}"), p.quiet());
+    let accent = Style::new().fg(p.accent);
+    let from = rect.right() - tail_w as u16 - 2;
+    let x = put(buf, from, y, w, play, accent);
+    app.fx.hits.push((Rect::new(from, y, x - from, 1), Hit::PlayPause));
+    let x = put(buf, x, y, w, " · ", Style::new().fg(p.faint));
+    let end = put(buf, x, y, w, "next", accent);
+    app.fx.hits.push((Rect::new(x, y, end - x, 1), Hit::Next));
 
-    // Spectrum fills edge padding to edge padding: no stray marker dot,
-    // no dead stub at the right end.
-    let strip = spectrum_strip(
-        &status,
-        rect.width.saturating_sub(4) as usize,
-        status.playing,
-    );
-    let row1 = Line::from(vec![
-        Span::styled("  ", Style::new().fg(DIM())),
-        Span::styled(strip, Style::new().fg(ACCENT())),
-        Span::styled("  ", Style::new().fg(DIM())),
-    ]);
+    // Spectrum from edge padding to edge padding, eased like the big one;
+    // while nothing plays it breathes instead of lying flat.
+    let n = w - 4;
+    let clock = app.fx.clock();
+    let (dt, still) = (app.fx.dt, app.settings.reduced_motion);
+    app.fx.strip.step(n, dt, still, |i| {
+        let x = i as f32 / n as f32;
+        if status.playing {
+            return ((sample(&status.spectrum, x) - 0.12) / 0.78).max(0.0);
+        }
+        let breath = (clock * std::f32::consts::TAU / 6.0).sin() * 0.5 + 0.5;
+        ((x * std::f32::consts::TAU).sin() * 0.5 + 0.5) * (0.2 + breath * 0.25)
+    });
+    for (i, v) in app.fx.strip.levels.iter().enumerate() {
+        let e = ((v * 7.0).round() as usize + 1).min(8);
+        buf[(rect.x + 2 + i as u16, y + 1)]
+            .set_symbol(EIGHTHS[e])
+            .set_fg(p.sweep(i as f32 / n as f32));
+    }
+
+    // How far along, as a hairline under the bars.
+    let done = if status.total_secs > 0.0 {
+        (status.elapsed_secs / status.total_secs).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    for i in 0..n {
+        let lit = (done * n as f32 - i as f32).clamp(0.0, 1.0);
+        buf[(rect.x + 2 + i as u16, y + 2)]
+            .set_symbol("─")
+            .set_fg(mix(mix(p.surface, p.dim, 0.35), p.accent, lit));
+    }
 
     let hint = if app.pill_expanded {
-        " e compact · SPACE pause · → skip · m expand all"
+        "e compact · SPACE pause · → skip · m expand all"
     } else {
-        " m bring it all back · , . move · q done for now"
+        "m bring it all back · , . move · q done for now"
     };
-    let max_hint = rect.width.saturating_sub(2) as usize;
-    let hint: String = if hint.chars().count() > max_hint {
-        hint.chars()
-            .take(max_hint.saturating_sub(1))
-            .collect::<String>()
-            .trim_end()
-            .to_string()
-            + "…"
-    } else {
-        hint.to_string()
-    };
-    let row2 = Line::from(Span::styled(hint, Style::new().fg(DIM())));
-
-    let para = Paragraph::new(vec![row0, row1, Line::from(""), row2, Line::from("")])
-        .style(Style::new().bg(Color::Rgb(24, 26, 38)));
-    f.render_widget(para, rect);
-}
-
-/// Mini spectrum: single line of half-block glyphs driven by band levels.
-fn spectrum_strip(status: &crate::audio::AudioStatus, width: usize, playing: bool) -> String {
-    let chars = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-    let mut out = String::with_capacity(width);
-    if status.spectrum.iter().all(|b| *b == 0.0) || !playing {
-        // Idle: a gentle breathing wave, not a flat dead line.
-        let t = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs_f32())
-            .unwrap_or(0.0);
-        let breath = ((t * std::f32::consts::TAU / 6.0).sin() + 1.0) * 0.5; // 6s cycle
-        for i in 0..width {
-            let wave = ((i as f32 / width.max(1) as f32) * std::f32::consts::TAU).sin();
-            let lvl = ((wave * 0.5 + 0.5) * (2.0 + breath * 3.0)).round() as usize;
-            out.push(chars[lvl.min(7)]);
-        }
-        return out;
-    }
-    for i in 0..width {
-        let band = (i * status.spectrum.len()) / width.max(1);
-        let lvl = (status.spectrum[band.min(31)] * 7.0).round() as usize;
-        out.push(chars[lvl.min(7)]);
-    }
-    out
+    let hint = clip_words(hint, w - 3);
+    put(buf, rect.x + 1, y + 3, w - 2, &hint, p.quiet());
 }

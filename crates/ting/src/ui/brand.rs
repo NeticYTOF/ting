@@ -28,6 +28,15 @@ pub fn page_bg() -> (u8, u8, u8) {
     theme_bg()
 }
 
+/// The same hues, deep enough to be seen on light paper.
+fn on_page((r, g, b): Rgb) -> Rgb {
+    if !crate::ui::THEME.read().light() {
+        return (r, g, b);
+    }
+    let deep = |v: u8| (v as f32 * 0.62) as u8;
+    (deep(r), deep(g), deep(b))
+}
+
 fn theme_bg() -> Rgb {
     let (r, g, b) = crate::ui::THEME.read().bg;
     (r, g, b)
@@ -263,7 +272,7 @@ pub fn wordmark_rgb(px_w: usize, px_h: usize) -> Vec<u8> {
             if hits > 0 {
                 let alpha = (hits as f32 / (SS * SS) as f32 * 255.0) as u8;
                 let t = x as f32 / px_w.max(1) as f32;
-                let (r, g, b) = mix(SKY, LAVENDER, t);
+                let (r, g, b) = on_page(mix(SKY, LAVENDER, t));
                 *cell = (r, g, b, alpha);
             }
         }
@@ -325,7 +334,7 @@ pub fn disc_rgb(px_w: usize, px_h: usize) -> Vec<u8> {
                         * (1.0
                             - ((y as f32 - cy).powi(2) + (x as f32 - cx).powi(2)).sqrt()
                                 / radius.max(1.0));
-                let (r, g, b) = mix(STEEL, SKY, tint);
+                let (r, g, b) = on_page(mix(STEEL, SKY, tint));
                 *cell = (r, g, b, alpha);
             }
         }

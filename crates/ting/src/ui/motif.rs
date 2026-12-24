@@ -1,146 +1,99 @@
-//! Shared visual motif: glyph pills, dotted progress, glyph separators.
+//! Shared motif: wordmark header, bracketed pills, rules and key hints.
 //! Every screen uses these so the app reads as one piece.
-use crate::ui::{ACCENT, BG, DIM};
-
-use ratatui::layout::{Alignment, Rect};
+use crate::app::{App, View};
+use crate::ui::fx::Hit;
+use crate::ui::look::{cells, fit, mix, panel, put, Palette};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 pub fn pills(selected: usize) -> Line<'static> {
-    let labels = ["PLAYER", "SETTINGS"];
+    let p = Palette::now();
     let mut spans = Vec::new();
-    for (i, label) in labels.iter().enumerate() {
+    for (i, label) in ["PLAYER", "SETTINGS"].iter().enumerate() {
         if i > 0 {
             spans.push(Span::raw("  "));
         }
-        let style = if i == selected {
-            Style::new()
-                .fg(ratatui::style::Color::Black)
-                .bg(ACCENT())
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::new().fg(DIM())
-        };
-        spans.push(Span::styled(format!("[{label}]"), style));
+        let style = if i == selected { p.band(true) } else { p.quiet().bg(p.surface) };
+        spans.push(Span::styled(format!(" {label} "), style));
     }
     Line::from(spans)
 }
 
-pub fn header(f: &mut ratatui::Frame, area: Rect, _selected_pill: usize, screen: &str) {
-    let left = Line::from(vec![
-        Span::styled("  ▛▀▖ ", Style::new().fg(ACCENT())),
-        Span::styled(
-            "ting",
-            Style::new().fg(ACCENT()).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  ·  ", Style::new().fg(DIM())),
-        Span::styled(screen, Style::new().fg(DIM())),
-    ]);
-    f.render_widget(Paragraph::new(left).style(Style::new().bg(BG())), area);
-}
+/// The screens in the top bar, in the order their number keys go.
+pub const PLACES: [(&str, View); 4] = [
+    ("Player", View::Player),
+    ("Discover", View::Discover),
+    ("Stats", View::Stats),
+    ("Settings", View::Settings),
+];
 
-pub fn header_right(f: &mut ratatui::Frame, area: Rect, text: &str) {
-    // Reserve the last screen columns: flush-right text reads as cut off.
-    let inset = Rect::new(area.x, area.y, area.width.saturating_sub(3), area.height);
-    f.render_widget(
-        Paragraph::new(Line::from(Span::styled(text, Style::new().fg(DIM()))))
-            .alignment(Alignment::Right)
-            .style(Style::new().bg(BG())),
-        inset,
-    );
-}
-
-/// Dotted/braille waveform progress line used on every screen.
-///
-/// Delights baked in: the playhead breathes when paused, grows a rounded
-/// cap when playing, and the tail dimples gently so the line never sits
-/// perfectly still. Time labels ride the ends.
-pub fn wave(pct: f64, playing: bool, width: usize, total_secs: f64, elapsed_secs: f64) -> String {
-    use ting_core::format_mmss;
-    let width = width.saturating_sub(22).max(4);
-    // Sub-second pulse from the wall clock; ~1.2s cycle feels calm.
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f32())
-        .unwrap_or(0.0);
-    let pulse = ((t * std::f32::consts::TAU / 1.2).sin() + 1.0) * 0.5;
-    // Smooth the fill: ease toward the target so manual seeks glide
-    // instead of snapping across the bar.
-    let eased = ease_toward(pct, t);
-    let filled_f = (width as f64) * eased.clamp(0.0, 1.0);
-    let filled = filled_f.floor() as usize;
-    let mut dots = String::with_capacity(width * 4);
-    for i in 0..width {
-        let edge = (i == filled && pct > 0.0 && filled < width) || frac_near(filled_f, i as f64);
-        if i < filled {
-            // Body of the wave: dense while playing, hollow-ticked paused.
-            dots.push(if playing { '⣿' } else { '⠶' });
-        } else if edge {
-            // Playhead: a live rounded cap that breathes with the pulse.
-            let cap = if playing { "⣤⣦⣧" } else { "⠶⠷⠾" };
-            let idx = (pulse * 2.999) as usize;
-            dots.push(cap.chars().nth(idx).unwrap_or('⠿'));
-        } else if i == width - 1 || i.saturating_sub(filled) < 3 {
-            // Dimple the near tail so the line never looks frozen.
-            dots.push(if pulse > 0.5 { '⠄' } else { '⠂' });
-        } else {
-            dots.push('⠄');
+/// The top bar, the same on every screen: the wordmark and where you are
+/// on the left, everywhere else you can go on the right.
+pub fn header(f: &mut ratatui::Frame, app: &mut App, screen: &str) {
+    let full = f.area();
+    let bar = Rect::new(full.x, full.y, full.width, 1);
+    let p = Palette::now();
+    let buf = f.buffer_mut();
+    panel(buf, bar, &p);
+    // Places first: they decide how much is left for a long album name.
+    let w: u16 = PLACES.iter().map(|(n, _)| cells(n) as u16 + 5).sum();
+    let mut end = bar.right();
+    if bar.width >= w + 28 {
+        let mut x = bar.right() - w - 1;
+        end = x;
+        for (i, (name, view)) in PLACES.into_iter().enumerate() {
+            let on = app.view == view;
+            let (key, ink) = if on {
+                let on = p.strong().bg(p.rest);
+                (on, on)
+            } else {
+                (Style::new().fg(mix(p.dim, p.accent, 0.6)), p.quiet())
+            };
+            let from = x;
+            x = put(buf, x, bar.y, 3, &format!(" {} ", i + 1), key);
+            x = put(buf, x, bar.y, 20, &format!("{name} "), ink);
+            app.fx.hit(Rect::new(from, bar.y, x - from, 1), Hit::Go(view));
+            x += 1;
         }
     }
-    let elapsed = if total_secs > 0.0 {
-        format_mmss(elapsed_secs)
-    } else {
-        "--:--".into()
-    };
-    let total = if total_secs > 0.0 {
-        format_mmss(total_secs)
-    } else {
-        "--:--".into()
-    };
-    let remaining = if total_secs > 0.0 {
-        format!("-{}", format_mmss((total_secs - elapsed_secs).max(0.0)))
-    } else {
-        String::new()
-    };
-    format!(" {elapsed} {dots} {remaining} {total} ")
-}
-
-/// Two-keyframe ease between the last-second position and the current one,
-/// driven by wall-clock time so every screen animates in lockstep.
-fn ease_toward(target: f64, now_secs: f32) -> f64 {
-    // Store per-process last values in once-locked cells; the progress bar
-    // is redrawn far faster than a second, so a gentle exponential move
-    // toward the target gives a glide without extra state plumbed around.
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static LAST: AtomicU64 = AtomicU64::new(0);
-    static LAST_T: AtomicU64 = AtomicU64::new(0);
-    let bits = (target as f32).to_bits() as u64;
-    let prev_bits = LAST.swap(bits, Ordering::Relaxed);
-    let prev = f32::from_bits(prev_bits as u32) as f64;
-    let prev_t = LAST_T.load(Ordering::Relaxed);
-    let micros = (now_secs * 1_000_000.0) as u64;
-    LAST_T.store(micros, Ordering::Relaxed);
-    if prev_t == 0 || micros <= prev_t {
-        return target;
+    let room = |x: u16| end.saturating_sub(x) as usize;
+    let mark = Style::new().fg(p.accent);
+    let x = put(buf, bar.x + 1, bar.y, room(bar.x + 1), "  ▛▀▖ ", mark);
+    let x = put(buf, x, bar.y, room(x), "ting", mark.add_modifier(Modifier::BOLD));
+    let x = put(buf, x, bar.y, room(x), "  ·  ", Style::new().fg(p.faint));
+    let mut screen = screen.to_string();
+    if let Some(d) = app.sleep_deadline {
+        let secs = d.saturating_duration_since(std::time::Instant::now()).as_secs();
+        if secs > 0 {
+            screen.push_str(&format!("  ·  sleep {}:{:02}", secs / 60, secs % 60));
+        }
     }
-    // Time-based exponential glide: 90% closed within ~0.8s.
-    let dt = (micros - prev_t) as f64 / 1_000_000.0;
-    let k = 1.0 - (-dt / 0.35).exp();
-    prev + (target - prev) * k
+    put(buf, x, bar.y, room(x), &fit(&screen, room(x)), p.quiet());
 }
 
-fn frac_near(filled: f64, i: f64) -> bool {
-    (filled - i).abs() < 0.35
-}
-
-pub fn dotted_rule(width: usize, label: &str) -> Line<'static> {
-    let used = label.chars().count() + 2;
-    // End two cells short of the panel edge, the same inset the header
-    // hints use, so the rule and the hints share one right margin.
-    let n = width.saturating_sub(used + 4);
-    Line::from(vec![
-        Span::styled(format!(" {label} "), Style::new().fg(ACCENT())),
-        Span::styled("·".repeat(n), Style::new().fg(DIM())),
-    ])
+/// `key what · key what`: the keys a shade louder than what they do.
+pub fn hint_line(buf: &mut Buffer, area: Rect, hint: &str, p: &Palette) {
+    let key = Style::new().fg(mix(p.dim, p.accent, 0.75));
+    // A hint shows whole or not at all.
+    let mut hint = hint;
+    while cells(hint) > area.width as usize {
+        match hint.rfind(" · ") {
+            Some(cut) => hint = &hint[..cut],
+            None => break,
+        }
+    }
+    let hint = fit(hint, area.width as usize);
+    let mut x = area.x;
+    let many = hint.contains(" · ");
+    for (i, part) in hint.split(" · ").enumerate() {
+        let room = |x: u16| area.right().saturating_sub(x) as usize;
+        if i > 0 {
+            x = put(buf, x, area.y, room(x), " · ", Style::new().fg(p.faint));
+        }
+        let (k, what) = part.split_at(part.find(' ').unwrap_or(part.len()));
+        x = put(buf, x, area.y, room(x), k, if many { key } else { p.quiet() });
+        x = put(buf, x, area.y, room(x), what, p.quiet());
+    }
 }

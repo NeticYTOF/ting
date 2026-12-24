@@ -24,6 +24,7 @@ fn test_app_with_cmd() -> (
         should_quit: false,
         view_before_settings: None,
         view_stack: Vec::new(),
+        fx: Default::default(),
         gfx: Default::default(),
         view: View::Player,
         tab: Tab::NowPlaying,
@@ -519,7 +520,8 @@ async fn queue_row_clicks_do_not_play_library_rows() {
         MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: r.x + 2,
-            row: r.y + 2,
+            // One row further down: the pane opens with its own heading.
+            row: r.y + 3,
             modifiers: crossterm::event::KeyModifiers::NONE,
         },
     );
@@ -1249,11 +1251,8 @@ async fn fetch_prompt_keeps_a_gap_to_the_cover_frame() {
             .expect("prompt box top border");
         let col_of = |row: &str, g: char| row.chars().position(|c| c == g);
         let box_right = col_of(top, '╮').expect("box top-right corner");
-        let art_left = rows
-            .iter()
-            .find(|r| r.contains('┌'))
-            .map(|r| col_of(r, '┌').unwrap())
-            .expect("cover frame edge");
+        // The right column starts where its panes do.
+        let art_left = app.list_rect.expect("panes").x as usize;
         assert!(
             art_left > box_right,
             "{w}x{h}: box ends {box_right}, art starts {art_left} — no gap"
@@ -1341,10 +1340,6 @@ async fn showcase_toast_parks_in_top_air_above_the_visual() {
 
 #[tokio::test]
 async fn showcase_identity_and_visual_centre_as_one_group() {
-    // Pass 55: the drawn group — labels (art only when real) + visual
-    // — centres in [header .. seek]: the air above the first drawn row
-    // matches the air below the visual within a rounding row, and four
-    // breathing rows stay above the seek.
     for style in ["filled", "bars", "mirrored", "wave"] {
         for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
             let mut app = test_app();
@@ -1359,16 +1354,18 @@ async fn showcase_identity_and_visual_centre_as_one_group() {
                 .iter()
                 .rposition(|r| r.contains('⣿'))
                 .expect("seek row");
-            // The visual's rect ends before the seek's breathing rows —
-            // style-agnostic (sparse styles paint mid-band).
-            let group_bottom = ((title + 3 + 2 + 14) as usize).min(seek - 5);
-            let air_above = title - 1;
-            let air_below = seek - group_bottom - 1;
-            assert!(
-                (air_above as i32 - air_below as i32).abs() <= 2,
-                "{w}x{h} {style}: air {air_above} above vs {air_below} below — not centred"
-            );
-            assert!(air_below >= 4, "{w}x{h}: seek needs its 4 breathing rows");
+            // The show fills the frame: cover on top, its caption, then
+            // the visual down to a couple of clear rows above the seek.
+            let band = app.viz_rect.expect("visual on screen");
+            let cover = rows
+                .iter()
+                .position(|r| r.contains("drawing artwork"))
+                .expect("cover slot");
+            assert!(cover < title, "{w}x{h}: cover sits above the name");
+            assert_eq!(band.y as usize, title + 5, "{w}x{h}: name hugs the visual");
+            let air_below = seek - band.bottom() as usize;
+            assert!((1..=3).contains(&air_below), "{w}x{h}: {air_below} rows of air");
+            assert!(band.height as usize * 3 >= h as usize - 3, "{w}x{h}: a big visual");
         }
     }
 }
@@ -1493,7 +1490,7 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
         let rows = vec_for(w, h, &mut app).await;
         let header = rows
             .iter()
-            .position(|r| r.contains("1 tracks"))
+            .position(|r| r.contains("1 track ·"))
             .expect("album metadata");
         let list = rows
             .iter()
@@ -1526,9 +1523,9 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
         // One shared left edge (L3): the highlight band opens on the
         // head title's own column — no band cell sits left of the
         // page's text edge — and the track title follows the marker.
-        let title_x = rows[header - 1].chars().position(|c| !c.is_whitespace());
+        let title_x = rows[header - 1].chars().position(char::is_alphanumeric);
         let buf = styled_buf(w, h, &mut app);
-        let acc = ratatui::style::Color::Rgb(122, 162, 247);
+        let acc = ting::ui::ACCENT();
         let band_x = (0..w)
             .find(|x| buf[(*x, list as u16)].bg == acc)
             .expect("band on the selected row");
@@ -1547,7 +1544,7 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
         // readable square height top-aligned with the block — real art,
         // never a tiny ring-plus-centre mock face, never a blank column.
         assert!(
-            rows.iter().any(|r| r.contains("ALBUM ART")),
+            rows.iter().any(|r| r.contains("drawing artwork")),
             "{w}x{h} short list draws no art box at all"
         );
         let buf = styled_buf(w, h, &mut app);
@@ -1577,32 +1574,6 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
                 "{w}x{h} meta text flush at the band edge: band {band_x} end {meta_end}"
             );
         }
-        // L2 sharpened (P3): the rule's LAST dot lands exactly on the
-        // cover box's right border column — one right edge, no shadow.
-        let rule_row = rows
-            .iter()
-            .find(|r| {
-                let dot_run = r.matches("····").count();
-                r.trim_end().ends_with('·') && dot_run >= 4
-            })
-            .expect("rule row");
-        let box_top = rows
-            .iter()
-            .find(|r| r.contains("ALBUM ART"))
-            .expect("cover box");
-        let rule_end = rule_row.trim_end().chars().count();
-        let border_col = {
-            let chars: Vec<char> = box_top.chars().collect();
-            (0..chars.len())
-                .rev()
-                .find(|&i| chars[i] == '┐')
-                .map(|i| i + 1)
-                .expect("box corner")
-        };
-        assert_eq!(
-            rule_end, border_col,
-            "{w}x{h} rule ends {rule_end}, box border {border_col}"
-        );
         // The marker lives inside the highlight band: its column carries
         // the same accent background as the row's text. Glyph columns,
         // not byte offsets — the row holds multibyte glyphs.
@@ -1625,9 +1596,8 @@ async fn album_page_balances_its_space_and_keeps_the_marker_in_band() {
 
 #[tokio::test]
 async fn progress_keeps_one_air_row_above_the_spectrum() {
-    // At every reference size, at least one full blank row separates the
-    // seek bar's trailing air from the SPECTRUM label so the two never
-    // read as one glued strip.
+    // The strip stands above the dock with a blank row between them, so
+    // the two never read as one glued block.
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         let mut app = test_app();
         app.view = ting::app::View::Player;
@@ -1640,10 +1610,9 @@ async fn progress_keeps_one_air_row_above_the_spectrum() {
             .iter()
             .position(|r| r.contains("SPECTRUM"))
             .expect("spectrum rule");
-        assert!(
-            spectrum > seek + 1,
-            "{w}x{h} progress sits on the spectrum: seek {seek} spectrum {spectrum}"
-        );
+        assert!(spectrum < seek, "{w}x{h}: the transport is the bottom line");
+        let below = app.viz_rect.expect("strip").bottom() as usize;
+        assert!(rows[below].trim().is_empty(), "{w}x{h}: strip touches the dock");
     }
 }
 
@@ -2005,7 +1974,7 @@ async fn splash_tagline_has_gap_at_small_size() {
         .expect("caption row");
     let tabs = rows
         .iter()
-        .position(|r| r.contains("[PLAYER]"))
+        .position(|r| r.contains(" PLAYER "))
         .expect("tab strip row");
     assert!(
         tabs > caption + 1,
@@ -2083,7 +2052,7 @@ async fn splash_copy_tabs_art_and_toast_fit_all_sizes() {
         );
         let tabs_idx = rows
             .iter()
-            .position(|r| r.contains("[PLAYER]"))
+            .position(|r| r.contains(" PLAYER "))
             .expect("tab strip");
         assert!(
             tabs_idx > title_idx + title_rows_len.saturating_sub(1),
@@ -2148,7 +2117,7 @@ async fn splash_nav_rides_under_the_block() {
             .expect("tagline");
         let nav = rows
             .iter()
-            .position(|r| r.contains("[PLAYER]"))
+            .position(|r| r.contains(" PLAYER "))
             .expect("nav pills");
         assert_eq!(
             nav,
@@ -2192,7 +2161,7 @@ async fn splash_page_centres_vertically_at_tall_sizes() {
         let rows = vec_for(w, h, &mut app).await;
         let nav_row = rows
             .iter()
-            .position(|r| r.contains("[PLAYER]"))
+            .position(|r| r.contains(" PLAYER "))
             .expect("nav row");
         let content: Vec<usize> = rows
             .iter()
@@ -2215,7 +2184,7 @@ async fn splash_page_centres_vertically_at_tall_sizes() {
         // the block, at every size.
         let nav = rows
             .iter()
-            .position(|r| r.contains("[PLAYER]"))
+            .position(|r| r.contains(" PLAYER "))
             .expect("nav");
         let tagline = rows
             .iter()
@@ -2271,7 +2240,7 @@ async fn palette_marks_the_selected_command_and_counts_results() {
     let rows = vec_for(140, 40, &mut app).await;
     let joined = rows.join("\n");
     assert!(joined.contains("Commands"), "palette box title");
-    assert!(joined.contains("of 39 commands"), "result count shown");
+    assert!(joined.contains("of 42 commands"), "result count shown");
     assert!(
         joined.contains("▶ Play / pause"),
         "the selected row has a clear marker"
@@ -2624,7 +2593,7 @@ async fn queue_save_prompt_offers_a_new_playlist() {
     // A queue with one real track, delivered through the status watch
     // exactly as the engine does — L only opens when the queue exists.
     let mut st = ting::audio::AudioStatus::default();
-    st.queue = vec![app.library.read().tracks[0].clone()];
+    st.queue = vec![app.library.read().tracks[0].clone()].into();
     let (_stx, srx) = tokio::sync::watch::channel(st);
     app.audio_status = srx;
     futures::executor::block_on(ting::ui::on_key(
@@ -2687,7 +2656,7 @@ async fn queue_save_label_fits_its_box_at_both_sizes() {
         app.view = ting::app::View::Player;
         app.tab = ting::app::Tab::Queue;
         let mut st = ting::audio::AudioStatus::default();
-        st.queue = vec![app.library.read().tracks[0].clone()];
+        st.queue = vec![app.library.read().tracks[0].clone()].into();
         let (_stx, srx) = tokio::sync::watch::channel(st);
         app.audio_status = srx;
         use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
@@ -2847,10 +2816,8 @@ async fn final_spacing_and_toasts_clear_chrome() {
         app.view = ting::app::View::Settings;
         let rows = vec_for(w, h, &mut app).await;
         assert!(
-            // Pass 58: the rule hugs the header (row 1) — no dead gap
-            // row rides between them.
-            rows[1].contains('·'),
-            "{w}x{h} settings rule missing under the header: {:?}",
+            rows[1].trim().is_empty(),
+            "{w}x{h} settings touch the top bar: {:?}",
             rows[1]
         );
 
@@ -2974,7 +2941,12 @@ async fn settings_screen_is_grouped_and_decluttered() {
         "repeated cycling text is gone"
     );
 
-    let non_empty: Vec<&String> = rows.iter().filter(|r| !r.trim().is_empty()).collect();
+    // The list itself; the preview beside it is a picture, not reading.
+    let non_empty: Vec<String> = rows
+        .iter()
+        .map(|r| r.chars().take(70).collect::<String>())
+        .filter(|r| !r.trim().is_empty())
+        .collect();
     assert!(
         non_empty.len() < 30,
         "settings stay light at 140x40, got {} rows",
@@ -3063,6 +3035,8 @@ async fn eq_line_keeps_its_right_margin_at_every_size() {
             .iter()
             .find(|r| r.trim_start().starts_with("eq"))
             .expect("eq line");
+        // What the line says about the speakers sits at the far right.
+        let eq_row = eq_row.split("no speakers").next().unwrap();
         let used = eq_row.trim_end().chars().count() as u16;
         let panel_w = w.saturating_sub(2); // the page's own margin
         assert!(
@@ -3550,19 +3524,19 @@ async fn each_settings_row_gets_its_own_hint() {
     for row in ting::ui::settings_ui::ROWS.iter() {
         let hint = row.hint();
         let expected = match row.label() {
-            "Music folders" => "A adds another folder.",
+            "Music folders" => "A adds another folder, D removes the last one.",
             "Add music folder" => "Press A to add another folder.",
             "Art CLI" => "Enter sets the path to the art tool.",
             "Volume" => "Left and right change the volume.",
             "Crossfade" => "Left and right change the fade time.",
             "Fetch quality" => "Left and right change the quality.",
-            "Quality by source" => "Left and right pick the source kind.",
+            "Quality by source" => "Left and right pick the source, Enter its quality.",
             "Equalizer" => "Left and right change the sound balance.",
             "Theme" => "Left and right change the palette.",
             "Visualizer family" => "Left and right change the visualizer family.",
             "Full-screen style" => "Left and right change the visual style.",
             "Cover art" => "Left and right turn cover art on or off.",
-            "Contrast theme" => "Left and right cycle the contrast themes.",
+            "Contrast theme" => "Left and right turn the high-contrast theme on or off.",
             "Reduced motion" => "Left and right turn animation on or off.",
             "ASCII-only art" => "Left and right switch the art rendering.",
             "Spectrum gradient" => "Left and right turn the gradient on or off.",
@@ -3597,7 +3571,7 @@ async fn selected_settings_hint_follows_real_key_moves() {
     }
     let joined = vec_for(140, 40, &mut app).await.join("\n");
     assert!(
-        joined.contains("Left and right cycle the contrast themes."),
+        joined.contains("Left and right turn the high-contrast theme on or off."),
         "contrast row gets its own hint, got {joined:?}"
     );
 }
@@ -3711,7 +3685,8 @@ async fn empty_states_point_to_the_fix() {
     app.scrobbles.entries.clear();
     app.library.write().tracks.clear();
     app.view = ting::app::View::Discover;
-    let joined = vec_for(140, 40, &mut app).await.join("\n");
+    // Stacked shelves say it on one line; side by side they wrap it.
+    let joined = vec_for(100, 30, &mut app).await.join("\n");
     assert!(
         joined.contains("add a music folder with o to see new finds here"),
         "Discover explains an empty library"
@@ -3906,7 +3881,7 @@ async fn discover_highlights_no_borrowed_tab() {
     let rows = vec_for(140, 40, &mut app).await;
     let pill_row = rows
         .iter()
-        .find(|r| r.contains("[PLAYER]"))
+        .find(|r| r.contains(" PLAYER "))
         .map(|r| r.trim_end().to_string());
     assert!(
         pill_row.is_none(),
@@ -3940,7 +3915,9 @@ async fn stats_screen_reads_from_play_counts() {
     app.play_counts.insert(id, 5);
     app.view = ting::app::View::Stats;
     let joined = vec_for(140, 40, &mut app).await.join("\n");
-    assert!(joined.contains("plays: 5"), "counted plays shown");
+    for row in ting::ui::look::big("5") {
+        assert!(joined.contains(row.trim_end()), "counted plays shown large");
+    }
     assert!(joined.contains("5 plays"), "plays per track shown");
     assert!(joined.contains("top artists"), "artist section shown");
 }
@@ -3954,10 +3931,7 @@ async fn one_play_reads_singular_everywhere() {
     app.play_counts.insert(id, 1);
     app.view = ting::app::View::Stats;
     let joined = vec_for(140, 40, &mut app).await.join("\n");
-    assert!(
-        joined.contains("plays: 1"),
-        "stats header reads clean: {joined:?}"
-    );
+    assert!(joined.contains("1 play"), "stats count it: {joined:?}");
     assert!(!joined.contains("1 plays"), "stats leak '1 plays'");
 
     let mut app = test_app();
@@ -4147,7 +4121,7 @@ async fn tab_switch_never_shifts_the_row() {
         let rows = vec_for(140, 40, &mut app).await;
         let strip = rows
             .iter()
-            .find(|r| r.contains("[Now Playing]"))
+            .find(|r| r.contains(" Now Playing "))
             .expect("tab row")
             .trim_end()
             .to_string();
@@ -4238,9 +4212,9 @@ async fn info_block_stays_compact_at_every_size() {
 }
 
 #[tokio::test]
-async fn stats_and_discover_centre_their_content() {
-    // P6: the figures ride the middle of the page — no top-packed
-    // corner over a dead lower half.
+async fn stats_and_discover_fill_their_page() {
+    // The cards take the whole page: no top-packed corner over a dead
+    // lower half. (Narrow windows stack the shelves in the middle.)
     for (w, h) in [(100u16, 30u16), (140, 40), (180, 50)] {
         for view in [ting::app::View::Stats, ting::app::View::Discover] {
             let mut app = test_app();
@@ -4254,20 +4228,15 @@ async fn stats_and_discover_centre_their_content() {
                     artist: String::new(),
                 });
             app.view = view;
-            let rows = vec_for(w, h, &mut app).await;
-            let content: Vec<usize> = rows
-                .iter()
-                .enumerate()
-                .filter(|(i, r)| *i > 3 && *i < (h - 3) as usize && !r.trim().is_empty())
-                .map(|(i, _)| i)
-                .collect();
-            let first = *content.first().expect("content rows");
-            let last = *content.last().expect("content rows");
-            let mid = (first + last) / 2;
-            let frame_mid = h as usize / 2;
+            let buf = styled_buf(w, h, &mut app);
+            // Rows where something other than the bare page shows.
+            let page = buf[(0, h - 1)].bg;
+            let lit = (2..h - 3)
+                .filter(|y| (0..w).any(|x| buf[(x, *y)].bg != page || buf[(x, *y)].symbol() != " "))
+                .count();
             assert!(
-                (mid as i32 - frame_mid as i32).abs() <= 3,
-                "{w}x{h} {view:?} content mid {mid} off frame middle {frame_mid}"
+                w < 110 && view == ting::app::View::Discover || lit * 10 >= (h as usize - 5) * 9,
+                "{w}x{h} {view:?}: only {lit} rows of the page are used"
             );
         }
     }
@@ -4284,23 +4253,31 @@ async fn tabs_info_and_lyrics_share_one_left_edge() {
         let rows = vec_for(w, h, &mut player).await;
         let tab_row = rows
             .iter()
-            .position(|r| r.contains("[Now Playing]"))
+            .position(|r| r.contains(" Now Playing "))
             .expect("tab row");
         let title_row = rows
             .iter()
-            .rposition(|r| r.contains("Midnight Station —"))
-            .expect("body title");
+            .position(|r| r.contains("NOW PLAYING"))
+            .expect("card heading")
+            + 2;
         let col = |row: &str| {
             row.chars()
                 .position(|c| !c.is_whitespace())
                 .expect("first glyph")
         };
         let tab_x = col(&rows[tab_row]);
-        let title_x = col(&rows[title_row]);
+        // The card sits beside the sidebar: measure its own text.
+        let title_x = {
+            let at = rows[title_row].rfind("Midnight Station").expect("card title");
+            rows[title_row][..at].chars().count()
+        };
+        // The panel's text is indented two cells, the chip's one.
         assert_eq!(
-            tab_x, title_x,
+            tab_x + 1,
+            title_x,
             "{w}x{h} tabs and now-playing drift apart: {tab_x} vs {title_x}"
         );
+        let tab_x = tab_x - 1;
 
         let id = player.audio_status.borrow().now_playing.clone().unwrap().id;
         let mut lrc = String::new();
@@ -4344,10 +4321,7 @@ async fn tabs_info_and_lyrics_share_one_left_edge() {
 }
 
 #[tokio::test]
-async fn inactive_tab_brackets_are_hushed() {
-    // F3: the inactive tab keeps its exact brackets and width, but the
-    // bracket glyphs drop to quieter ink than the label itself so the
-    // filled active chip owns the hierarchy.
+async fn inactive_tab_chips_are_hushed() {
     let mut app = test_app();
     app.view = ting::app::View::Player;
     let (w, h) = (140u16, 40u16);
@@ -4355,30 +4329,17 @@ async fn inactive_tab_brackets_are_hushed() {
     let buf = styled_buf(w, h, &mut app);
     let tab_row = rows
         .iter()
-        .position(|r| r.contains("[Now Playing]"))
+        .position(|r| r.contains(" Now Playing "))
         .expect("tab row") as u16;
     let line = &rows[tab_row as usize];
-    let lyrics_at = line.find("[Lyrics]").expect("inactive tab");
-    let sum = |cell: &ratatui::buffer::Cell| -> u16 {
-        match cell.fg {
-            ratatui::style::Color::Rgb(r, g, b) => r as u16 + g as u16 + b as u16,
-            _ => 0,
-        }
-    };
-    // The bracket glyphs sit on faint ink, the label on dim ink: faint
-    // is strictly quieter, so the brackets never compete with the label.
-    let label_x = (lyrics_at + 1) as u16;
-    let label = buf[(label_x, tab_row)].clone();
-    for offset in [0, 7] {
-        let x = (lyrics_at + offset) as u16;
-        let cell = buf[(x, tab_row)].clone();
-        assert!(
-            sum(&cell) < sum(&label),
-            "bracket glyph not hushed: fg {:?} vs label {:?}",
-            cell.fg,
-            label.fg
-        );
-    }
+    assert!(line.contains(" Lyrics "), "inactive tab");
+    // Every chip has its own fill, so the row reads as buttons; only the
+    // chosen one shouts.
+    let bg = |i: usize| buf[(app.tab_rects[i].x, tab_row)].bg;
+    let page = buf[(app.tab_rects[0].right(), tab_row)].bg;
+    assert_ne!(bg(0), bg(1), "the chosen chip stands out");
+    assert_ne!(bg(1), page, "a quiet chip still looks like one");
+    assert_eq!(bg(1), bg(2));
 }
 
 
@@ -4431,14 +4392,14 @@ async fn visual_tab_is_the_spectrum_pane() {
     app.focused_list = FocusList::Tabs;
     let rows = vec_for(160, 50, &mut app).await;
     let joined = rows.join("\n");
-    assert!(joined.contains("[Visual]"), "the strip names the pane");
+    assert!(joined.contains(" Visual "), "the strip names the pane");
     let tall = rows
         .iter()
         .filter(|r| r.chars().filter(|c| *c == '█').count() >= 8)
         .count();
     assert!(tall >= 6, "the pane draws a big spectrum, got {tall} rows");
     assert!(
-        !rows.iter().any(|r| r.trim_start().starts_with("SPECTRUM")),
+        joined.matches("SPECTRUM").count() == 1,
         "the slim strip steps aside on its own tab"
     );
 }
