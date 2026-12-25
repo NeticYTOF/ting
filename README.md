@@ -40,8 +40,6 @@ cargo build --release
 
 install.sh builds both binaries, drops them in ~/.local/bin or /usr/local/bin if you ran it as root, adds a menu entry and fetches ratata. Audio goes through cpal's alsa backend (which works on both pipewire and pulseaudio). The desktop pill works on both x11 and xwayland.
 
-scripts/build-release.sh and scripts/build-release.bat will build and copy everything into dist/ if you want a folder to hand out.
-
 first run is  a 20 sec tour for ppl
 if you want to check a build yourself,
 
@@ -53,9 +51,10 @@ cargo test --workspace
 
 All three crates are supposed to come out clean on x86_64 Linux.
 
-thats pretty much ting.
+thats ting
 
 music player go brrrr.
+uh this ting is peak (pun intended)
 
 uhh defff not made with 100% ai at all (sarcasm)
 
